@@ -4,15 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -29,21 +20,10 @@ final class Auth
 
     const WINDOW = 900;
 
-
     const MIN_LEN = 12;
-
-
-
-
-
 
     const BLIND_HASH = '$argon2id$v=19$m=65536,t=4,p=1$'
         . 'V3B3TkluR0k0cHdzRHFwbw$aDUv4UifYHELONe2k+yW/2bYpBU9aY86qBfSYjLS5IU';
-
-
-
-
-
 
     public static function createUser(PDO $pdo, string $email, string $passwort, string $rolle, int $now): array
     {
@@ -51,11 +31,6 @@ final class Auth
         if (mb_strlen($passwort, 'UTF-8') < self::MIN_LEN) {
             return array('ok' => false, 'id' => 0, 'error' => 'passwort_zu_kurz');
         }
-
-
-
-
-
 
         if (!isset(Rollen::RANG[$rolle])) {
             $rolle = 'betrachter';
@@ -77,16 +52,10 @@ final class Auth
         return array('ok' => true, 'id' => (int)$pdo->lastInsertId(), 'error' => '');
     }
 
-
-
-
-
-
     public static function verify(PDO $pdo, string $email, string $passwort, string $herkunft, int $now): array
     {
         $email    = substr(trim($email), 0, 190);
         $herkunft = substr($herkunft, 0, 64);
-
 
         $t = self::throttleCheck($pdo, $email, $herkunft, $now);
         if ($t['blocked']) {
@@ -99,7 +68,6 @@ final class Auth
 
         if (!$user) {
 
-
             password_verify($passwort, self::BLIND_HASH);
             self::recordTry($pdo, $email, $herkunft, $now);
             return array('ok' => false, 'user' => array(), 'reason' => 'bad_credentials', 'wait' => 0);
@@ -109,7 +77,6 @@ final class Auth
             self::recordTry($pdo, $email, $herkunft, $now);
             return array('ok' => false, 'user' => array(), 'reason' => 'bad_credentials', 'wait' => 0);
         }
-
 
         self::clearTries($pdo, $email, $herkunft);
 
@@ -127,11 +94,6 @@ final class Auth
         return array('ok' => true, 'user' => self::sanitize($user), 'reason' => '', 'wait' => 0);
     }
 
-
-
-
-
-
     public static function userById(PDO $pdo, int $id): array
     {
         $st = $pdo->prepare('SELECT * FROM fm_puser WHERE id = ?');
@@ -143,9 +105,6 @@ final class Auth
         return self::sanitize($row);
     }
 
-
-
-
     public static function setPassword(PDO $pdo, int $id, string $neu, int $now): bool
     {
         if (mb_strlen($neu, 'UTF-8') < self::MIN_LEN) {
@@ -156,17 +115,6 @@ final class Auth
         $st->execute(array($hash, $id));
         return $st->rowCount() === 1;
     }
-
-
-
-
-
-
-
-
-
-
-
 
     public static function throttleCheck(PDO $pdo, string $email, string $herkunft, int $now): array
     {
@@ -191,10 +139,6 @@ final class Auth
         return array('blocked' => false, 'wait' => 0);
     }
 
-
-
-
-
     public static function recordTry(PDO $pdo, string $email, string $herkunft, int $now): void
     {
         $email    = substr(trim($email), 0, 190);
@@ -202,10 +146,6 @@ final class Auth
         $st = $pdo->prepare('INSERT INTO fm_login_try (email,herkunft,ts) VALUES (?,?,?)');
         $st->execute(array($email, $herkunft, $now));
     }
-
-
-
-
 
     public static function clearTries(PDO $pdo, string $email, string $herkunft): void
     {
@@ -215,28 +155,12 @@ final class Auth
             ->execute(array($email, $herkunft));
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public static function pruneTries(PDO $pdo, int $now, int $limit = 500): int
     {
         $st = $pdo->prepare('DELETE FROM fm_login_try WHERE ts < ? LIMIT ' . (int)$limit);
         $st->execute(array($now - (self::WINDOW * 2)));
         return $st->rowCount();
     }
-
 
     private static function sanitize(array $row): array
     {

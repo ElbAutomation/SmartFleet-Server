@@ -4,27 +4,12 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
 
 final class Rollen
 {
-
-
-
 
     const RANG = array(
         'betrachter'        => 0,
@@ -33,26 +18,10 @@ final class Rollen
         'inhaber'           => 3,
     );
 
-
-
-
-
-
-
-
-
     public static function rang(string $rolle): int
     {
         return isset(self::RANG[$rolle]) ? self::RANG[$rolle] : 0;
     }
-
-
-
-
-
-
-
-
 
     public static function darf(array $user, string $mindestens): bool
     {
@@ -60,12 +29,10 @@ final class Rollen
         return self::rang($roh) >= self::rang($mindestens);
     }
 
-
     public static function istInhaber(array $user): bool
     {
         return self::darf($user, 'inhaber');
     }
-
 
     public static function labels(): array
     {

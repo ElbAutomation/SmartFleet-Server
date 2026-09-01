@@ -4,10 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
 declare(strict_types=1);
 
 namespace FM\Api;
@@ -34,7 +30,6 @@ final class BackupInit
         $now    = time();
         $store  = new Store($pdo);
         $siteId = Request::header($req, 'X-FM-Site');
-
 
         $deny = array('status' => 401, 'data' => array('error' => 'unauthorized'));
 
@@ -71,7 +66,6 @@ final class BackupInit
         } catch (SigException $e) {
             return $deny;
         }
-
 
         $in = json_decode((string)$req['body'], true);
         if (!is_array($in)) {

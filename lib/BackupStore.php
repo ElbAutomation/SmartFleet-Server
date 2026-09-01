@@ -4,17 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -40,8 +29,6 @@ final class BackupStore
         $ht = $this->root . '/.htaccess';
         if (!is_file($ht)) {
 
-
-
             $inhalt = "# Backups: kein Zugriff ueber das Web.\n"
                     . "<IfModule mod_authz_core.c>\n"
                     . "  Require all denied\n"
@@ -53,8 +40,6 @@ final class BackupStore
             @file_put_contents($ht, $inhalt);
         }
         $out['htaccess'] = is_file($ht);
-
-
 
         $marker = $this->root . '/.canary';
         $canary = is_file($marker) ? trim((string)@file_get_contents($marker)) : '';
@@ -74,19 +59,8 @@ final class BackupStore
         return bin2hex(random_bytes(16)) . '.zip';
     }
 
-
-
-
     public function path(string $name): string
     {
-
-
-
-
-
-
-
-
 
         if (preg_match('/\A[a-zA-Z0-9][a-zA-Z0-9._-]{0,189}\z/', $name) !== 1) {
             return '';
@@ -105,9 +79,6 @@ final class BackupStore
         }
         return @unlink($p);
     }
-
-
-
 
     public function stream(string $name): bool
     {

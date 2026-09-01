@@ -4,97 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -113,21 +22,7 @@ final class Notzugang
 
     const MAIL_RATE = 3600;
 
-
     const META_MAIL_LAST = 'notzugang_mail_last';
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function aktiv(PDO $pdo, int $now, array $cfg = array()): bool
     {
@@ -137,40 +32,9 @@ final class Notzugang
         return self::aktiveZeile($pdo, $now) !== null;
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public static function ausloesen(PDO $pdo, array $cfg, int $now, ?callable $sender = null): array
     {
         $leer = array('url' => '', 'expires' => 0, 'gesendet' => false, 'fehlercode' => '');
-
-
 
         $adminMail = isset($cfg['admin_mail']) ? trim((string)$cfg['admin_mail']) : '';
         if ($adminMail === '' || filter_var($adminMail, FILTER_VALIDATE_EMAIL) === false) {
@@ -187,18 +51,9 @@ final class Notzugang
         $aktive = self::aktiveZeile($pdo, $now);
         if ($aktive !== null) {
 
-
             $leer['expires'] = (int)$aktive['expires_at'];
             return $leer;
         }
-
-
-
-
-
-
-
-
 
         if ($now - self::letzterMailVersuch($pdo) < self::MAIL_RATE) {
             return $leer;
@@ -208,17 +63,8 @@ final class Notzugang
         $hash    = hash('sha256', $key);
         $expires = $now + self::GUELTIGKEIT;
 
-
-
-
         $pdo->prepare('UPDATE fm_notzugang SET aktiv_marker = NULL WHERE aktiv_marker = 1 AND expires_at <= ?')
             ->execute(array($now));
-
-
-
-
-
-
 
         try {
             $pdo->prepare(
@@ -233,15 +79,7 @@ final class Notzugang
         }
         $id = (int)$pdo->lastInsertId();
 
-
-
-
-
-
-
         self::mailVersuchMerken($pdo, $now);
-
-
 
         Audit::log($pdo, array(), 'notzugang_ausloesen', '', '', $now);
 
@@ -250,10 +88,6 @@ final class Notzugang
             . "\n\n" . $url . "\n\n"
             . 'Der Link ist 24 Stunden gueltig. Passwort und zweiter Faktor werden weiterhin verlangt - '
             . 'die URL ersetzt die Anmeldung nicht, sie macht sie nur wieder erreichbar.';
-
-
-
-
 
         $mailerCfg = MailConfig::effective($pdo, $cfg);
         $versand   = ($sender !== null) ? $sender : array('FM\\Mailer', 'send');
@@ -264,13 +98,6 @@ final class Notzugang
 
         if (!$gesendet) {
 
-
-
-
-
-
-
-
             $pdo->prepare('DELETE FROM fm_notzugang WHERE id = ?')->execute(array($id));
             $leer['fehlercode'] = 'versand_fehlgeschlagen';
             return $leer;
@@ -278,16 +105,6 @@ final class Notzugang
 
         return array('url' => $url, 'expires' => $expires, 'gesendet' => true, 'fehlercode' => '');
     }
-
-
-
-
-
-
-
-
-
-
 
     public static function pruefen(PDO $pdo, string $key, int $now): bool
     {
@@ -301,35 +118,17 @@ final class Notzugang
         $ok = hash_equals((string)$row['key_hash'], hash('sha256', $key));
         if ($ok && $row['used_at'] === null) {
 
-
-
-
-
             $pdo->prepare('UPDATE fm_notzugang SET used_at = ? WHERE id = ? AND used_at IS NULL')
                 ->execute(array($now, (int)$row['id']));
         }
         return $ok;
     }
 
-
-
-
-
-
-
-
-
-
-
     public static function beenden(PDO $pdo, int $userId, int $now): void
     {
         $pdo->prepare('UPDATE fm_notzugang SET ended_by = ?, aktiv_marker = NULL WHERE ended_by IS NULL AND expires_at > ?')
             ->execute(array($userId, $now));
     }
-
-
-
-
 
     private static function aktiveZeile(PDO $pdo, int $now): ?array
     {
@@ -340,11 +139,6 @@ final class Notzugang
         $row = $st->fetch();
         return $row ? $row : null;
     }
-
-
-
-
-
 
     private static function letzterMailVersuch(PDO $pdo): int
     {

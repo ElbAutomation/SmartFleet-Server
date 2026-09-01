@@ -4,13 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM\Api;
@@ -48,8 +41,6 @@ final class Enroll
             }
         }
 
-
-
         foreach (array('token', 'pub', 'name', 'selfsig') as $f) {
             if (!is_string($in[$f])) {
                 return array('status' => 400, 'data' => array('error' => 'bad_encoding'));
@@ -64,8 +55,6 @@ final class Enroll
             return array('status' => 400, 'data' => array('error' => 'bad_version'));
         }
 
-
-
         try {
             $pub = B64::decode((string)$in['pub']);
             $sig = B64::decode((string)$in['selfsig']);
@@ -78,20 +67,17 @@ final class Enroll
         $selfMsg = "enroll\n" . $in['token'] . "\n" . $in['pub'] . "\n" . (int)$in['ts'];
         if (!Ed::verify($pub, $selfMsg, $sig)) {
 
-
             return array('status' => 403, 'data' => array('error' => 'enroll_denied'));
         }
 
         $now   = time();
         $store = new Store($pdo);
 
-
         try {
             $store->takeToken((string)$in['token'], $now);
         } catch (StoreException $e) {
             return array('status' => 403, 'data' => array('error' => 'enroll_denied'));
         }
-
 
         $caKp   = Ed::seedKeypair(B64::decode((string)$cfg['ca_seed']));
         $caCert = isset($cfg['ca_cert']) && $cfg['ca_cert'] !== ''
@@ -110,7 +96,6 @@ final class Enroll
         ), $caKp[1]);
         $chain = $cert . '~' . $caCert;
 
-
         $name = mb_substr(trim((string)$in['name']), 0, 190);
         if ($name === '') {
             $name = $siteId;
@@ -125,12 +110,6 @@ final class Enroll
             'server_time' => $now,
         ));
     }
-
-
-
-
-
-
 
     public static function caCertFromChain(string $srvChain): string
     {

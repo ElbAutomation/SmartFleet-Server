@@ -4,20 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -28,25 +14,13 @@ use Throwable;
 final class Audit
 {
 
-
-
-
     const EMAIL_MAX    = 190;
     const HERKUNFT_MAX = 64;
     const AKTION_MAX   = 32;
     const SITE_MAX     = 190;
     const DETAIL_MAX   = 190;
 
-
     const RETENTION_DAYS = 365;
-
-
-
-
-
-
-
-
 
     public static function log(PDO $pdo, array $wer, string $aktion, string $siteId, string $detail, int $now): void
     {
@@ -73,15 +47,8 @@ final class Audit
             ));
         } catch (Throwable $e) {
 
-
-
-
-
         }
     }
-
-
-
 
     public static function recent(PDO $pdo, string $siteId, int $limit): array
     {
@@ -91,13 +58,6 @@ final class Audit
         $st->execute(array($siteId));
         return $st->fetchAll();
     }
-
-
-
-
-
-
-
 
     public static function prune(PDO $pdo, int $keepDays, int $now, int $limit = 500): int
     {

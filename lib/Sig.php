@@ -4,12 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -30,20 +24,6 @@ final class Sig
         return $method . "\n" . $path . "\n" . $time . "\n" . $nonce . "\n" . hash('sha256', $body);
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public static function checkRequest(array $req, string $pub32, array $opts): void
     {
         foreach (array('method', 'path', 'time', 'nonce', 'sig', 'body') as $f) {
@@ -54,13 +34,10 @@ final class Sig
         $now    = isset($opts['now']) ? (int)$opts['now'] : time();
         $window = isset($opts['window']) ? (int)$opts['window'] : self::WINDOW;
 
-
         $t = (int)$req['time'];
         if ($t <= 0 || abs($now - $t) > $window) {
             throw new SigException('ausserhalb des Zeitfensters');
         }
-
-
 
         $nonce = (string)$req['nonce'];
         if (strlen($nonce) !== self::NONCE_LEN || preg_match('/[^A-Za-z0-9_-]/', $nonce)) {
@@ -69,7 +46,6 @@ final class Sig
         if (isset($opts['nonce_seen']) && call_user_func($opts['nonce_seen'], $nonce)) {
             throw new SigException('Nonce wurde schon benutzt');
         }
-
 
         try {
             $sig = B64::decode((string)$req['sig']);

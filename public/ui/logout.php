@@ -10,8 +10,6 @@ FM\ErrorHandler::install();
 
 date_default_timezone_set('UTC');
 
-
-
 foreach (array('Config', 'Db', 'Session', 'Audit') as $m) {
     require_once __DIR__ . '/../../lib/' . $m . '.php';
 }
@@ -22,9 +20,6 @@ $pdo = FM\Db::connect($cfg['db']);
 
 $sid = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
 $now = time();
-
-
-
 
 $chk = FM\Session::check($pdo, $sid, $now);
 if ($chk['ok']) {

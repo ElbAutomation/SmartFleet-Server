@@ -4,16 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -25,17 +15,7 @@ final class Session
 
     const IDLE = 28800;
 
-
     const MAX_LIFE = 2592000;
-
-
-
-
-
-
-
-
-
 
     public static function start(PDO $pdo, int $userId, string $herkunft, bool $pending, int $now): string
     {
@@ -59,13 +39,6 @@ final class Session
         return $sid;
     }
 
-
-
-
-
-
-
-
     public static function check(PDO $pdo, string $sid, int $now): array
     {
         $miss = array('ok' => false, 'user_id' => 0, 'pending' => false);
@@ -84,8 +57,6 @@ final class Session
             return $miss;
         }
 
-
-
         $newExpires = min($now + self::IDLE, (int)$row['created_at'] + self::MAX_LIFE);
         $upd = $pdo->prepare('UPDATE fm_psession SET last_seen = ?, expires_at = ? WHERE sid_hash = ?');
         $upd->execute(array($now, $newExpires, $hash));
@@ -96,10 +67,6 @@ final class Session
             'pending' => (bool)((int)$row['pending']),
         );
     }
-
-
-
-
 
     public static function promote(PDO $pdo, string $sid, int $now): bool
     {
@@ -114,9 +81,6 @@ final class Session
         return $st->rowCount() === 1;
     }
 
-
-
-
     public static function end(PDO $pdo, string $sid): void
     {
         if ($sid === '') {
@@ -126,24 +90,12 @@ final class Session
         $pdo->prepare('DELETE FROM fm_psession WHERE sid_hash = ?')->execute(array($hash));
     }
 
-
-
-
-
-
-
     public static function endAllFor(PDO $pdo, int $userId): int
     {
         $st = $pdo->prepare('DELETE FROM fm_psession WHERE user_id = ?');
         $st->execute(array($userId));
         return $st->rowCount();
     }
-
-
-
-
-
-
 
     public static function prune(PDO $pdo, int $now, int $limit = 500): int
     {

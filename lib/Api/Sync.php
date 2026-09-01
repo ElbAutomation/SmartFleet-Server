@@ -4,14 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM\Api;
@@ -41,48 +33,16 @@ final class Sync
 
     const JOB_LIMIT = 20;
 
-
     const NONCE_TTL = 900;
-
-
-
-
-
-
-
-
 
     const ROLLUP_BUDGET = 2.0;
     const PRUNE_BUDGET  = 1.0;
 
-
     const EVENTS_PRUNE_BUDGET = 0.5;
-
-
-
-
-
-
-
-
-
-
 
     const ALARM_BUDGET = 1.0;
 
-
-
-
-
     const META_ALARM_LAST_RUN = 'alarm_last_run';
-
-
-
-
-
-
-
-
 
     const ALARM_MIN_INTERVAL_S = 60;
 
@@ -98,9 +58,6 @@ final class Sync
         $now    = time();
         $store  = new Store($pdo);
         $siteId = Request::header($req, 'X-FM-Site');
-
-
-
 
         $deny = array('status' => 401, 'data' => array('error' => 'unauthorized'));
 
@@ -139,7 +96,6 @@ final class Sync
             return $deny;
         }
 
-
         $in = json_decode((string)$req['body'], true);
         if (!is_array($in)) {
             return array('status' => 400, 'data' => array('error' => 'bad_json'));
@@ -148,13 +104,10 @@ final class Sync
         $seq = isset($in['seq']) ? (int)$in['seq'] : 0;
         $store->touchSite($siteId, $now, $seq);
 
-
         $ingest = array('live' => 0, 'hist' => 0, 'skipped' => 0, 'records' => 0);
         if (isset($in['samples']) && is_array($in['samples'])) {
             $ingest = Metrics::ingest($pdo, $siteId, $in['samples'], $now);
         }
-
-
 
         if (isset($in['samples']) && is_array($in['samples'])) {
             foreach ($in['samples'] as $s) {
@@ -165,8 +118,6 @@ final class Sync
                     if (!is_array($m) || !isset($m['msno']) || !is_numeric($m['msno'])) {
                         continue;
                     }
-
-
 
                     $msnoNum = $m['msno'] + 0;
                     if ($msnoNum < 0 || $msnoNum > Metrics::MSNO_MAX) {
@@ -183,16 +134,12 @@ final class Sync
             $store->ackJobs($siteId, $in['ack'], $now);
         }
 
-
-
-
         if (isset($in['selftest']) && is_array($in['selftest'])) {
             $u = isset($in['selftest']['url']) && is_string($in['selftest']['url'])
                ? $in['selftest']['url'] : '';
             $s = isset($in['selftest']['status']) && is_numeric($in['selftest']['status'])
                ? (int)$in['selftest']['status'] : 0;
             $g = Backup::guard($pdo);
-
 
             if ($g['canary'] !== '' && $u !== '' && substr($u, -strlen($g['canary'])) === $g['canary']) {
                 Backup::setGuard($pdo, $g['canary'], $s, $now);
@@ -204,29 +151,6 @@ final class Sync
             $store->markDelivered(array_column($jobs, 'id'), $now);
         }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
         $store->pruneNonces($now - self::NONCE_TTL);
         try {
             Metrics::rollup($pdo, $now, microtime(true) + self::ROLLUP_BUDGET);
@@ -234,28 +158,6 @@ final class Sync
 
             if (isset($in['events']) && is_array($in['events'])) {
                 Events::ingest($pdo, $siteId, $in['events'], $now);
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
                 foreach ($in['events'] as $e) {
                     if (is_array($e) && isset($e['src']) && $e['src'] === Events::TUNNEL_CLOSED_SRC) {
@@ -269,41 +171,13 @@ final class Sync
                 $now, microtime(true) + self::EVENTS_PRUNE_BUDGET
             );
 
-
-
-
-
-
-
             Session::prune($pdo, $now);
-
-
-
-
 
             Auth::pruneTries($pdo, $now);
 
-
-
-
             Audit::prune($pdo, Audit::RETENTION_DAYS, $now);
 
-
-
-
             Challenge::prune($pdo, $now);
-
-
-
-
-
-
-
-
-
-
-
-
 
             if (self::alarmlaufErlaubt($pdo, $now)) {
                 $alarmStart = microtime(true);
@@ -320,12 +194,6 @@ final class Sync
             Metrics::recordBgFailure($pdo, $e->getMessage());
         }
 
-
-
-
-
-
-
         $desired = $store->desired($siteId);
         $selftestUrl = '';
         if (isset($cfg['base_url']) && is_string($cfg['base_url']) && $cfg['base_url'] !== ''
@@ -339,12 +207,6 @@ final class Sync
         }
         $desired['selftest'] = array('url' => $selftestUrl);
 
-
-
-
-
-
-
         return array('status' => 200, 'data' => array(
             'v'           => 1,
             'server_time' => $now,
@@ -355,25 +217,8 @@ final class Sync
         ));
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
     private static function alarmlaufErlaubt(PDO $pdo, int $now): bool
     {
-
-
-
-
 
         $pdo->prepare('INSERT IGNORE INTO fm_meta (k, v) VALUES (?, ?)')
             ->execute(array(self::META_ALARM_LAST_RUN, '0'));

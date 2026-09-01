@@ -4,17 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -22,31 +11,19 @@ namespace FM\Ui;
 use PDO;
 use FM\Store;
 
-
-
 require_once __DIR__ . '/../Store.php';
 
 final class Fleet
 {
 
-
     const STALE_S = 900;
 
-
-
     const BACKUP_WARN_S = 172800;
-
-
-
-
 
     const SORT_SPALTEN = array(
         'name', 'last_seen', 'alter_s', 'ms_gesamt', 'ms_erreichbar',
         'backup_ts', 'backup_alter_s', 'fehler', 'zustand',
     );
-
-
-
 
     const ZUSTAND_LISTE = array('error', 'warn', 'neu', 'ok');
 
@@ -57,24 +34,8 @@ final class Fleet
         'ok'    => 3,
     );
 
-
-
-
-
-
-
-
-
     public static function rows(PDO $pdo, int $now): array
     {
-
-
-
-
-
-
-
-
 
         $sites  = $pdo->query(
             'SELECT s.id, s.name, s.last_seen, s.state, c.json AS config_json '
@@ -84,7 +45,6 @@ final class Fleet
         $ms     = $pdo->query('SELECT site_id, msno, reachable, last_seen FROM fm_miniserver')->fetchAll();
         $backup = $pdo->query('SELECT site_id, MAX(ts) AS letztes FROM fm_backup GROUP BY site_id')->fetchAll();
         $fehler = $pdo->query("SELECT site_id, COUNT(*) AS n FROM fm_event WHERE sev = 'error' GROUP BY site_id")->fetchAll();
-
 
         $msJeStandort = array();
         foreach ($ms as $row) {
@@ -97,8 +57,6 @@ final class Fleet
                 $msJeStandort[$sid]['erreichbar']++;
             }
         }
-
-
 
         $backupJeStandort = array();
         foreach ($backup as $row) {
@@ -114,9 +72,6 @@ final class Fleet
         foreach ($sites as $s) {
             $sid = (string)$s['id'];
 
-
-
-
             $lastSeen = ($s['last_seen'] !== null) ? (int)$s['last_seen'] : null;
             $alterS   = ($lastSeen !== null) ? ($now - $lastSeen) : null;
 
@@ -124,10 +79,6 @@ final class Fleet
             $backupTs = array_key_exists($sid, $backupJeStandort) ? $backupJeStandort[$sid] : null;
             $backupAlterS = ($backupTs !== null) ? ($now - $backupTs) : null;
             $fehlerN  = isset($fehlerJeStandort[$sid]) ? $fehlerJeStandort[$sid] : 0;
-
-
-
-
 
             $siteCfg = array();
             if ($s['config_json'] !== null) {
@@ -157,23 +108,6 @@ final class Fleet
         return $out;
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     private static function zustand(
         ?int $lastSeen,
         ?int $alterS,
@@ -190,9 +124,6 @@ final class Fleet
             return 'error';
         }
 
-
-
-
         if (($backupErwartet && $backupAlterS === null)
             || ($backupAlterS !== null && $backupAlterS > self::BACKUP_WARN_S)
             || $msErreichbar < $msGesamt
@@ -201,10 +132,6 @@ final class Fleet
         }
         return 'ok';
     }
-
-
-
-
 
     public static function filtern(array $rows, string $zustand): array
     {
@@ -215,15 +142,6 @@ final class Fleet
             return $r['zustand'] === $zustand;
         }));
     }
-
-
-
-
-
-
-
-
-
 
     public static function sortieren(array $rows, string $spalte, string $richtung): array
     {
@@ -239,11 +157,6 @@ final class Fleet
             $v = $r[$spalte];
             if ($v === null) {
 
-
-
-
-
-
                 return PHP_INT_MIN;
             }
             return $v;
@@ -254,7 +167,6 @@ final class Fleet
             $vb = $wert($b);
             $cmp = ($va === $vb) ? 0 : (($va < $vb) ? -1 : 1);
             if ($cmp === 0) {
-
 
                 $cmp = strcmp($a['name'], $b['name']);
             }

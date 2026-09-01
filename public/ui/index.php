@@ -4,7 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../lib/ErrorHandler.php';
@@ -12,23 +11,11 @@ FM\ErrorHandler::install();
 
 date_default_timezone_set('UTC');
 
-
-
-
 foreach (array('Config', 'Db', 'Auth', 'Session') as $m) {
     require_once __DIR__ . '/../../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../../lib/Ui/Layout.php';
 require_once __DIR__ . '/../../lib/Ui/Fleet.php';
-
-
-
-
-
-
-
-
-
 
 function fleet_alter_text(?int $sekunden): string
 {
@@ -50,11 +37,6 @@ function fleet_alter_text(?int $sekunden): string
     return 'vor ' . (int)round($sekunden / 86400) . ' Tg.';
 }
 
-
-
-
-
-
 function fleet_sort_link(string $spalte, string $label, string $aktSpalte, string $aktRichtung, string $zustandFilter): string
 {
     $neueRichtung = ($aktSpalte === $spalte && $aktRichtung === 'asc') ? 'desc' : 'asc';
@@ -65,11 +47,6 @@ function fleet_sort_link(string $spalte, string $label, string $aktSpalte, strin
     }
     return '<a href="index.php?' . FM\Ui\Layout::esc($qs) . '">' . FM\Ui\Layout::esc($label) . $pfeil . '</a>';
 }
-
-
-
-
-
 
 function fleet_badge_klasse(string $zustand): string
 {
@@ -103,7 +80,6 @@ if (!defined('FM_UI_TESTMODUS')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
 
-
     $session = FM\Ui\Layout::requireSession($pdo);
     $user    = FM\Auth::userById($pdo, (int)$session['user_id']);
 
@@ -113,8 +89,6 @@ if (!defined('FM_UI_TESTMODUS')) {
     $zustandFilter = isset($_GET['zustand']) ? (string)$_GET['zustand'] : '';
     $sortSpalte    = isset($_GET['sort']) ? (string)$_GET['sort'] : 'zustand';
     $sortRichtung  = (isset($_GET['dir']) && $_GET['dir'] === 'desc') ? 'desc' : 'asc';
-
-
 
     $zaehlung = array('ok' => 0, 'warn' => 0, 'error' => 0, 'neu' => 0);
     foreach ($rows as $r) {
@@ -167,8 +141,6 @@ if (!defined('FM_UI_TESTMODUS')) {
         echo '<tr>' . "\n";
         echo '<td><span class="fm-badge ' . fleet_badge_klasse($r['zustand']) . '">'
             . FM\Ui\Layout::esc(fleet_zustand_label($r['zustand'])) . '</span></td>' . "\n";
-
-
 
         echo '<td><a href="site.php?' . FM\Ui\Layout::esc(http_build_query(array('id' => $r['id']))) . '">'
             . FM\Ui\Layout::esc($r['name']) . '</a></td>' . "\n";

@@ -4,9 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -31,15 +28,6 @@ final class Store
     {
         return 'site:' . bin2hex(random_bytes(8));
     }
-
-
-
-
-
-
-
-
-
 
     public function takeToken(string $token, int $now): array
     {
@@ -89,14 +77,6 @@ final class Store
         return $row ? $row : array();
     }
 
-
-
-
-
-
-
-
-
     public function nonceInsert(string $siteId, string $nonce, int $now): bool
     {
         try {
@@ -104,8 +84,6 @@ final class Store
             $st->execute(array($siteId, $nonce, $now));
             return true;
         } catch (\PDOException $e) {
-
-
 
             if ($e->getCode() === '23000') {
                 return false;
@@ -127,17 +105,6 @@ final class Store
         $st->execute(array($now, $seq, $id));
     }
 
-
-
-
-
-
-
-
-
-
-
-
     public static function backupErwartet(array $siteCfg): bool
     {
         return !isset($siteCfg['backup_erwartet']) || (bool)$siteCfg['backup_erwartet'];
@@ -151,13 +118,6 @@ final class Store
         );
         $st->execute(array($siteId, $type, json_encode($payload), $idem, $now));
     }
-
-
-
-
-
-
-
 
     public function queuedJobs(string $siteId, int $limit): array
     {
@@ -195,7 +155,6 @@ final class Store
         );
         $st->execute(array_merge(array($now), array_map('intval', $jobIds)));
     }
-
 
     public function ackJobs(string $siteId, array $acks, int $now): int
     {
@@ -236,14 +195,6 @@ final class Store
         $st->execute(array($siteId, json_encode($desired), $now));
     }
 
-
-
-
-
-
-
-
-
     public function config(string $siteId): array
     {
         $st = $this->pdo->prepare('SELECT json FROM fm_site_config WHERE site_id = ?');
@@ -265,13 +216,7 @@ final class Store
         $st->execute(array($siteId, json_encode($cfg), $now));
     }
 
-
     const INT_UNSIGNED_MAX = 4294967295;
-
-
-
-
-
 
     private static function strField($v, int $max): string
     {
@@ -280,15 +225,6 @@ final class Store
         }
         return mb_substr((string)$v, 0, $max, 'UTF-8');
     }
-
-
-
-
-
-
-
-
-
 
     public function upsertMiniserver(string $siteId, int $msno, array $info, int $now): void
     {

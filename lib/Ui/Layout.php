@@ -4,11 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -25,32 +20,17 @@ final class Layout
 
     const SID_COOKIE = 'fm_sid';
 
-
     const THEME_COOKIE = 'fm_theme';
-
-
 
     private static $navItems = array(
         'fleet'    => 'Flotte',
         'settings' => 'Einstellungen',
     );
 
-
-
-
-
-
-
-
     public static function esc(string $s): string
     {
         return htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
     }
-
-
-
-
-
 
     public static function head(string $titel, string $aktiv, array $user): string
     {
@@ -75,10 +55,6 @@ final class Layout
         $html .= '<div class="fm-head-user">' . "\n";
         $html .= '<span class="fm-user-email">' . self::esc($email) . '</span>' . "\n";
 
-
-
-
-
         $rolleLabels = Rollen::labels();
         $rolleWert   = (isset($user['rolle']) && is_string($user['rolle'])) ? $user['rolle'] : '';
         if (isset($rolleLabels[$rolleWert])) {
@@ -95,9 +71,6 @@ final class Layout
         return $html;
     }
 
-
-
-
     public static function foot(): string
     {
         $html = '</main>' . "\n";
@@ -105,25 +78,6 @@ final class Layout
         $html .= '</html>' . "\n";
         return $html;
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function sessionOk(array $chk): bool
     {
@@ -144,26 +98,10 @@ final class Layout
         return $chk;
     }
 
-
-
-
-
-
-
-
-
-
-
-
     public static function csrfToken(string $sid): string
     {
         return hash('sha256', 'fm-csrf|' . $sid);
     }
-
-
-
-
-
 
     private static function currentTheme(): string
     {
@@ -172,11 +110,6 @@ final class Layout
         }
         return 'light';
     }
-
-
-
-
-
 
     private static function nav(string $aktiv): string
     {

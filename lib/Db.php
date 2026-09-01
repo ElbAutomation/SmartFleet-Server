@@ -4,10 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -30,31 +26,6 @@ final class Db
         return $pdo;
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public static function splitStatements(string $sql): array
     {
 
@@ -71,11 +42,6 @@ final class Db
         }
         return $out;
     }
-
-
-
-
-
 
     public static function migrate(PDO $pdo): array
     {
@@ -105,7 +71,6 @@ final class Db
             if ($sql === false) {
                 throw new RuntimeException('Schemadatei nicht lesbar: ' . $name);
             }
-
 
             foreach (self::splitStatements($sql) as $stmt) {
                 $pdo->exec($stmt);

@@ -4,19 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../lib/ErrorHandler.php';
@@ -24,28 +11,10 @@ FM\ErrorHandler::install();
 
 date_default_timezone_set('UTC');
 
-
-
-
 foreach (array('Config', 'Db', 'Auth', 'Session', 'Store', 'Metrics', 'Rollen') as $m) {
     require_once __DIR__ . '/../../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../../lib/Ui/Layout.php';
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function live_entscheiden(PDO $pdo, array $chk, array $wer, string $siteId): array
 {
@@ -59,9 +28,6 @@ function live_entscheiden(PDO $pdo, array $chk, array $wer, string $siteId): arr
         $leer['code'] = 'berechtigung';
         return $leer;
     }
-
-
-
 
     $store = new FM\Store($pdo);
     $site  = $store->siteById($siteId);
@@ -104,8 +70,6 @@ if (!defined('FM_LIVE_TESTMODUS')) {
     header('X-Content-Type-Options: nosniff');
 
     if (!$erg['ok']) {
-
-
 
         http_response_code($erg['code'] === 'sitzung' ? 401 : 404);
         echo '{}';

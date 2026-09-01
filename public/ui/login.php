@@ -10,61 +10,10 @@ FM\ErrorHandler::install();
 
 date_default_timezone_set('UTC');
 
-
-
-
-
-
 foreach (array('Config', 'Db', 'Auth', 'Session', 'Totp', 'Mailer', 'MailConfig', 'Audit', 'Notzugang') as $m) {
     require_once __DIR__ . '/../../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../../lib/Ui/Layout.php';
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function login_haupt(PDO $pdo, array $post, array $cfg, ?string $sid, int $now): array
 {
@@ -74,22 +23,12 @@ function login_haupt(PDO $pdo, array $post, array $cfg, ?string $sid, int $now):
     return login_schritt($pdo, $post, $cfg, $sid, $now);
 }
 
-
-
-
 function login_schritt(PDO $pdo, array $post, array $cfg, ?string $sid, int $now): array
 {
     $herkunft = isset($_SERVER['REMOTE_ADDR']) ? substr((string)$_SERVER['REMOTE_ADDR'], 0, 64) : '';
 
-
-
-
     $anzahl = (int)$pdo->query('SELECT COUNT(*) FROM fm_puser')->fetchColumn();
     if ($anzahl === 0) {
-
-
-
-
 
         $mailErgebnis = setup_schritt_mail($pdo, $cfg, $post, $now, $herkunft);
         if ($mailErgebnis['weiter'] !== 'setup_mail_ok') {
@@ -98,8 +37,6 @@ function login_schritt(PDO $pdo, array $post, array $cfg, ?string $sid, int $now
         return login_schritt_setup($pdo, $post, $now, $herkunft);
     }
 
-
-
     if ($sid !== null && $sid !== '') {
         $chk = FM\Session::check($pdo, $sid, $now);
         if ($chk['ok'] && $chk['pending']) {
@@ -107,38 +44,8 @@ function login_schritt(PDO $pdo, array $post, array $cfg, ?string $sid, int $now
         }
     }
 
-
     return login_schritt_passwort($pdo, $post, $cfg, $now, $herkunft);
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function setup_schritt_mail(PDO $pdo, array $cfg, array $eingabe, int $now, string $herkunft = '', ?callable $prober = null): array
 {
@@ -189,17 +96,6 @@ function setup_schritt_mail(PDO $pdo, array $cfg, array $eingabe, int $now, stri
         );
     }
 
-
-
-
-
-
-
-
-
-
-
-
     $drosselSchluessel = 'setup:mail';
     if ($herkunft !== '') {
         $t = FM\Auth::throttleCheck($pdo, $drosselSchluessel, $herkunft, $now);
@@ -213,9 +109,6 @@ function setup_schritt_mail(PDO $pdo, array $cfg, array $eingabe, int $now, stri
         FM\Auth::recordTry($pdo, $drosselSchluessel, $herkunft, $now);
     }
 
-
-
-
     $lauf = ($prober !== null) ? $prober : array('FM\\Mailer', 'probe');
     $res  = call_user_func($lauf, $mailerCfg, $adminMail);
 
@@ -225,11 +118,6 @@ function setup_schritt_mail(PDO $pdo, array $cfg, array $eingabe, int $now, stri
             . ($grund !== '' ? (': ' . $grund) : '.');
         return array('weiter' => 'setup_mail', 'fehler' => $fehler, 'sid' => null, 'admin_mail' => $adminMail);
     }
-
-
-
-
-
 
     $gespeichert['probed_ok'] = true;
     FM\MailConfig::persist($pdo, $gespeichert);
@@ -246,11 +134,6 @@ function login_schritt_setup(PDO $pdo, array $post, int $now, string $herkunft):
         return array('weiter' => 'setup', 'fehler' => '', 'sid' => null);
     }
 
-
-
-
-
-
     $r = FM\Auth::createUser($pdo, $email, $passwort, 'inhaber', $now);
     if (!$r['ok']) {
         $fehler = ($r['error'] === 'passwort_zu_kurz')
@@ -261,8 +144,6 @@ function login_schritt_setup(PDO $pdo, array $post, int $now, string $herkunft):
 
     $wer = array('id' => $r['id'], 'email' => $email, 'herkunft' => $herkunft);
     FM\Audit::log($pdo, $wer, 'setup', '', '', $now);
-
-
 
     $sidNeu = FM\Session::start($pdo, (int)$r['id'], $herkunft, false, $now);
     return array('weiter' => 'fleet', 'fehler' => '', 'sid' => $sidNeu);
@@ -303,8 +184,6 @@ function login_schritt_passwort(PDO $pdo, array $post, array $cfg, int $now, str
 
     if ($user['mfa_typ'] === 'email') {
 
-
-
         $roh = login_user_roh($pdo, (int)$user['id']);
         login_mail_code_senden($pdo, $cfg, $roh, $sidNeu, $now);
     }
@@ -328,14 +207,6 @@ function login_schritt_mfa(PDO $pdo, array $post, array $cfg, string $sid, int $
 
     $wer = array('id' => (int)$user['id'], 'email' => (string)$user['email'], 'herkunft' => $herkunft);
 
-
-
-
-
-
-
-
-
     $mfaSchluessel = 'mfa:' . (string)$user['email'];
     $throt = FM\Auth::throttleCheck($pdo, $mfaSchluessel, $herkunft, $now);
     if ($throt['blocked']) {
@@ -350,9 +221,6 @@ function login_schritt_mfa(PDO $pdo, array $post, array $cfg, string $sid, int $
         $ok = login_mail_code_pruefen($pdo, $sid, $eingabe, $now);
     }
 
-
-
-
     if (!$ok) {
         $ok = login_recovery_pruefen($pdo, $user, $eingabe);
     }
@@ -363,16 +231,11 @@ function login_schritt_mfa(PDO $pdo, array $post, array $cfg, string $sid, int $
         return array('weiter' => 'mfa', 'fehler' => 'Der Code ist falsch oder abgelaufen.', 'sid' => $sid);
     }
 
-
-
     FM\Auth::clearTries($pdo, $mfaSchluessel, $herkunft);
     FM\Session::promote($pdo, $sid, $now);
     FM\Audit::log($pdo, $wer, 'login_ok', '', '', $now);
     return array('weiter' => 'fleet', 'fehler' => '', 'sid' => $sid);
 }
-
-
-
 
 function login_user_roh(PDO $pdo, int $id): array
 {
@@ -381,10 +244,6 @@ function login_user_roh(PDO $pdo, int $id): array
     $row = $st->fetch();
     return $row ? $row : array();
 }
-
-
-
-
 
 function login_recovery_pruefen(PDO $pdo, array $user, string $eingabe): bool
 {
@@ -408,26 +267,10 @@ function login_recovery_pruefen(PDO $pdo, array $user, string $eingabe): bool
     return false;
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
 function login_mail_code_key(string $sid): string
 {
     return 'mek:' . substr(hash('sha256', $sid), 0, 60);
 }
-
-
-
-
 
 function login_mail_code_senden(PDO $pdo, array $cfg, array $user, string $sid, int $now, ?callable $sender = null): void
 {
@@ -446,10 +289,6 @@ function login_mail_code_senden(PDO $pdo, array $cfg, array $user, string $sid, 
     $key = login_mail_code_key($sid);
     $pdo->prepare('INSERT INTO fm_meta (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v = VALUES(v)')
         ->execute(array($key, $wert));
-
-
-
-
 
     $effektiv = FM\MailConfig::effective($pdo, $cfg);
     $versand  = ($sender !== null) ? $sender : array('FM\\Mailer', 'send');
@@ -490,17 +329,6 @@ function login_mail_code_pruefen(PDO $pdo, string $sid, string $eingabe, int $no
     return false;
 }
 
-
-
-
-
-
-
-
-
-
-
-
 function login_seite_ausgeben(array $ergebnis, array $post, string $formAction = 'login.php'): void
 {
     $fehler = FM\Ui\Layout::esc($ergebnis['fehler']);
@@ -523,10 +351,6 @@ function login_seite_ausgeben(array $ergebnis, array $post, string $formAction =
 
     if ($ergebnis['weiter'] === 'gesperrt') {
 
-
-
-
-
         echo '<h1>Anmeldung derzeit nicht moeglich</h1>' . "\n";
         echo '<p>Bitte spaeter erneut versuchen.</p>' . "\n";
         echo '</div>' . "\n" . '</main>' . "\n" . "</body>\n</html>\n";
@@ -534,8 +358,6 @@ function login_seite_ausgeben(array $ergebnis, array $post, string $formAction =
     }
 
     if ($ergebnis['weiter'] === 'setup_kein_mail') {
-
-
 
         echo '<h1>SmartFleet einrichten</h1>' . "\n";
         echo '<p>In <code>config.php</code> fehlt eine gueltige <code>admin_mail</code>. '
@@ -599,14 +421,8 @@ function login_seite_ausgeben(array $ergebnis, array $post, string $formAction =
     echo "</body>\n</html>\n";
 }
 
-
-
-
-
-
 function login_cookie_setzen(string $sid): void
 {
-
 
     $secure = isset($_SERVER['HTTPS']);
     setcookie(FM\Ui\Layout::SID_COOKIE, $sid, array(
@@ -617,9 +433,6 @@ function login_cookie_setzen(string $sid): void
         'secure'   => $secure,
     ));
 }
-
-
-
 
 function login_abschliessen(array $ergebnis): void
 {
@@ -632,20 +445,9 @@ function login_abschliessen(array $ergebnis): void
     }
 }
 
-
-
-
-
-
-
-
-
 if (!defined('FM_LOGIN_NUR_FUNKTIONEN')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
-
-
-
 
     if (!empty($cfg['notzugang'])) {
         FM\Notzugang::ausloesen($pdo, $cfg, time());

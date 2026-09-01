@@ -4,14 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -25,19 +17,11 @@ final class Ed
     const SIG_LEN = 64;
     const SEED_LEN = 32;
 
-
     public static function keypair(): array
     {
         $kp = sodium_crypto_sign_keypair();
         return array(sodium_crypto_sign_publickey($kp), sodium_crypto_sign_secretkey($kp));
     }
-
-
-
-
-
-
-
 
     public static function seedKeypair(string $seed32): array
     {
@@ -55,15 +39,6 @@ final class Ed
         }
         return sodium_crypto_sign_detached($msg, $secret64);
     }
-
-
-
-
-
-
-
-
-
 
     public static function verify(string $pub32, string $msg, string $sig64): bool
     {

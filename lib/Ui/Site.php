@@ -4,17 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -32,13 +21,6 @@ require_once __DIR__ . '/../Events.php';
 final class Site
 {
 
-
-
-
-
-
-
-
     const JOB_KATALOG = array(
         'ping'             => 'Lebenszeichen anfordern',
         'inventory_now'    => 'Inventar jetzt erheben',
@@ -49,54 +31,12 @@ final class Site
         'tunnel_close'     => 'Support-Tunnel schliessen',
     );
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     const AUSFUEHRBAR = array(
         'ping'         => 1,
         'backup_now'   => 1,
         'tunnel_open'  => 1,
         'tunnel_close' => 1,
     );
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     const STUMM_DAUERN = array(
         'aus' => 0,
@@ -106,12 +46,6 @@ final class Site
         '7d'  => 7 * 86400,
         '30d' => 30 * 86400,
     );
-
-
-
-
-
-
 
     public static function stummDauer(string $schluessel): ?int
     {
@@ -123,42 +57,21 @@ final class Site
         return null;
     }
 
-
     const GEPLANT = array(
         'inventory_now'    => 1,
         'telemetry_reload' => 1,
         'logs_collect'     => 1,
     );
 
-
-
-
-
-
-
-
-
-
-
     const CHALLENGE_TYPEN = array(
         'tunnel_open'  => 1,
         'tunnel_close' => 1,
     );
 
-
-
-
-
-
     const VERLAUF_LIMIT_JE_STUFE = 200;
     const MELDUNGEN_LIMIT  = 100;
     const BACKUPS_LIMIT    = 100;
     const AUFTRAEGE_LIMIT  = 100;
-
-
-
-
-
 
     public static function daten(PDO $pdo, string $siteId, int $now): array
     {
@@ -169,8 +82,6 @@ final class Site
         }
 
         $lastSeen = ($site['last_seen'] !== null) ? (int)$site['last_seen'] : null;
-
-
 
         $cfg = $store->config($siteId);
 
@@ -194,30 +105,9 @@ final class Site
                 'config'  => $cfg,
             ),
 
-
-
             'stumm_bis' => isset($cfg[\FM\Alarm::STUMM_KEY]) ? (int)$cfg[\FM\Alarm::STUMM_KEY] : 0,
         );
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     private static function verlauf(PDO $pdo, string $siteId): array
     {
@@ -234,7 +124,6 @@ final class Site
         return $out;
     }
 
-
     private static function backups(PDO $pdo, string $siteId): array
     {
         $st = $pdo->prepare(
@@ -244,7 +133,6 @@ final class Site
         $st->execute(array($siteId));
         return $st->fetchAll();
     }
-
 
     private static function auftraege(PDO $pdo, string $siteId): array
     {

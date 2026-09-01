@@ -4,10 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -30,11 +26,6 @@ final class Reply
         }
         echo $body;
     }
-
-
-
-
-
 
     public static function fail(int $status, string $code, string $msg): void
     {

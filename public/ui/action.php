@@ -4,16 +4,12 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../lib/ErrorHandler.php';
 FM\ErrorHandler::install();
 
 date_default_timezone_set('UTC');
-
-
-
 
 foreach (array('Config', 'Db', 'Auth', 'Session', 'Store', 'Audit', 'Rollen', 'Challenge',
                'Alarm') as $m) {
@@ -22,73 +18,9 @@ foreach (array('Config', 'Db', 'Auth', 'Session', 'Store', 'Audit', 'Rollen', 'C
 require_once __DIR__ . '/../../lib/Ui/Layout.php';
 require_once __DIR__ . '/../../lib/Ui/Site.php';
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 function action_katalog_typ(array $katalog, string $gesucht): ?string
 {
     foreach (array_keys($katalog) as $schluessel) {
-
-
-
 
         if ((string)$schluessel === $gesucht) {
             return (string)$schluessel;
@@ -121,13 +53,6 @@ function action_ausfuehren(
         return array('ok' => false, 'code' => 'standort', 'meldung' => 'Unbekannter Standort.');
     }
 
-
-
-
-
-
-
-
     $typErlaubt = action_katalog_typ(FM\Ui\Site::AUSFUEHRBAR, $typ);
     $geplant    = false;
     if ($typErlaubt === null) {
@@ -138,16 +63,7 @@ function action_ausfuehren(
         return array('ok' => false, 'code' => 'typ', 'meldung' => 'Unbekannter Auftragstyp.');
     }
 
-
-
-
     FM\Audit::log($pdo, $wer, 'aktion_' . $typErlaubt, $siteId, '', $now);
-
-
-
-
-
-
 
     if (!FM\Rollen::darf($wer, 'techniker')) {
         return array('ok' => false, 'code' => 'berechtigung', 'meldung' => 'Dafuer fehlt die Berechtigung.');
@@ -155,23 +71,13 @@ function action_ausfuehren(
 
     if ($geplant) {
 
-
         return array('ok' => false, 'code' => 'geplant', 'meldung' => 'Diese Aktion ist noch nicht verfuegbar.');
     }
-
-
 
     $payload = array();
     if (isset(FM\Ui\Site::CHALLENGE_TYPEN[$typErlaubt])) {
         $nonce = isset($tunnelDaten['nonce']) ? (string)$tunnelDaten['nonce'] : '';
         $ts    = isset($tunnelDaten['ts']) && is_numeric($tunnelDaten['ts']) ? (int)$tunnelDaten['ts'] : $now;
-
-
-
-
-
-
-
 
         $antwort = ($typErlaubt === 'tunnel_open' && isset($tunnelDaten['antwort']))
             ? (string)$tunnelDaten['antwort'] : '';
@@ -179,11 +85,6 @@ function action_ausfuehren(
         if ($nonce === '' || ($typErlaubt === 'tunnel_open' && $antwort === '')) {
             return array('ok' => false, 'code' => 'unvollstaendig', 'meldung' => 'Die Anfrage ist unvollstaendig - bitte erneut versuchen.');
         }
-
-
-
-
-
 
         if (!FM\Challenge::einloesen($pdo, $nonce, $siteId, $now)) {
             return array('ok' => false, 'code' => 'challenge', 'meldung' => 'Die Anfrage ist abgelaufen oder wurde schon verwendet - bitte erneut versuchen.');
@@ -193,74 +94,17 @@ function action_ausfuehren(
             ? array('nonce' => $nonce, 'ts' => $ts, 'antwort' => $antwort)
             : array('nonce' => $nonce, 'ts' => $ts);
 
-
-
-
-
-
-
-
-
-
-
         $idem = substr(hash('sha256', $siteId . '|' . $typErlaubt . '|' . $nonce), 0, 32);
         $store->addJob($siteId, $typErlaubt, $payload, $idem, $now);
 
         return array('ok' => true, 'code' => '', 'meldung' => 'Auftrag eingereiht.');
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     $idem = substr(hash('sha256', $siteId . '|' . $typErlaubt . '|' . intdiv($now, 300)), 0, 32);
     $store->addJob($siteId, $typErlaubt, array(), $idem, $now);
 
-
-
-
-
     return array('ok' => true, 'code' => '', 'meldung' => 'Auftrag eingereiht.');
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function alarm_stumm_entscheiden(
     PDO $pdo,
@@ -289,19 +133,10 @@ function alarm_stumm_entscheiden(
         return $nein('standort', 'Unbekannter Standort.');
     }
 
-
-
-
-
-
     $sekunden = FM\Ui\Site::stummDauer($dauer);
     if ($sekunden === null) {
         return $nein('dauer', 'Unbekannte Dauer.');
     }
-
-
-
-
 
     FM\Audit::log($pdo, $wer, ($sekunden === 0 ? 'alarm_stumm_aus' : 'alarm_stumm'), $siteId, $dauer, $now);
 
@@ -321,8 +156,6 @@ function alarm_stumm_entscheiden(
 
 if (!defined('FM_ACTION_TESTMODUS')) {
 
-
-
     if (!isset($_SERVER['REQUEST_METHOD']) || $_SERVER['REQUEST_METHOD'] !== 'POST') {
         http_response_code(405);
         header('Allow: POST');
@@ -332,9 +165,6 @@ if (!defined('FM_ACTION_TESTMODUS')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
 
-
-
-
     $chk = FM\Ui\Layout::requireSession($pdo);
 
     $now    = time();
@@ -342,8 +172,6 @@ if (!defined('FM_ACTION_TESTMODUS')) {
     $siteId = isset($_POST['site']) ? (string)$_POST['site'] : '';
     $typ    = isset($_POST['typ']) ? (string)$_POST['typ'] : '';
     $csrf   = isset($_POST['csrf']) ? (string)$_POST['csrf'] : '';
-
-
 
     $tunnelDaten = array(
         'nonce'   => isset($_POST['nonce']) ? (string)$_POST['nonce'] : '',
@@ -360,19 +188,9 @@ if (!defined('FM_ACTION_TESTMODUS')) {
         'rolle'    => isset($user['rolle']) ? (string)$user['rolle'] : '',
     );
 
-
-
-
-
-
-
     $stumm = isset($_POST['stumm']) ? (string)$_POST['stumm'] : '';
     if ($stumm !== '') {
         $ergebnis = alarm_stumm_entscheiden($pdo, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $stumm, $now);
-
-
-
-
 
         $erfolgCode = ($ergebnis['bis'] === 0) ? 'stumm_aus' : 'stumm_an';
     } else {

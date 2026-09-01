@@ -4,13 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -22,15 +15,8 @@ final class Challenge
 
     const TTL = 300;
 
-
-
-
-
-
     public static function erzeugen(PDO $pdo, string $siteId, int $now): array
     {
-
-
 
         $nonce   = B64::encode(random_bytes(16));
         $expires = $now + self::TTL;
@@ -43,17 +29,6 @@ final class Challenge
         return array('nonce' => $nonce, 'expires' => $expires);
     }
 
-
-
-
-
-
-
-
-
-
-
-
     public static function einloesen(PDO $pdo, string $nonce, string $siteId, int $now): bool
     {
         $st = $pdo->prepare(
@@ -63,13 +38,6 @@ final class Challenge
 
         return $st->rowCount() === 1;
     }
-
-
-
-
-
-
-
 
     public static function prune(PDO $pdo, int $now, int $limit = 500): int
     {

@@ -4,19 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -31,7 +18,6 @@ final class ErrorHandler
             return;
         }
         self::$installed = true;
-
 
         ini_set('display_errors', '0');
         ini_set('display_startup_errors', '0');
@@ -48,12 +34,6 @@ final class ErrorHandler
         self::respond();
     }
 
-
-
-
-
-
-
     public static function onShutdown(): void
     {
         $err = error_get_last();
@@ -67,10 +47,6 @@ final class ErrorHandler
         error_log('FM fatal error: ' . $err['message'] . ' in ' . $err['file'] . ':' . $err['line']);
         self::respond();
     }
-
-
-
-
 
     private static function respond(): void
     {

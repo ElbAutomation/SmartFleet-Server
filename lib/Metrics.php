@@ -4,31 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -42,9 +17,6 @@ final class Metrics
     const HIST_KEYS = array(
         'sys_cpu' => 1, 'sys_heap_free' => 1,
 
-
-
-
         'sys_temperature' => 1, 'sys_temperature_stm32' => 1,
         'bus_receiveerrors' => 1, 'bus_frameerrors' => 1,
         'bus_overruns' => 1, 'bus_parityerrors' => 1,
@@ -55,45 +27,13 @@ final class Metrics
         'lb_proc_zombie' => 1, 'lb_disk_root_percent' => 1,
     );
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     const MAX_VALUES = 5000;
 
     const KEY_MAX = 64;
 
-
-
-
-
-
-
-
     const MSNO_MAX = 4294967295;
 
-
     const STEPS = array(300 => 3600, 3600 => 86400);
-
-
-
-
-
-
-
-
 
     const RETENTION = array(
         300   => 1209600,
@@ -101,46 +41,10 @@ final class Metrics
         86400 => 157680000,
     );
 
-
     const ROLLUP_BATCH = 200;
-
-
-
-
-
-
-
-
-
-
-
-
 
     const META_PRUNE_CURSOR = 'metrics_prune_cursor';
     const META_BG_FAILURES  = 'metrics_bg_failures';
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     private static function bgLockName(PDO $pdo): string
     {
@@ -157,12 +61,6 @@ final class Metrics
         $cache[$id] = $name;
         return $name;
     }
-
-
-
-
-
-
 
     private static function tryLock(PDO $pdo, string $name): bool
     {
@@ -193,27 +91,6 @@ final class Metrics
         $st->execute(array($key, $value));
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public static function recordBgFailure(PDO $pdo, string $message): void
     {
         try {
@@ -222,22 +99,8 @@ final class Metrics
             self::metaSet($pdo, self::META_BG_FAILURES . '_last', substr($message, 0, 500) . ' @ ' . time());
         } catch (\Throwable $e) {
 
-
         }
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function retentionFor(array $cfg): array
     {
@@ -257,18 +120,6 @@ final class Metrics
         return $out;
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
     public static function histKeysFor(array $cfg): array
     {
         if (!isset($cfg['hist_keys']) || !is_array($cfg['hist_keys']) || !self::isList($cfg['hist_keys'])) {
@@ -283,16 +134,6 @@ final class Metrics
         }
         return $out;
     }
-
-
-
-
-
-
-
-
-
-
 
     private static function isList(array $a): bool
     {
@@ -314,29 +155,6 @@ final class Metrics
         return $ts - ($ts % $step);
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public static function ingest(PDO $pdo, string $siteId, array $samples, int $now): array
     {
         $live = 0;
@@ -344,9 +162,6 @@ final class Metrics
         $skipped = 0;
         $count = 0;
         $records = 0;
-
-
-
 
         $histKeys = self::histKeysFor((new Store($pdo))->config($siteId));
 
@@ -369,7 +184,6 @@ final class Metrics
                 break;
             }
 
-
             $records++;
 
             if (!is_array($s) || !isset($s['ts']) || !is_numeric($s['ts'])) {
@@ -378,13 +192,10 @@ final class Metrics
             }
             $ts = (int)$s['ts'];
 
-
-
             if ($ts < $now - 86400 * 7 || $ts > $now + 3600) {
                 $ts = $now;
             }
             $b = self::bucket($ts, 300);
-
 
             if (isset($s['lb']) && is_array($s['lb'])) {
                 foreach ($s['lb'] as $k => $v) {
@@ -395,7 +206,6 @@ final class Metrics
                 $skipped++;
             }
 
-
             if (isset($s['ms']) && is_array($s['ms'])) {
                 foreach ($s['ms'] as $m) {
                     if (!is_array($m) || !isset($m['msno']) || !is_numeric($m['msno'])) {
@@ -403,19 +213,12 @@ final class Metrics
                         continue;
                     }
 
-
-
-
-
                     $msnoNum = $m['msno'] + 0;
                     if ($msnoNum < 0 || $msnoNum > self::MSNO_MAX) {
                         $skipped++;
                         continue;
                     }
                     $msno = (int)$msnoNum;
-
-
-
 
                     if (isset($m['rt_ms']) && is_numeric($m['rt_ms'])) {
                         $r = self::one(
@@ -443,15 +246,6 @@ final class Metrics
                      'records' => $records);
     }
 
-
-
-
-
-
-
-
-
-
     private static function countValues($s): int
     {
         if (!is_array($s)) {
@@ -476,7 +270,6 @@ final class Metrics
         }
         return $n;
     }
-
 
     private static function one($upLive, $upHist, string $siteId, string $scope, int $msno,
                                 $k, $v, int $ts, int $b, int &$count, array $histKeys): array
@@ -503,7 +296,6 @@ final class Metrics
         return array(1, $h, 0);
     }
 
-
     public static function live(PDO $pdo, string $siteId): array
     {
         $st = $pdo->prepare(
@@ -522,39 +314,10 @@ final class Metrics
         return $out;
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public static function rollup(PDO $pdo, int $now, float $deadline): array
     {
         $lock = self::bgLockName($pdo);
         if (!self::tryLock($pdo, $lock)) {
-
-
 
             return array('rolled' => 0, 'done' => false, 'locked' => false);
         }
@@ -617,38 +380,6 @@ final class Metrics
         }
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public static function prune(PDO $pdo, int $now, float $deadline): array
     {
         $lock = self::bgLockName($pdo);
@@ -666,8 +397,6 @@ final class Metrics
                 if (microtime(true) >= $deadline) {
                     return array('deleted' => $deleted, 'done' => false, 'locked' => true);
                 }
-
-
 
                 self::metaSet($pdo, self::META_PRUNE_CURSOR, $siteId);
 
@@ -688,11 +417,6 @@ final class Metrics
             self::unlock($pdo, $lock);
         }
     }
-
-
-
-
-
 
     private static function rotateSites(array $sites, string $cursor): array
     {

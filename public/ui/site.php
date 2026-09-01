@@ -4,7 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../lib/ErrorHandler.php';
@@ -12,23 +11,11 @@ FM\ErrorHandler::install();
 
 date_default_timezone_set('UTC');
 
-
-
-
 foreach (array('Config', 'Db', 'Auth', 'Session', 'Store', 'Metrics', 'Events', 'Rollen') as $m) {
     require_once __DIR__ . '/../../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../../lib/Ui/Layout.php';
 require_once __DIR__ . '/../../lib/Ui/Site.php';
-
-
-
-
-
-
-
-
-
 
 function site_alter_text(?int $sekunden): string
 {
@@ -58,7 +45,6 @@ function site_zeitpunkt_text(?int $ts): string
     return gmdate('Y-m-d H:i', $ts) . ' UTC';
 }
 
-
 function site_sev_badge_klasse(string $sev): string
 {
     switch ($sev) {
@@ -72,7 +58,6 @@ function site_sev_badge_klasse(string $sev): string
             return 'fm-badge-off';
     }
 }
-
 
 function site_msg_banner(string $code): array
 {
@@ -88,16 +73,12 @@ function site_msg_banner(string $code): array
         case 'geplant':
             return array('klasse' => 'fm-banner-warn', 'text' => 'Diese Aktion ist noch nicht verfuegbar - der Agent kennt sie noch nicht.');
 
-
         case 'stumm_an':
             return array('klasse' => 'fm-banner-info', 'text' => 'Die Alarme dieses Standorts sind jetzt stummgeschaltet.');
         case 'stumm_aus':
             return array('klasse' => 'fm-banner-info', 'text' => 'Die Stummschaltung ist aufgehoben.');
         case 'dauer':
             return array('klasse' => 'fm-banner-danger', 'text' => 'Unbekannte Dauer.');
-
-
-
 
         case 'berechtigung':
             return array('klasse' => 'fm-banner-danger', 'text' => 'Dafuer fehlt die Berechtigung.');
@@ -111,11 +92,6 @@ function site_msg_banner(string $code): array
             return array('klasse' => '', 'text' => '');
     }
 }
-
-
-
-
-
 
 function site_aktion_formular(string $siteId, string $typ, string $label, string $csrf, bool $geplant): string
 {
@@ -131,18 +107,6 @@ function site_aktion_formular(string $siteId, string $typ, string $label, string
     $html .= '</form>' . "\n";
     return $html;
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 function site_seite_rendern(array $daten, string $tab, string $msg, string $csrf, array $user): void
 {
@@ -181,18 +145,6 @@ function site_seite_rendern(array $daten, string $tab, string $msg, string $csrf
     }
     echo '</div>' . "\n";
 
-
-
-
-
-
-
-
-
-
-
-
-
     $liveUrl = 'live.php?id=' . rawurlencode((string)$site['id']);
     echo '<div class="fm-tabpanel' . ($tab === 'live' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="live"'
         . ' data-live-url="' . FM\Ui\Layout::esc($liveUrl) . '">' . "\n";
@@ -203,7 +155,6 @@ function site_seite_rendern(array $daten, string $tab, string $msg, string $csrf
     } else {
         echo '<table class="fm-table"><thead><tr><th>Kennzahl</th><th>Wert</th></tr></thead><tbody>' . "\n";
         foreach ($lb as $k => $v) {
-
 
             echo '<tr><td>' . FM\Ui\Layout::esc((string)$k) . '</td>'
                 . '<td class="fm-num" data-live="lb.0.' . FM\Ui\Layout::esc((string)$k) . '">'
@@ -228,7 +179,6 @@ function site_seite_rendern(array $daten, string $tab, string $msg, string $csrf
         }
     }
     echo '</div>' . "\n";
-
 
     echo '<div class="fm-tabpanel' . ($tab === 'verlauf' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="verlauf">' . "\n";
     if (empty($daten['verlauf'])) {
@@ -255,7 +205,6 @@ function site_seite_rendern(array $daten, string $tab, string $msg, string $csrf
     }
     echo '</div>' . "\n";
 
-
     echo '<div class="fm-tabpanel' . ($tab === 'inventar' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="inventar">' . "\n";
     if (empty($daten['inventar'])) {
         echo '<p>Kein Miniserver angemeldet.</p>' . "\n";
@@ -281,22 +230,12 @@ function site_seite_rendern(array $daten, string $tab, string $msg, string $csrf
     }
     echo '</div>' . "\n";
 
-
     echo '<div class="fm-tabpanel' . ($tab === 'backups' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="backups">' . "\n";
     if (empty($daten['backups'])) {
         echo '<p>Noch kein Backup vorhanden.</p>' . "\n";
     } else {
 
-
-
-
-
-
-
         $downloadVerfuegbar = is_file(__DIR__ . '/download.php');
-
-
-
 
         $darfBackupHerunterladen = FM\Rollen::darf($user, 'betrachter_backup');
         echo '<table class="fm-table"><thead><tr>'
@@ -323,7 +262,6 @@ function site_seite_rendern(array $daten, string $tab, string $msg, string $csrf
     }
     echo '</div>' . "\n";
 
-
     echo '<div class="fm-tabpanel' . ($tab === 'meldungen' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="meldungen">' . "\n";
     if (empty($daten['meldungen'])) {
         echo '<p>Keine Meldungen.</p>' . "\n";
@@ -337,7 +275,6 @@ function site_seite_rendern(array $daten, string $tab, string $msg, string $csrf
             echo '<td>' . FM\Ui\Layout::esc((string)$e['src']) . '</td>';
             echo '<td class="fm-num">' . (int)$e['msno'] . '</td>';
 
-
             echo '<td>' . FM\Ui\Layout::esc((string)$e['msg']) . '</td>';
             echo '<td class="fm-num">' . (int)$e['n'] . '</td>';
             echo '</tr>' . "\n";
@@ -346,11 +283,8 @@ function site_seite_rendern(array $daten, string $tab, string $msg, string $csrf
     }
     echo '</div>' . "\n";
 
-
     echo '<div class="fm-tabpanel' . ($tab === 'auftraege' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="auftraege">' . "\n";
     echo '<h3>Aktionen</h3>' . "\n";
-
-
 
     if (FM\Rollen::darf($user, 'techniker')) {
         echo '<div class="fm-aktionen">' . "\n";
@@ -362,14 +296,6 @@ function site_seite_rendern(array $daten, string $tab, string $msg, string $csrf
     } else {
         echo '<p class="fm-form-help">Dafuer fehlt die Berechtigung.</p>' . "\n";
     }
-
-
-
-
-
-
-
-
 
     echo '<h3>Alarme stummschalten</h3>' . "\n";
     if (FM\Rollen::darf($user, 'techniker')) {
@@ -418,7 +344,6 @@ function site_seite_rendern(array $daten, string $tab, string $msg, string $csrf
     }
     echo '</div>' . "\n";
 
-
     echo '<div class="fm-tabpanel' . ($tab === 'einstellungen' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="einstellungen">' . "\n";
     $config = $daten['einstellungen']['config'];
     $desired = $daten['einstellungen']['desired'];
@@ -445,9 +370,6 @@ function site_seite_rendern(array $daten, string $tab, string $msg, string $csrf
         echo '<p>Noch nicht gesetzt - der Agent behaelt seine lokale Vorgabe.</p>' . "\n";
     } else {
 
-
-
-
         $json = json_encode($desired['backup'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
         if ($json === false) {
             echo '<p>Der Sollzustand laesst sich nicht anzeigen (ungueltige Daten).</p>' . "\n";
@@ -465,7 +387,6 @@ function site_seite_rendern(array $daten, string $tab, string $msg, string $csrf
 if (!defined('FM_UI_TESTMODUS')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
-
 
     $session = FM\Ui\Layout::requireSession($pdo);
     $user    = FM\Auth::userById($pdo, (int)$session['user_id']);

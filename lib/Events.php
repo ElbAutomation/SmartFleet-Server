@@ -4,22 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -33,39 +17,15 @@ final class Events
 
     const VALID_SEV = array('error' => 1, 'warn' => 1, 'info' => 1, 'debug' => 1);
 
-
     const SRC_MAX = 32;
-
-
-
-
-
-
-
-
 
     const MSG_MAX = 190;
 
-
-
-
-
-
-
     const BUCKET_STEP = 3600;
-
 
     const RETENTION_DAYS = 90;
 
-
     const PRUNE_BATCH = 1000;
-
-
-
-
-
-
-
 
     const TUNNEL_URL_SRC    = 'tunnel_url';
     const TUNNEL_CLOSED_SRC = 'tunnel_closed';
@@ -74,11 +34,6 @@ final class Events
     {
         return $ts - ($ts % self::BUCKET_STEP);
     }
-
-
-
-
-
 
     public static function keepDaysFor(array $cfg): int
     {
@@ -91,21 +46,6 @@ final class Events
         }
         return $v;
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function ingest(PDO $pdo, string $siteId, array $events, int $now): array
     {
@@ -143,10 +83,6 @@ final class Events
 
             $msg = mb_substr($e['msg'], 0, self::MSG_MAX, 'UTF-8');
 
-
-
-
-
             $msno = 0;
             if (isset($e['msno'])) {
                 if (!is_numeric($e['msno'])) {
@@ -161,15 +97,10 @@ final class Events
                 $msno = (int)$msnoNum;
             }
 
-
-
             $ts = (isset($e['ts']) && is_numeric($e['ts'])) ? (int)$e['ts'] : $now;
             if ($ts < $now - 86400 * 7 || $ts > $now + 3600) {
                 $ts = $now;
             }
-
-
-
 
             $n = 1;
             if (isset($e['n']) && is_numeric($e['n'])) {
@@ -188,34 +119,12 @@ final class Events
         return array('stored' => $stored, 'skipped' => $skipped);
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public static function forgetTunnelUrl(PDO $pdo, string $siteId): int
     {
         $del = $pdo->prepare('DELETE FROM fm_event WHERE site_id = ? AND src = ?');
         $del->execute(array($siteId, self::TUNNEL_URL_SRC));
         return $del->rowCount();
     }
-
 
     public static function recent(PDO $pdo, string $siteId, int $limit): array
     {
@@ -229,20 +138,6 @@ final class Events
         $st->execute(array($siteId));
         return $st->fetchAll();
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function prune(PDO $pdo, string $siteId, int $keepDays, int $now, float $deadline): int
     {

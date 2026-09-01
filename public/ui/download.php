@@ -4,17 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../lib/ErrorHandler.php';
@@ -22,33 +11,10 @@ FM\ErrorHandler::install();
 
 date_default_timezone_set('UTC');
 
-
-
-
-
 foreach (array('Config', 'Db', 'Auth', 'Session', 'Audit', 'BackupStore', 'Rollen') as $m) {
     require_once __DIR__ . '/../../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../../lib/Ui/Layout.php';
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function download_dateiname(string $standort, int $ts): string
 {
@@ -64,17 +30,6 @@ function download_dateiname(string $standort, int $ts): string
     return $sauber . '_' . gmdate('Ymd-His', $ts) . '.zip';
 }
 
-
-
-
-
-
-
-
-
-
-
-
 function download_dateiname_ascii(string $name): string
 {
     $ersatz = array(
@@ -83,11 +38,6 @@ function download_dateiname_ascii(string $name): string
         'ß' => 'ss',
     );
     $t = strtr($name, $ersatz);
-
-
-
-
-
 
     $mitU = preg_replace('/[^\x20-\x7E]/u', '_', $t);
     $t = ($mitU !== null) ? $mitU : preg_replace('/[^\x20-\x7E]/', '_', $t);
@@ -100,30 +50,6 @@ function download_dateiname_ascii(string $name): string
     }
     return $t;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $wer, int $id, int $now): array
 {
@@ -158,16 +84,6 @@ function download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $w
         ? (string)$row['site_name']
         : $siteId;
 
-
-
-
-
-
-
-
-
-
-
     if (!FM\Rollen::darf($wer, 'betrachter_backup')) {
         $leer['code'] = 'berechtigung';
         return $leer;
@@ -192,12 +108,6 @@ if (!defined('FM_DOWNLOAD_TESTMODUS')) {
     $sid = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
     $now = time();
     $chk = FM\Session::check($pdo, $sid, $now);
-
-
-
-
-
-
 
     if (!FM\Ui\Layout::sessionOk($chk)) {
         http_response_code(401);
@@ -224,12 +134,6 @@ if (!defined('FM_DOWNLOAD_TESTMODUS')) {
     $ergebnis = download_entscheiden($pdo, $bs, $chk, $wer, $id, $now);
     if (!$ergebnis['ok']) {
 
-
-
-
-
-
-
         $code = 404;
         if ($ergebnis['code'] === 'sitzung') {
             $code = 401;
@@ -240,15 +144,6 @@ if (!defined('FM_DOWNLOAD_TESTMODUS')) {
         exit;
     }
 
-
-
-
-
-
-
-
-
-
     @ini_set('zlib.output_compression', '0');
     while (ob_get_level() > 0) {
         if (!@ob_end_flush()) {
@@ -258,27 +153,16 @@ if (!defined('FM_DOWNLOAD_TESTMODUS')) {
 
     header('Content-Type: application/zip');
 
-
-
-
-
-
     $groesse = @filesize($ergebnis['pfad']);
     if ($groesse !== false) {
         header('Content-Length: ' . (string)$groesse);
     }
-
-
-
 
     $dateinameAscii = download_dateiname_ascii($ergebnis['dateiname']);
     header('Content-Disposition: attachment; filename="' . $dateinameAscii . '"'
         . "; filename*=UTF-8''" . rawurlencode($ergebnis['dateiname']));
     header('Cache-Control: no-store');
     header('X-Content-Type-Options: nosniff');
-
-
-
 
     $bs->stream($ergebnis['backup_name']);
     exit;

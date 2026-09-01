@@ -4,25 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -32,16 +13,7 @@ use PDO;
 final class Enroll
 {
 
-
     const TOKEN_BYTES = 16;
-
-
-
-
-
-
-
-
 
     public static function createCode(PDO $pdo, string $name, int $gueltigBis, int $now): array
     {

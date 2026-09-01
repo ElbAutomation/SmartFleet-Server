@@ -4,44 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -50,32 +12,6 @@ use Throwable;
 
 final class Mailer
 {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function send(array $cfg, string $an, string $betreff, string $text): array
     {
@@ -90,7 +26,6 @@ final class Mailer
                 return self::sendSmtp(is_array($cfg['smtp'] ?? null) ? $cfg['smtp'] : array(), $an, $betreff, $text);
             }
 
-
             if ($hatSmtp) {
                 return self::sendSmtp($cfg['smtp'], $an, $betreff, $text);
             }
@@ -99,13 +34,6 @@ final class Mailer
             return array('ok' => false, 'error' => 'unerwarteter Fehler: ' . $e->getMessage());
         }
     }
-
-
-
-
-
-
-
 
     public static function probe(array $cfg, string $an): array
     {
@@ -126,24 +54,9 @@ final class Mailer
             ? $cfg['from'] : 'noreply@localhost';
         $headers = 'From: ' . $from . "\r\nContent-Type: text/plain; charset=UTF-8";
 
-
-
-
-
-
-
-
-
-
-
-
-
         if (preg_match('/[\x80-\xff]/', $betreff) === 1 && function_exists('mb_encode_mimeheader')) {
             $betreff = mb_encode_mimeheader($betreff, 'UTF-8', 'B', "\r\n");
         }
-
-
-
 
         error_clear_last();
         $ok = @mail($an, $betreff, $text, $headers);
@@ -155,19 +68,6 @@ final class Mailer
             ? $err['message'] : 'mail() lieferte false';
         return array('ok' => false, 'error' => $msg);
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function smtpSecure(string $wert): string
     {
@@ -183,26 +83,10 @@ final class Mailer
         }
     }
 
-
-
-
-
-
-
-
-
-
-
-
     public static function smtpOptions(): array
     {
         return array();
     }
-
-
-
-
-
 
     private static function sendSmtp(array $smtp, string $an, string $betreff, string $text): array
     {
@@ -218,19 +102,11 @@ final class Mailer
             return array('ok' => false, 'error' => 'smtp-konfiguration oder empfaenger ungueltig');
         }
 
-
-
-
-
         $vendor = __DIR__ . '/Vendor.php';
         if (!is_file($vendor)) {
             return array('ok' => false, 'error' => 'PHPMailer nicht mitgeliefert (vendor/ fehlt)');
         }
         require_once $vendor;
-
-
-
-
 
         $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
         $mail->isSMTP();
@@ -239,9 +115,6 @@ final class Mailer
         $mail->CharSet     = 'UTF-8';
         $mail->SMTPSecure  = self::smtpSecure($vers);
         $mail->SMTPOptions = self::smtpOptions();
-
-
-
 
         if ($user !== '') {
             $mail->SMTPAuth = true;

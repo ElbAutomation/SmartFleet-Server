@@ -5,10 +5,6 @@
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
-
-
-
-
 spl_autoload_register(function (string $klasse): void {
     $karten = array(
         'BaconQrCode\\'  => __DIR__ . '/../../vendor/bacon/bacon-qr-code/src/',

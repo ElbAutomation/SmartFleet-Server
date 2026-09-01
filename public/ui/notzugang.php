@@ -4,20 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../lib/ErrorHandler.php';
@@ -25,61 +11,21 @@ FM\ErrorHandler::install();
 
 date_default_timezone_set('UTC');
 
-
-
-
-
-
-
-
-
 foreach (array('Config', 'Db', 'Session', 'Notzugang', 'Audit') as $m) {
     require_once __DIR__ . '/../../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../../lib/Ui/Layout.php';
-
-
-
 
 if (!defined('FM_LOGIN_NUR_FUNKTIONEN')) {
     define('FM_LOGIN_NUR_FUNKTIONEN', true);
 }
 require_once __DIR__ . '/login.php';
 
-
-
-
-
-
-
-
-
-
-
-
-
 function notzugang_unbekannte_seite(): string
 {
     return "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>"
         . "<body><h1>Not Found</h1><p>The requested URL was not found on this server.</p></body></html>\n";
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function notzugang_schritt(PDO $pdo, array $post, array $cfg, ?string $sid, string $herkunft, int $now): array
 {
@@ -89,15 +35,7 @@ function notzugang_schritt(PDO $pdo, array $post, array $cfg, ?string $sid, stri
     return login_schritt($pdo, $post, $cfg, $sid, $now);
 }
 
-
-
-
-
 if (!defined('FM_NOTZUGANG_TESTMODUS')) {
-
-
-
-
 
     header('Referrer-Policy: no-referrer');
 
@@ -113,24 +51,12 @@ if (!defined('FM_NOTZUGANG_TESTMODUS')) {
         exit;
     }
 
-
-
-
-
-
     $formAction = 'notzugang.php?k=' . rawurlencode($key);
     $herkunft   = isset($_SERVER['REMOTE_ADDR']) ? substr((string)$_SERVER['REMOTE_ADDR'], 0, 64) : '';
 
     $sidCookie = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : null;
 
-
-
-
-
-
     $ergebnis = notzugang_schritt($pdo, $_POST, $cfg, $sidCookie, $herkunft, $now);
-
-
 
     login_abschliessen($ergebnis);
 

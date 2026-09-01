@@ -4,9 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -25,8 +22,6 @@ final class Request
                 $headers[$name] = (string)$v;
             }
         }
-
-
 
         $body = '';
         $in = fopen('php://input', 'rb');
@@ -54,7 +49,6 @@ final class Request
             'body'    => $body,
         );
     }
-
 
     public static function header(array $req, string $name): string
     {

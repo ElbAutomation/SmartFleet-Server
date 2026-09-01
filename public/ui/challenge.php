@@ -4,15 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../lib/ErrorHandler.php';
@@ -20,36 +11,10 @@ FM\ErrorHandler::install();
 
 date_default_timezone_set('UTC');
 
-
-
-
-
-
-
-
-
-
 foreach (array('Config', 'Db', 'B64', 'Auth', 'Session', 'Store', 'Rollen', 'Challenge') as $m) {
     require_once __DIR__ . '/../../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../../lib/Ui/Layout.php';
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function challenge_entscheiden(PDO $pdo, array $chk, array $wer, string $siteId, int $now): array
 {
@@ -63,9 +28,6 @@ function challenge_entscheiden(PDO $pdo, array $chk, array $wer, string $siteId,
         $leer['code'] = 'berechtigung';
         return $leer;
     }
-
-
-
 
     $store = new FM\Store($pdo);
     $site  = $store->siteById($siteId);
@@ -107,8 +69,6 @@ if (!defined('FM_CHALLENGE_TESTMODUS')) {
     header('X-Content-Type-Options: nosniff');
 
     if (!$erg['ok']) {
-
-
 
         $code = 404;
         if ($erg['code'] === 'sitzung') {

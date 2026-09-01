@@ -4,49 +4,10 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 const WURZEL = __DIR__ . '/..';
 const CONFIG = WURZEL . '/config.php';
-
-
-
-
-
-
-
-
-
 
 function pruefe_umgebung(): array
 {
@@ -59,8 +20,6 @@ function pruefe_umgebung(): array
         'hilf' => 'Im Kundenmenü des Hosters lässt sich die PHP-Version meist umstellen.',
     );
 
-
-
     foreach (array('sodium', 'json', 'hash', 'pdo_mysql', 'mbstring') as $ext) {
         $p[] = array(
             'name' => 'PHP-Erweiterung ' . $ext,
@@ -70,10 +29,6 @@ function pruefe_umgebung(): array
                     . 'notfalls im Kundenmenü aktivieren.',
         );
     }
-
-
-
-
 
     $p[] = array(
         'name' => 'Verzeichnis beschreibbar',
@@ -86,30 +41,8 @@ function pruefe_umgebung(): array
     return $p;
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 function erzeuge_pki(string $partnerId): array
 {
-
-
-
 
     require_once WURZEL . '/lib/B64.php';
     require_once WURZEL . '/lib/Ed.php';
@@ -119,11 +52,6 @@ function erzeuge_pki(string $partnerId): array
     $nbf   = $jetzt - 3600;
     $exp   = $jetzt + (10 * 365 * 86400);
 
-
-
-
-
-
     $wurzelSeed = random_bytes(32);
     $caSeed     = random_bytes(32);
     $srvSeed    = random_bytes(32);
@@ -131,7 +59,6 @@ function erzeuge_pki(string $partnerId): array
     list($wurzelPub, $wurzelSec) = FM\Ed::seedKeypair($wurzelSeed);
     list($caPub,     $caSec)     = FM\Ed::seedKeypair($caSeed);
     list($srvPub,    $srvSec)    = FM\Ed::seedKeypair($srvSeed);
-
 
     $caCert = FM\Cert::encode(array(
         'v'    => 1,
@@ -143,7 +70,6 @@ function erzeuge_pki(string $partnerId): array
         'nbf'  => $nbf,
         'exp'  => $exp,
     ), $wurzelSec);
-
 
     $srvCert = FM\Cert::encode(array(
         'v'   => 1,
@@ -165,10 +91,6 @@ function erzeuge_pki(string $partnerId): array
         'srv_chain' => $srvCert . '~' . $caCert,
     );
 }
-
-
-
-
 
 function config_inhalt(array $e, array $pki): string
 {
@@ -209,13 +131,6 @@ function config_inhalt(array $e, array $pki): string
 function roots_inhalt(string $rootPub): string
 {
 
-
-
-
-
-
-
-
     return "<?php\n"
         . "// Die Vertrauenswurzel DIESER Installation, erzeugt von setup.php.\n"
         . "//\n"
@@ -246,14 +161,6 @@ function roots_inhalt(string $rootPub): string
         . "}\n";
 }
 
-
-
-
-
-
-
-
-
 function verzeichnis_anlegen(string $pfad): bool
 {
     if (!is_dir($pfad) && !@mkdir($pfad, 0755, true)) {
@@ -267,10 +174,6 @@ function verzeichnis_anlegen(string $pfad): bool
     return true;
 }
 
-
-
-
-
 function post(string $k): string
 {
     return isset($_POST[$k]) ? trim((string) $_POST[$k]) : '';
@@ -281,22 +184,12 @@ function h(string $s): string
     return htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 }
 
-
-
-
-
-
-
-
-
-
 function basis_url_vorschlag(): string
 {
     $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
           || (isset($_SERVER['HTTP_X_FORWARDED_PROTO'])
               && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
     $host = isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : 'localhost';
-
 
     $pfad = isset($_SERVER['SCRIPT_NAME']) ? $_SERVER['SCRIPT_NAME'] : '';
     $pfad = str_replace('\\', '/', dirname($pfad));
@@ -318,7 +211,6 @@ function fehler_der_eingaben(array $e): array
         $f[] = 'Der Datenbank-Benutzer fehlt.';
     }
 
-
     if (!preg_match('/\A[a-z0-9][a-z0-9_.-]{1,60}\z/', $e['partner_kurz'])) {
         $f[] = 'Die Kennung darf nur Kleinbuchstaben, Ziffern, Punkt, '
              . 'Bindestrich und Unterstrich enthalten (2 bis 61 Zeichen).';
@@ -333,10 +225,6 @@ function fehler_der_eingaben(array $e): array
     return $f;
 }
 
-
-
-
-
 $fertig     = false;
 $fehler     = array();
 $configText = null;
@@ -345,8 +233,6 @@ $bereit     = true;
 foreach ($umgebung as $u) {
     if (!$u['ok']) { $bereit = false; }
 }
-
-
 
 $schonInstalliert = is_file(CONFIG);
 
@@ -365,11 +251,8 @@ if (!$schonInstalliert && $bereit && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!$fehler) {
 
-
-
         try {
             require_once WURZEL . '/lib/Db.php';
-
 
             $pdo = FM\Db::connect(array(
                 'dsn' => $e['dsn'], 'user' => $e['db_user'], 'pass' => $e['db_pass'],
@@ -400,10 +283,6 @@ if (!$schonInstalliert && $bereit && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $fertig     = true;
             $configText = null;
         } else {
-
-
-
-
 
             $fehler[] = 'Die Dateien liessen sich nicht schreiben - siehe unten.';
         }

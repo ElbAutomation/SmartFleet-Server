@@ -4,39 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -46,10 +13,6 @@ use PDO;
 require_once __DIR__ . '/Cert.php';
 require_once __DIR__ . '/Store.php';
 
-
-
-
-
 require_once __DIR__ . '/Ui/Fleet.php';
 
 final class Alarm
@@ -57,72 +20,21 @@ final class Alarm
 
     const DEBOUNCE_ZYKLEN = 3;
 
-
-
-
-
-
-
-
-
-
     const STALE_S       = \FM\Ui\Fleet::STALE_S;
     const BACKUP_WARN_S = \FM\Ui\Fleet::BACKUP_WARN_S;
-
-
-
 
     const PLATTE_WARN_PROZENT  = 90.0;
     const PLATTE_ERROR_PROZENT = 95.0;
 
-
     const ZERT_WARN_S  = 30 * 86400;
     const ZERT_ERROR_S = 7 * 86400;
 
-
-
-
-
-
     const ZERT_CHECK_INTERVAL_S = 3600;
-
-
-
-
 
     const GRUENDE_LISTE = array(
         'heartbeat', 'miniserver', 'backup_alt', 'backup_fehlt', 'fehler',
         'platte_voll', 'zert_laeuft_ab',
     );
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function gruende(array $zeile): array
     {
@@ -156,10 +68,6 @@ final class Alarm
             }
         }
 
-
-
-
-
         if (array_key_exists('lb_disk_root_percent', $zeile) && $zeile['lb_disk_root_percent'] !== null) {
             $prozent = (float)$zeile['lb_disk_root_percent'];
             if ($prozent >= self::PLATTE_ERROR_PROZENT) {
@@ -168,8 +76,6 @@ final class Alarm
                 $out['platte_voll'] = 'warn';
             }
         }
-
-
 
         if (array_key_exists('zert_rest_s', $zeile) && $zeile['zert_rest_s'] !== null) {
             $restS = (int)$zeile['zert_rest_s'];
@@ -182,23 +88,6 @@ final class Alarm
 
         return $out;
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function bewerten(PDO $pdo, array $rows, int $now): array
     {
@@ -261,23 +150,9 @@ final class Alarm
         return $changes;
     }
 
-
-
-
-
     const STUMM_MAX_S = 30 * 86400;
 
-
     const STUMM_KEY = 'stumm_bis';
-
-
-
-
-
-
-
-
-
 
     public static function stummBis(PDO $pdo, string $siteId): int
     {
@@ -285,17 +160,6 @@ final class Alarm
         $cfg   = $store->config($siteId);
         return isset($cfg[self::STUMM_KEY]) ? (int)$cfg[self::STUMM_KEY] : 0;
     }
-
-
-
-
-
-
-
-
-
-
-
 
     public static function stummSetzen(PDO $pdo, string $siteId, int $bis, int $now): int
     {
@@ -318,13 +182,6 @@ final class Alarm
         return $bis;
     }
 
-
-
-
-
-
-
-
     private static function diskPercent(PDO $pdo, string $siteId): ?float
     {
         $st = $pdo->prepare(
@@ -339,28 +196,8 @@ final class Alarm
         return (float)$val;
     }
 
-
-
-
-
-
-
-
-
-
-
     private static function zertRestS(PDO $pdo, string $siteId, int $now): ?int
     {
-
-
-
-
-
-
-
-
-
-
 
         $kurz     = substr(hash('sha256', $siteId), 0, 16);
         $expKey   = 'alarm_zert_exp_' . $kurz;
@@ -385,13 +222,6 @@ final class Alarm
 
         return (int)$expCached - $now;
     }
-
-
-
-
-
-
-
 
     private static function liesZertifikatExp(PDO $pdo, string $siteId): ?int
     {

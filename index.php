@@ -4,28 +4,12 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 $ziel = is_file(__DIR__ . '/config.php') ? 'public/ui/login.php' : 'public/setup.php';
 
-
-
-
 header('Location: ' . $ziel, true, 302);
 header('Cache-Control: no-store');
-
 
 echo '<!doctype html><meta charset="utf-8">'
    . '<title>SmartFleet Server</title>'

@@ -4,44 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -65,36 +27,6 @@ final class AlarmMail
         'zert_laeuft_ab' => 'Zertifikat laeuft ab',
     );
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public static function melden(PDO $pdo, array $changes, array $cfg, int $now, ?callable $sender = null): array
     {
         $leer = array('gesendet' => false, 'gemeldet' => 0, 'fehlercode' => '');
@@ -103,21 +35,11 @@ final class AlarmMail
             return $leer;
         }
 
-
-
-
-
-
         $adminMail = isset($cfg['admin_mail']) ? trim((string)$cfg['admin_mail']) : '';
         if ($adminMail === '' || filter_var($adminMail, FILTER_VALIDATE_EMAIL) === false) {
             $leer['fehlercode'] = 'kein_admin_mail';
             return $leer;
         }
-
-
-
-
-
 
         $riegel = $pdo->prepare(
             'UPDATE fm_alarm SET gemeldet_at = ? '
@@ -138,12 +60,6 @@ final class AlarmMail
                     continue;
                 }
             }
-
-
-
-
-
-
 
             if (!isset($stumm[$sid])) {
                 $stumm[$sid] = Alarm::stummBis($pdo, $sid);
@@ -169,24 +85,12 @@ final class AlarmMail
 
         $gesendet = !empty($res['ok']);
 
-
-
-
-
-
-
-
         return array(
             'gesendet'   => $gesendet,
             'gemeldet'   => count($zuMelden),
             'fehlercode' => $gesendet ? '' : 'versand_fehlgeschlagen',
         );
     }
-
-
-
-
-
 
     private static function namen(PDO $pdo, array $changes): array
     {
@@ -195,10 +99,6 @@ final class AlarmMail
             $ids[(string)$c['site_id']] = true;
         }
         $ids = array_keys($ids);
-
-
-
-
 
         $frage = implode(',', array_fill(0, count($ids), '?'));
         $st = $pdo->prepare('SELECT id, name FROM fm_site WHERE id IN (' . $frage . ')');
@@ -210,11 +110,6 @@ final class AlarmMail
         }
         return $out;
     }
-
-
-
-
-
 
     private static function betreff(array $changes): string
     {
@@ -232,9 +127,6 @@ final class AlarmMail
             }
         }
 
-
-
-
         $teile = array();
         if ($alarme > 0) {
             if ($hatFehler) {
@@ -249,12 +141,6 @@ final class AlarmMail
         }
         return 'SmartFleet: ' . implode(', ', $teile);
     }
-
-
-
-
-
-
 
     private static function text(array $changes, array $namen, int $now): string
     {
@@ -282,17 +168,10 @@ final class AlarmMail
         }
         if (count($erholt) > 0) {
 
-
-
-
             $z[] = 'Wieder in Ordnung:';
             $z = array_merge($z, $erholt);
             $z[] = '';
         }
-
-
-
-
 
         $z[] = 'Stand: ' . gmdate('Y-m-d H:i', $now) . ' UTC';
         $z[] = '';

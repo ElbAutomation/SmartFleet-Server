@@ -10,27 +10,11 @@ FM\ErrorHandler::install();
 
 date_default_timezone_set('UTC');
 
-
-
-
-
-
-
-
-
-
-
-
 foreach (array('B64','Ed','Cert','Roots','Sig','Config','Request','Reply','Db','Store',
                'Metrics','Events','BackupStore','Backup','Session','Audit','Auth','Challenge',
                'Alarm','MailConfig','Mailer','AlarmMail') as $m) {
     require_once __DIR__ . '/../../lib/' . $m . '.php';
 }
-
-
-
-
-
 
 require_once __DIR__ . '/../../lib/Ui/Fleet.php';
 require_once __DIR__ . '/../../lib/Api/Sync.php';

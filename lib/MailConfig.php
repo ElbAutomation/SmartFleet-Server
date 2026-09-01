@@ -4,24 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -32,23 +14,11 @@ final class MailConfig
 {
     const META_KEY = 'mail_cfg';
 
-
-
-
-
-
-
-
-
-
     public static function load(PDO $pdo): array
     {
         $vorgabe = array(
             'from' => '', 'smtp_host' => '', 'smtp_port' => 25,
             'smtp_user' => '', 'smtp_pass' => '', 'probed_ok' => false,
-
-
-
 
             'weg' => 'sendmail', 'smtp_verschluesselung' => 'starttls',
         );
@@ -71,18 +41,11 @@ final class MailConfig
             ->execute(array(self::META_KEY, json_encode($cfg)));
     }
 
-
-
-
-
-
     public static function toMailerCfg(array $cfg): array
     {
         $weg = isset($cfg['weg']) ? (string)$cfg['weg'] : '';
         $mailerCfg = array(
             'from' => isset($cfg['from']) ? (string)$cfg['from'] : '',
-
-
 
             'weg'  => ($weg !== '') ? $weg : 'sendmail',
         );
@@ -95,11 +58,6 @@ final class MailConfig
                 'pass' => isset($cfg['smtp_pass']) ? (string)$cfg['smtp_pass'] : '',
                 'from' => $mailerCfg['from'],
 
-
-
-
-
-
                 'verschluesselung' => isset($cfg['smtp_verschluesselung'])
                     ? (string)$cfg['smtp_verschluesselung'] : 'starttls',
             );
@@ -107,36 +65,12 @@ final class MailConfig
         return $mailerCfg;
     }
 
-
     public static function isConfigured(array $cfg): bool
     {
         $from = isset($cfg['from']) ? (string)$cfg['from'] : '';
         $host = isset($cfg['smtp_host']) ? (string)$cfg['smtp_host'] : '';
         return $from !== '' || $host !== '';
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function effective(PDO $pdo, array $cfgFallback): array
     {

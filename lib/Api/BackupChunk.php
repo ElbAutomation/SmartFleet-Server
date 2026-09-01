@@ -4,9 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
 declare(strict_types=1);
 
 namespace FM\Api;

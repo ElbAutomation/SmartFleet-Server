@@ -4,12 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -50,7 +44,6 @@ final class Cert
         return $b64 . '.' . B64::encode(Ed::sign($signerSecret64, $b64));
     }
 
-
     public static function decode(string $cert): array
     {
         if ($cert === '') {
@@ -69,10 +62,6 @@ final class Cert
                 throw new CertException('Pflichtfeld fehlt: ' . $f);
             }
         }
-
-
-
-
 
         foreach (array('typ', 'sub', 'pub', 'iss') as $f) {
             if (!is_string($payload[$f])) {
@@ -110,17 +99,6 @@ final class Cert
 
         return Ed::verify($issuerPub32, $parts[0], $sig);
     }
-
-
-
-
-
-
-
-
-
-
-
 
     public static function verifyChain(string $chain, array $opts): array
     {

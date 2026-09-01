@@ -4,21 +4,12 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../lib/ErrorHandler.php';
 FM\ErrorHandler::install();
 
 date_default_timezone_set('UTC');
-
-
-
 
 foreach (array('Config', 'Db', 'Auth', 'Session', 'Totp', 'Mailer', 'MailConfig', 'Audit', 'Store', 'B64', 'Cert', 'Notzugang', 'Rollen') as $m) {
     require_once __DIR__ . '/../../lib/' . $m . '.php';
@@ -27,34 +18,12 @@ require_once __DIR__ . '/../../lib/Api/Enroll.php';
 require_once __DIR__ . '/../../lib/Ui/Layout.php';
 require_once __DIR__ . '/../../lib/Ui/Enroll.php';
 
-
-
-
-
-
-
 const SETTINGS_REITER = array('standort', 'nutzer', 'mail', 'backup', 'lizenz');
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function settings_recovery_erzeugen(): array
 {
     $raw = array();
     for ($i = 0; $i < 8; $i++) {
-
-
-
 
         $raw[] = bin2hex(random_bytes(5));
     }
@@ -63,20 +32,6 @@ function settings_recovery_erzeugen(): array
     }, $raw);
     return array('raw' => $raw, 'hash_csv' => implode(',', $hashes));
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function settings_bereitstellungscode_bauen(string $baseUrl, string $caCert, string $token): string
 {
@@ -97,35 +52,14 @@ function settings_bereitstellungscode_bauen(string $baseUrl, string $caCert, str
     return 'FM1-' . FM\B64::encode($json);
 }
 
-
-
-
-
-
-
-
-
-
-
 function settings_ca_cert_ermitteln(string $caCert, string $srvChain): string
 {
     if ($caCert !== '') {
         return $caCert;
     }
 
-
-
-
     return FM\Api\Enroll::caCertFromChain($srvChain);
 }
-
-
-
-
-
-
-
-
 
 function settings_vorpruefung(array $chk, string $csrfSoll, string $csrfIst): string
 {
@@ -137,28 +71,6 @@ function settings_vorpruefung(array $chk, string $csrfSoll, string $csrfIst): st
     }
     return '';
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function settings_vorpruefung_eigenes_konto(
     array $chk,
@@ -177,24 +89,6 @@ function settings_vorpruefung_eigenes_konto(
     }
     return '';
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function settings_standort_anlegen(
     PDO $pdo,
@@ -216,8 +110,6 @@ function settings_standort_anlegen(
         return $leer;
     }
 
-
-
     if (!FM\Rollen::darf($wer, 'techniker')) {
         $leer['fehlercode'] = 'berechtigung';
         $leer['meldung']    = 'Dafuer fehlt die Berechtigung.';
@@ -230,9 +122,6 @@ function settings_standort_anlegen(
         $leer['meldung']    = 'Bitte einen Namen fuer den Standort angeben.';
         return $leer;
     }
-
-
-
 
     $baseUrlTrim = trim($baseUrl);
     if ($baseUrlTrim === '') {
@@ -248,19 +137,13 @@ function settings_standort_anlegen(
         return $leer;
     }
 
-
     FM\Audit::log($pdo, $wer, 'standort_erstellen', '', $name, $now);
-
 
     $gueltigBis = $now + 86400;
     $erg = FM\Ui\Enroll::createCode($pdo, $name, $gueltigBis, $now);
 
     $deploy = settings_bereitstellungscode_bauen($baseUrlTrim, $caCertAufgeloest, $erg['code']);
     if ($deploy === '') {
-
-
-
-
 
         $leer['fehlercode'] = 'code_unvollstaendig';
         $leer['meldung']    = 'Der Bereitstellungscode liess sich nicht vollstaendig bauen.';
@@ -272,13 +155,6 @@ function settings_standort_anlegen(
         'deploy_code' => $deploy, 'expires' => $erg['expires'],
     );
 }
-
-
-
-
-
-
-
 
 function settings_nutzer_anlegen(
     PDO $pdo,
@@ -300,9 +176,6 @@ function settings_nutzer_anlegen(
         return array('ok' => false, 'fehlercode' => 'berechtigung', 'meldung' => 'Dafuer fehlt die Berechtigung.');
     }
 
-
-
-
     FM\Audit::log($pdo, $wer, 'nutzer_anlegen', '', $email, $now);
 
     $r = FM\Auth::createUser($pdo, $email, $passwort, $rolle, $now);
@@ -314,20 +187,6 @@ function settings_nutzer_anlegen(
     }
     return array('ok' => true, 'fehlercode' => '', 'meldung' => '');
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function settings_passwort_aendern(
     PDO $pdo,
@@ -346,9 +205,6 @@ function settings_passwort_aendern(
     }
 
     $istSelbst = isset($wer['id']) && (int)$wer['id'] === $userId;
-
-
-
 
     if (!$istSelbst && !FM\Rollen::darf($wer, 'inhaber')) {
         return array('ok' => false, 'fehlercode' => 'berechtigung', 'meldung' => 'Dafuer fehlt die Berechtigung.');
@@ -376,27 +232,6 @@ function settings_passwort_aendern(
     }
     return array('ok' => true, 'fehlercode' => '', 'meldung' => '');
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function settings_nutzer_rolle_setzen(
     PDO $pdo,
@@ -445,11 +280,6 @@ function settings_nutzer_rolle_setzen(
     return array('ok' => true, 'fehlercode' => '');
 }
 
-
-
-
-
-
 function settings_nutzer_roh(PDO $pdo, int $id): array
 {
     $st = $pdo->prepare('SELECT * FROM fm_puser WHERE id = ?');
@@ -457,16 +287,6 @@ function settings_nutzer_roh(PDO $pdo, int $id): array
     $row = $st->fetch();
     return $row ? $row : array();
 }
-
-
-
-
-
-
-
-
-
-
 
 function settings_totp_start(
     PDO $pdo,
@@ -502,14 +322,6 @@ function settings_totp_start(
         'gruppen' => FM\Totp::gruppen($secret),
     );
 }
-
-
-
-
-
-
-
-
 
 function settings_totp_bestaetigen(
     PDO $pdo,
@@ -548,15 +360,6 @@ function settings_totp_bestaetigen(
 
     return array('ok' => true, 'fehlercode' => '', 'recovery' => $rec['raw']);
 }
-
-
-
-
-
-
-
-
-
 
 function settings_email_mfa_aktivieren(
     PDO $pdo,
@@ -603,7 +406,6 @@ function settings_email_mfa_aktivieren(
     return array('ok' => true, 'fehlercode' => '', 'recovery' => $rec['raw']);
 }
 
-
 function settings_mfa_deaktivieren(
     PDO $pdo,
     array $chk,
@@ -626,27 +428,6 @@ function settings_mfa_deaktivieren(
     return array('ok' => true, 'fehlercode' => '');
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 function settings_mail_config_speichern(
     PDO $pdo,
     array $chk,
@@ -661,8 +442,6 @@ function settings_mail_config_speichern(
         return array('ok' => false, 'fehlercode' => $vor);
     }
 
-
-
     if (!FM\Rollen::darf($wer, 'inhaber')) {
         return array('ok' => false, 'fehlercode' => 'berechtigung');
     }
@@ -674,34 +453,12 @@ function settings_mail_config_speichern(
     $neuerHost     = isset($eingabe['smtp_host']) ? trim((string)$eingabe['smtp_host']) : '';
     $neuerUser     = isset($eingabe['smtp_user']) ? trim((string)$eingabe['smtp_user']) : '';
 
-
-
-
-
-
-
-
-
-
-
-
-
-
     $passwort = '';
     if ($neuerHost !== '' && $neuerUser !== '') {
         $passwort = ($neuesPasswort !== '')
             ? $neuesPasswort
             : (isset($bisher['smtp_pass']) ? (string)$bisher['smtp_pass'] : '');
     }
-
-
-
-
-
-
-
-
-
 
     $weg = (isset($eingabe['weg']) && $eingabe['weg'] === 'smtp') ? 'smtp' : 'sendmail';
     $vers = isset($eingabe['smtp_verschluesselung']) ? (string)$eingabe['smtp_verschluesselung'] : '';
@@ -724,28 +481,6 @@ function settings_mail_config_speichern(
     return array('ok' => true, 'fehlercode' => '');
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 function settings_mail_probe(
     PDO $pdo,
     array $chk,
@@ -762,9 +497,6 @@ function settings_mail_probe(
         return array('ok' => false, 'fehlercode' => $vor, 'error' => '');
     }
 
-
-
-
     if (!FM\Rollen::darf($wer, 'inhaber')) {
         return array('ok' => false, 'fehlercode' => 'berechtigung', 'error' => '');
     }
@@ -775,8 +507,6 @@ function settings_mail_probe(
     }
 
     $mailerCfg = FM\MailConfig::effective($pdo, $cfgFallback);
-
-
 
     FM\Audit::log($pdo, $wer, 'mail_probe', '', $an, $now);
 
@@ -792,12 +522,6 @@ function settings_mail_probe(
     return array('ok' => false, 'fehlercode' => 'versand', 'error' => isset($res['error']) ? (string)$res['error'] : '');
 }
 
-
-
-
-
-
-
 function settings_backup_erwartet_setzen(
     PDO $pdo,
     array $chk,
@@ -812,8 +536,6 @@ function settings_backup_erwartet_setzen(
     if ($vor !== '') {
         return array('ok' => false, 'fehlercode' => $vor);
     }
-
-
 
     if (!FM\Rollen::darf($wer, 'techniker')) {
         return array('ok' => false, 'fehlercode' => 'berechtigung');
@@ -833,12 +555,6 @@ function settings_backup_erwartet_setzen(
 
     return array('ok' => true, 'fehlercode' => '');
 }
-
-
-
-
-
-
 
 function settings_standorte_mit_backup_erwartet(PDO $pdo): array
 {
@@ -865,23 +581,11 @@ function settings_standorte_mit_backup_erwartet(PDO $pdo): array
     return $out;
 }
 
-
 function settings_partner_laden(PDO $pdo): array
 {
     $row = $pdo->query('SELECT * FROM fm_partner LIMIT 1')->fetch();
     return $row ? $row : array();
 }
-
-
-
-
-
-
-
-
-
-
-
 
 function settings_notzugang_beenden(
     PDO $pdo,
@@ -896,10 +600,6 @@ function settings_notzugang_beenden(
         return array('ok' => false, 'fehlercode' => $vor);
     }
 
-
-
-
-
     if (!FM\Rollen::darf($wer, 'inhaber')) {
         return array('ok' => false, 'fehlercode' => 'berechtigung');
     }
@@ -911,12 +611,6 @@ function settings_notzugang_beenden(
 
     return array('ok' => true, 'fehlercode' => '');
 }
-
-
-
-
-
-
 
 function settings_msg_banner(string $code): array
 {
@@ -972,15 +666,6 @@ function settings_msg_banner(string $code): array
     }
 }
 
-
-
-
-
-
-
-
-
-
 function settings_seite_rendern(
     array $user,
     array $nutzerListe,
@@ -1003,9 +688,6 @@ function settings_seite_rendern(
         echo '<div class="fm-banner ' . $banner['klasse'] . '">' . FM\Ui\Layout::esc($banner['text']) . '</div>' . "\n";
     }
 
-
-
-
     if ($einmalig !== null && $einmalig['art'] === 'bereitstellungscode') {
         echo '<div class="fm-banner fm-banner-info">' . "\n";
         echo '<p><strong>Bereitstellungscode</strong> - jetzt kopieren, er wird nicht erneut angezeigt:</p>' . "\n";
@@ -1018,16 +700,10 @@ function settings_seite_rendern(
         echo '</div>' . "\n";
     }
 
-
-
-
     if ($notzugangAktiv) {
         echo '<div class="fm-banner fm-banner-danger">' . "\n";
         echo '<p><strong>Notzugang aktiv</strong> - die normale Anmeldung ist derzeit abgeschaltet, '
             . 'nur ueber die per Mail verschickte Adresse erreichbar. Laeuft von selbst nach 24 Stunden ab.</p>' . "\n";
-
-
-
 
         if (FM\Rollen::darf($user, 'inhaber')) {
             echo '<form method="post" action="settings.php" class="fm-form-row">' . "\n";
@@ -1060,7 +736,6 @@ function settings_seite_rendern(
     }
     echo '</div>' . "\n";
 
-
     echo '<div class="fm-tabpanel' . ($tab === 'standort' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="standort">' . "\n";
     echo '<p>Erzeugt einen Bereitstellungscode (24 Stunden gueltig, einmal verwendbar) - '
         . 'der Techniker fuegt ihn beim Einrichten des Plugins auf dem LoxBerry ein.</p>' . "\n";
@@ -1078,7 +753,6 @@ function settings_seite_rendern(
     }
     echo '</div>' . "\n";
 
-
     echo '<div class="fm-tabpanel' . ($tab === 'nutzer' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="nutzer">' . "\n";
     echo '<p class="fm-form-help">Vier Rollen als Rangfolge (Betrachter, Betrachter mit Backup-Zugriff, '
         . 'Techniker, Inhaber) regeln, wer was darf - das eigene Konto (Passwort, zweiter Faktor) '
@@ -1086,7 +760,6 @@ function settings_seite_rendern(
 
     $rollenLabels = FM\Rollen::labels();
     $istInhaber   = FM\Rollen::darf($user, 'inhaber');
-
 
     if ($istInhaber) {
         echo '<h3>Neuen Nutzer anlegen</h3>' . "\n";
@@ -1125,8 +798,6 @@ function settings_seite_rendern(
             echo '<td>' . FM\Ui\Layout::esc($mfa !== '' ? $mfa : 'aus') . '</td>';
             echo '<td>';
 
-
-
             if ($istSelbst || $istInhaber) {
                 echo '<form method="post" action="settings.php" class="fm-aktion-form">' . "\n";
                 echo '<input type="hidden" name="aktion" value="passwort_aendern">' . "\n";
@@ -1134,18 +805,12 @@ function settings_seite_rendern(
                 echo '<input type="hidden" name="user_id" value="' . $uid . '">' . "\n";
                 if ($istSelbst) {
 
-
-
                     echo '<input type="password" name="aktuelles" placeholder="aktuelles Passwort" required>' . "\n";
                 }
                 echo '<input type="password" name="neu" placeholder="neues Passwort" required>' . "\n";
                 echo '<button type="submit" class="fm-btn fm-btn-ghost">Passwort aendern</button>' . "\n";
                 echo '</form>' . "\n";
             }
-
-
-
-
 
             if ($istInhaber && !$istSelbst) {
                 echo '<form method="post" action="settings.php" class="fm-aktion-form">' . "\n";
@@ -1161,16 +826,6 @@ function settings_seite_rendern(
                 echo '<button type="submit" class="fm-btn fm-btn-ghost">Rolle setzen</button>' . "\n";
                 echo '</form>' . "\n";
             }
-
-
-
-
-
-
-
-
-
-
 
             if (!$istSelbst) {
                 echo '<span class="fm-form-help">nur vom Nutzer selbst</span>' . "\n";
@@ -1227,14 +882,10 @@ function settings_seite_rendern(
 
     echo '</div>' . "\n";
 
-
     echo '<div class="fm-tabpanel' . ($tab === 'mail' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="mail">' . "\n";
     echo '<p>Wird beim Einrichten geprueft, nicht erst beim ersten Anmeldeversuch: '
         . 'ohne eine erfolgreiche Probe laesst sich E-Mail nicht als zweiter Faktor einschalten.</p>' . "\n";
     echo '<p>Status: <strong>' . (!empty($mailCfg['probed_ok']) ? 'geprueft, funktioniert' : 'noch nicht erfolgreich geprueft') . '</strong></p>' . "\n";
-
-
-
 
     if (!FM\Rollen::darf($user, 'inhaber')) {
         echo '<p class="fm-form-help">Dafuer fehlt die Berechtigung.</p>' . "\n";
@@ -1244,9 +895,6 @@ function settings_seite_rendern(
         echo '<input type="hidden" name="csrf" value="' . FM\Ui\Layout::esc($csrf) . '">' . "\n";
         echo '<label class="fm-form-label"><span class="fm-form-label-text">Absenderadresse</span>'
             . '<span class="fm-form-control"><input type="email" name="from" value="' . FM\Ui\Layout::esc((string)$mailCfg['from']) . '"></span></label>' . "\n";
-
-
-
 
         $wegJetzt = (isset($mailCfg['weg']) && $mailCfg['weg'] === 'smtp') ? 'smtp' : 'sendmail';
         echo '<label class="fm-form-label"><span class="fm-form-label-text">Versandweg</span>'
@@ -1286,15 +934,12 @@ function settings_seite_rendern(
     }
     echo '</div>' . "\n";
 
-
     echo '<div class="fm-tabpanel' . ($tab === 'backup' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="backup">' . "\n";
     echo '<p>Ein Standort ohne eingerichtete Backup-Ablage steht sonst dauerhaft als Warnung in der '
         . 'Flottenuebersicht. Hier abschaltbar, je Standort.</p>' . "\n";
     if (empty($standorte)) {
         echo '<p>Kein Standort angelegt.</p>' . "\n";
     } else {
-
-
 
         $darfBackupErwartetAendern = FM\Rollen::darf($user, 'techniker');
         echo '<table class="fm-table"><thead><tr><th>Standort</th><th>Backup erwartet</th><th></th></tr></thead><tbody>' . "\n";
@@ -1316,7 +961,6 @@ function settings_seite_rendern(
         echo '</tbody></table>' . "\n";
     }
     echo '</div>' . "\n";
-
 
     echo '<div class="fm-tabpanel' . ($tab === 'lizenz' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="lizenz">' . "\n";
     if (empty($partner)) {
@@ -1342,14 +986,9 @@ function settings_seite_rendern(
     echo FM\Ui\Layout::foot();
 }
 
-
-
-
-
 if (!defined('FM_SETTINGS_TESTMODUS')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
-
 
     $chk  = FM\Ui\Layout::requireSession($pdo);
     $user = FM\Auth::userById($pdo, (int)$chk['user_id']);
@@ -1487,17 +1126,10 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
         }
     }
 
-
-
-
-
-
     $nutzerListe     = $pdo->query('SELECT id, email, mfa_typ, rolle FROM fm_puser ORDER BY email')->fetchAll();
     $mailCfg         = FM\MailConfig::load($pdo);
     $standorte       = settings_standorte_mit_backup_erwartet($pdo);
     $partner         = settings_partner_laden($pdo);
-
-
 
     $notzugangAktiv  = FM\Notzugang::aktiv($pdo, $now, $cfg);
 

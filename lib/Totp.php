@@ -7,9 +7,6 @@ declare(strict_types=1);
 
 namespace FM;
 
-
-
-
 class Totp
 {
 
@@ -32,8 +29,6 @@ class Totp
         }
         return $out;
     }
-
-
 
     private static function b32encode(string $bin): string
     {
@@ -61,8 +56,6 @@ class Totp
     {
         $key = self::b32decode($secret);
 
-
-
         $ctr = pack('N*', 0, (int)floor($zeit / 30));
         $h = hash_hmac('sha1', $ctr, $key, true);
         $o = ord($h[19]) & 0xf;
@@ -72,10 +65,6 @@ class Totp
            |  (ord($h[$o + 3]) & 0xff);
         return str_pad((string)($v % (10 ** $stellen)), $stellen, '0', STR_PAD_LEFT);
     }
-
-
-
-
 
     public static function check(string $secret, string $eingabe, int $zeit, int $toleranz = 1): bool
     {
@@ -90,7 +79,6 @@ class Totp
         return false;
     }
 
-
     public static function uri(string $secret, string $konto, string $aussteller): string
     {
         $label = rawurlencode($aussteller) . ':' . rawurlencode($konto);
@@ -104,7 +92,6 @@ class Totp
         return 'otpauth://totp/' . $label . '?' . $params;
     }
 
-
     public static function gruppen(string $secret): string
     {
         if ($secret === '') {
@@ -113,25 +100,11 @@ class Totp
         return trim(chunk_split($secret, 4, ' '));
     }
 
-
-
-
-
-
-
-
-
-
-
     public static function qrSvg(string $text, int $groesse = 240): string
     {
         if ($text === '') {
             return '';
         }
-
-
-
-
 
         $vendor = __DIR__ . '/Vendor.php';
         if (!is_file($vendor)) {

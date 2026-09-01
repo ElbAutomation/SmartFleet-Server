@@ -4,17 +4,6 @@
 // Nutzung, Weitergabe und Veraenderung nur nach den
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
-
-
-
-
-
-
-
-
-
-
-
 declare(strict_types=1);
 
 namespace FM;
@@ -66,7 +55,6 @@ final class Backup
         $g = self::guard($pdo);
         if (!$g['ok']) {
 
-
             return array('status' => 409, 'data' => array(
                 'error' => 'guard_unconfirmed',
                 'message' => 'Der Schutz der Ablage ist nicht bestaetigt.',
@@ -77,11 +65,6 @@ final class Backup
         $sha  = self::feld($in, 'sha256',      '/\A[a-f0-9]{64}\z/');
         $msno = isset($in['msno']) && is_numeric($in['msno']) ? (int)$in['msno'] : -1;
         $size = isset($in['size']) && is_numeric($in['size']) ? (int)$in['size'] : -1;
-
-
-
-
-
 
         $ts = isset($in['ts']) && is_numeric($in['ts']) ? (int)$in['ts'] : 0;
         if ($ts <= 0 || $ts > $now + 3600) {
@@ -99,16 +82,12 @@ final class Backup
                 'error' => 'bad_request', 'message' => 'Angaben unbrauchbar.'));
         }
 
-
-
         $st = $pdo->prepare('SELECT id FROM fm_backup WHERE site_id = ? AND msno = ? AND fingerprint = ?');
         $st->execute(array($siteId, $msno, $fp));
         if ($st->fetch()) {
             return array('status' => 200, 'data' => array(
                 'upload' => '', 'next' => 0, 'known' => 1));
         }
-
-
 
         $st = $pdo->prepare(
             'SELECT id, received, chunks FROM fm_backup_upload '
@@ -162,8 +141,6 @@ final class Backup
         $received = (int)$u['received'];
         if ($n !== $received) {
 
-
-
             return array('status' => 409, 'data' => array(
                 'error' => 'out_of_order', 'next' => $received));
         }
@@ -184,9 +161,6 @@ final class Backup
             return array('status' => 500, 'data' => array(
                 'error' => 'store', 'message' => 'Ablage nicht nutzbar.'));
         }
-
-
-
 
         clearstatcache(true, $p);
         if ((int)@filesize($p) + strlen($roh) > (int)$u['size']) {
@@ -227,14 +201,11 @@ final class Backup
         $p = $bs->path((string)$u['tmp_name']);
         if ($p !== '') {
 
-
-
             clearstatcache(true, $p);
         }
         $ist = $p === '' ? -1 : (int)@filesize($p);
 
         if ($ist !== (int)$u['size'] || hash_file('sha256', $p) !== (string)$u['sha256']) {
-
 
             @unlink($p);
             $pdo->prepare('DELETE FROM fm_backup_upload WHERE id = ?')->execute(array($id));
@@ -265,11 +236,6 @@ final class Backup
             'ok' => 1, 'name' => $name, 'pruned' => $weg));
     }
 
-
-
-
-
-
     public static function keepFor(PDO $pdo, string $siteId): int
     {
         $des = (new Store($pdo))->desired($siteId);
@@ -280,9 +246,6 @@ final class Backup
         }
         return 7;
     }
-
-
-
 
     public static function prune(PDO $pdo, BackupStore $bs, string $siteId, int $msno, int $keep): int
     {
@@ -301,8 +264,6 @@ final class Backup
         }
         return $weg;
     }
-
-
 
     public static function sweep(PDO $pdo, BackupStore $bs, int $now): int
     {
