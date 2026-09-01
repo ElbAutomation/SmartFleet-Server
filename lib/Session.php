@@ -1,0 +1,154 @@
+<?php
+// SmartFleet Server
+// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
+// Nutzung, Weitergabe und Veraenderung nur nach den
+// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
+
+
+
+
+
+
+
+
+
+
+
+declare(strict_types=1);
+
+namespace FM;
+
+use PDO;
+
+final class Session
+{
+
+    const IDLE = 28800;
+
+
+    const MAX_LIFE = 2592000;
+
+
+
+
+
+
+
+
+
+
+    public static function start(PDO $pdo, int $userId, string $herkunft, bool $pending, int $now): string
+    {
+        $sid  = bin2hex(random_bytes(32));
+        $hash = hash('sha256', $sid);
+
+        $st = $pdo->prepare(
+            'INSERT INTO fm_psession (sid_hash,user_id,pending,herkunft,created_at,last_seen,expires_at) '
+            . 'VALUES (?,?,?,?,?,?,?)'
+        );
+        $st->execute(array(
+            $hash,
+            $userId,
+            $pending ? 1 : 0,
+            substr($herkunft, 0, 64),
+            $now,
+            $now,
+            min($now + self::IDLE, $now + self::MAX_LIFE),
+        ));
+
+        return $sid;
+    }
+
+
+
+
+
+
+
+
+    public static function check(PDO $pdo, string $sid, int $now): array
+    {
+        $miss = array('ok' => false, 'user_id' => 0, 'pending' => false);
+        if ($sid === '') {
+            return $miss;
+        }
+        $hash = hash('sha256', $sid);
+
+        $st = $pdo->prepare('SELECT * FROM fm_psession WHERE sid_hash = ?');
+        $st->execute(array($hash));
+        $row = $st->fetch();
+        if (!$row) {
+            return $miss;
+        }
+        if ((int)$row['expires_at'] < $now) {
+            return $miss;
+        }
+
+
+
+        $newExpires = min($now + self::IDLE, (int)$row['created_at'] + self::MAX_LIFE);
+        $upd = $pdo->prepare('UPDATE fm_psession SET last_seen = ?, expires_at = ? WHERE sid_hash = ?');
+        $upd->execute(array($now, $newExpires, $hash));
+
+        return array(
+            'ok'      => true,
+            'user_id' => (int)$row['user_id'],
+            'pending' => (bool)((int)$row['pending']),
+        );
+    }
+
+
+
+
+
+    public static function promote(PDO $pdo, string $sid, int $now): bool
+    {
+        if ($sid === '') {
+            return false;
+        }
+        $hash = hash('sha256', $sid);
+        $st = $pdo->prepare(
+            'UPDATE fm_psession SET pending = 0 WHERE sid_hash = ? AND expires_at >= ?'
+        );
+        $st->execute(array($hash, $now));
+        return $st->rowCount() === 1;
+    }
+
+
+
+
+    public static function end(PDO $pdo, string $sid): void
+    {
+        if ($sid === '') {
+            return;
+        }
+        $hash = hash('sha256', $sid);
+        $pdo->prepare('DELETE FROM fm_psession WHERE sid_hash = ?')->execute(array($hash));
+    }
+
+
+
+
+
+
+
+    public static function endAllFor(PDO $pdo, int $userId): int
+    {
+        $st = $pdo->prepare('DELETE FROM fm_psession WHERE user_id = ?');
+        $st->execute(array($userId));
+        return $st->rowCount();
+    }
+
+
+
+
+
+
+
+    public static function prune(PDO $pdo, int $now, int $limit = 500): int
+    {
+        $st = $pdo->prepare('DELETE FROM fm_psession WHERE expires_at < ? LIMIT ' . (int)$limit);
+        $st->execute(array($now));
+        return $st->rowCount();
+    }
+}

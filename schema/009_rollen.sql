@@ -1,0 +1,12 @@
+-- Vier Rollen als Rangfolge (Spec 7.0.2) loesen die bisherige
+-- Vollzugriff-Rolle 'admin' ab. Bestehende Konten - die einzigen, die es vor
+-- diesem Task geben konnte - hatten faktisch Vollzugriff, also wird daraus
+-- 'inhaber', die einzige Rolle mit denselben Rechten.
+--
+-- UPDATE statt ALTER TABLE: die Spalte fm_puser.rolle existiert bereits
+-- (schema/007_ui.sql), eine Migration muss aber ein erneutes migrate() nach
+-- einem fm_meta-Verlust ueberstehen (siehe Kommentar in tests/php/t_08_db.php).
+-- ALTER TABLE ADD COLUMN wirft dann "Duplicate column name"; ein UPDATE ...
+-- WHERE ist von sich aus wiederholbar - ein zweiter Lauf findet keine Zeile
+-- mit rolle='admin' mehr und aendert nichts.
+UPDATE fm_puser SET rolle = 'inhaber' WHERE rolle = 'admin';

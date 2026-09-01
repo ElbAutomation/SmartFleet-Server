@@ -1,0 +1,132 @@
+<?php
+// SmartFleet Server
+// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
+// Nutzung, Weitergabe und Veraenderung nur nach den
+// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
+
+
+
+
+
+
+
+
+
+
+
+
+declare(strict_types=1);
+
+namespace FM;
+
+final class BackupStore
+{
+
+    private $root;
+
+    public function __construct(string $root)
+    {
+        $this->root = rtrim($root, '/\\');
+    }
+
+    public function ensure(): array
+    {
+        $out = array('ok' => false, 'htaccess' => false, 'canary' => '');
+
+        if (!is_dir($this->root) && !@mkdir($this->root, 0750, true)) {
+            return $out;
+        }
+
+        $ht = $this->root . '/.htaccess';
+        if (!is_file($ht)) {
+
+
+
+            $inhalt = "# Backups: kein Zugriff ueber das Web.\n"
+                    . "<IfModule mod_authz_core.c>\n"
+                    . "  Require all denied\n"
+                    . "</IfModule>\n"
+                    . "<IfModule !mod_authz_core.c>\n"
+                    . "  Order allow,deny\n"
+                    . "  Deny from all\n"
+                    . "</IfModule>\n";
+            @file_put_contents($ht, $inhalt);
+        }
+        $out['htaccess'] = is_file($ht);
+
+
+
+        $marker = $this->root . '/.canary';
+        $canary = is_file($marker) ? trim((string)@file_get_contents($marker)) : '';
+        if ($canary === '' || !is_file($this->root . '/' . $canary)) {
+            $canary = 'canary-' . bin2hex(random_bytes(12)) . '.txt';
+            @file_put_contents($this->root . '/' . $canary,
+                "Diese Datei darf ueber das Web NICHT erreichbar sein.\n");
+            @file_put_contents($marker, $canary);
+        }
+        $out['canary'] = $canary;
+        $out['ok'] = is_dir($this->root) && $out['htaccess'];
+        return $out;
+    }
+
+    public function newName(): string
+    {
+        return bin2hex(random_bytes(16)) . '.zip';
+    }
+
+
+
+
+    public function path(string $name): string
+    {
+
+
+
+
+
+
+
+
+
+        if (preg_match('/\A[a-zA-Z0-9][a-zA-Z0-9._-]{0,189}\z/', $name) !== 1) {
+            return '';
+        }
+        if (strpos($name, '..') !== false) {
+            return '';
+        }
+        return $this->root . '/' . $name;
+    }
+
+    public function remove(string $name): bool
+    {
+        $p = $this->path($name);
+        if ($p === '' || !is_file($p)) {
+            return false;
+        }
+        return @unlink($p);
+    }
+
+
+
+
+    public function stream(string $name): bool
+    {
+        $p = $this->path($name);
+        if ($p === '' || !is_file($p)) {
+            return false;
+        }
+        $fh = @fopen($p, 'rb');
+        if ($fh === false) {
+            return false;
+        }
+        while (!feof($fh)) {
+            $b = fread($fh, 65536);
+            if ($b === false) {
+                break;
+            }
+            echo $b;
+        }
+        fclose($fh);
+        return true;
+    }
+}
