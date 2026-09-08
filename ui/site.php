@@ -748,25 +748,29 @@ function site_seite_rendern(
         if (empty($daten['backups'])) {
             echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('site.keine_backups')) . '</p>' . "\n";
         } else {
+
             echo '<table class="fm-table"><thead><tr>'
-                . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_geraet')) . '</th>'
-                . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_zeitpunkt')) . '</th>'
-                . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_bereich')) . '</th>'
+                . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_miniserver')) . '</th>'
+                . '<th data-sort-dir="desc">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_zeitpunkt')) . '</th>'
                 . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_groesse')) . '</th>'
                 . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_dateien')) . '</th>'
-                . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_pruefsumme')) . '</th>'
-                . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_aktionen')) . '</th></tr></thead><tbody>' . "\n";
+                . '<th data-nosort>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_aktionen')) . '</th></tr></thead><tbody>' . "\n";
             foreach ($daten['backups'] as $b) {
+                $downloadHref = 'download.php?' . http_build_query(array('id' => (int)$b['id']));
                 echo '<tr>';
                 echo '<td>' . FM\Ui\Layout::esc(site_geraet_name((int)$b['msno'], $geraeteNamen)) . '</td>';
                 echo '<td>' . FM\Ui\Layout::zeit((int)$b['ts']) . '</td>';
-                echo '<td>' . FM\Ui\Layout::esc((string)$b['scope']) . '</td>';
                 echo '<td class="fm-num">' . FM\Ui\Layout::esc(site_groesse_menschlich((int)$b['size'])) . '</td>';
                 echo '<td class="fm-num">' . (int)$b['files'] . '</td>';
 
-                echo '<td><code>' . FM\Ui\Layout::esc((string)$b['sha256']) . '</code></td>';
-                echo '<td><a class="fm-btn" href="download.php?' . http_build_query(array('id' => (int)$b['id'])) . '">'
-                    . FM\Ui\Layout::esc(FM\Lang::t('site.backup_herunterladen')) . '</a></td>';
+                echo '<td>';
+                echo '<a class="fm-btn-icon-aktion fm-btn-sekundaer" href="' . FM\Ui\Layout::esc($downloadHref) . '" '
+                    . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('site.backup_herunterladen')) . '" '
+                    . 'title="' . FM\Ui\Layout::esc(FM\Lang::t('site.backup_herunterladen')) . '">&#11015;</a> ';
+                echo '<a class="fm-btn-icon-aktion fm-btn-sekundaer" href="' . FM\Ui\Layout::esc($downloadHref . '&sha256=1') . '" '
+                    . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('site.backup_pruefsumme_herunterladen')) . '" '
+                    . 'title="' . FM\Ui\Layout::esc(FM\Lang::t('site.backup_pruefsumme_herunterladen')) . '">#</a>';
+                echo '</td>';
                 echo '</tr>' . "\n";
             }
             echo '</tbody></table>' . "\n";

@@ -51,9 +51,9 @@ function download_dateiname_ascii(string $name): string
     return $t;
 }
 
-function download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $wer, int $id, int $now): array
+function download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $wer, int $id, int $now, bool $pruefsumme = false): array
 {
-    $leer = array('ok' => false, 'code' => '', 'site_id' => '', 'backup_name' => '', 'dateiname' => '', 'pfad' => '');
+    $leer = array('ok' => false, 'code' => '', 'site_id' => '', 'backup_name' => '', 'dateiname' => '', 'pfad' => '', 'sha256' => '');
 
     if (!FM\Ui\Layout::sessionOk($chk)) {
         $leer['code'] = 'sitzung';
@@ -61,7 +61,7 @@ function download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $w
     }
 
     $st = $pdo->prepare(
-        'SELECT b.site_id AS site_id, b.name AS backup_name, b.ts AS ts, s.name AS site_name '
+        'SELECT b.site_id AS site_id, b.name AS backup_name, b.ts AS ts, b.sha256 AS sha256, s.name AS site_name '
         . 'FROM fm_backup b LEFT JOIN fm_site s ON s.id = b.site_id '
         . 'WHERE b.id = ?'
     );
@@ -89,7 +89,7 @@ function download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $w
         return $leer;
     }
 
-    FM\Audit::log($pdo, $wer, 'download', $siteId, $backupName, $now);
+    FM\Audit::log($pdo, $wer, $pruefsumme ? 'download_pruefsumme' : 'download', $siteId, $backupName, $now);
 
     return array(
         'ok'          => true,
@@ -98,7 +98,13 @@ function download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $w
         'backup_name' => $backupName,
         'dateiname'   => download_dateiname($siteName, (int)$row['ts']),
         'pfad'        => $pfad,
+        'sha256'      => (string)$row['sha256'],
     );
+}
+
+function download_pruefsummeDatei(string $sha256, string $dateiname): string
+{
+    return $sha256 . '  ' . $dateiname . "\n";
 }
 
 if (!defined('FM_DOWNLOAD_TESTMODUS')) {
@@ -116,6 +122,8 @@ if (!defined('FM_DOWNLOAD_TESTMODUS')) {
 
     $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 
+    $pruefsumme = isset($_GET['sha256']) && $_GET['sha256'] === '1';
+
     $user = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$chk['user_id']), $pdo);
     $herkunft = isset($_SERVER['REMOTE_ADDR']) ? substr((string)$_SERVER['REMOTE_ADDR'], 0, 64) : '';
     $wer = array(
@@ -131,7 +139,7 @@ if (!defined('FM_DOWNLOAD_TESTMODUS')) {
     }
     $bs = new FM\BackupStore($cfg['backup_dir']);
 
-    $ergebnis = download_entscheiden($pdo, $bs, $chk, $wer, $id, $now);
+    $ergebnis = download_entscheiden($pdo, $bs, $chk, $wer, $id, $now, $pruefsumme);
     if (!$ergebnis['ok']) {
 
         $code = 404;
@@ -141,6 +149,19 @@ if (!defined('FM_DOWNLOAD_TESTMODUS')) {
             $code = 403;
         }
         http_response_code($code);
+        exit;
+    }
+
+    if ($pruefsumme) {
+        $inhalt = download_pruefsummeDatei($ergebnis['sha256'], $ergebnis['dateiname']);
+        header('Content-Type: text/plain; charset=UTF-8');
+        header('Content-Length: ' . (string)strlen($inhalt));
+        $pruefsummeDateiname = $ergebnis['dateiname'] . '.sha256';
+        header('Content-Disposition: attachment; filename="' . download_dateiname_ascii($pruefsummeDateiname) . '"'
+            . "; filename*=UTF-8''" . rawurlencode($pruefsummeDateiname));
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+        echo $inhalt;
         exit;
     }
 
