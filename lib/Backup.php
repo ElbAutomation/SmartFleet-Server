@@ -213,7 +213,7 @@ final class Backup
                 'error' => 'checksum', 'message' => 'Pruefsumme oder Groesse stimmt nicht.'));
         }
 
-        $name = $bs->newName();
+        $name = $bs->neuerPfad($siteId, (int)$u['msno']);
         if (!@rename($p, $bs->path($name))) {
             return array('status' => 500, 'data' => array(
                 'error' => 'store', 'message' => 'Ablage nicht nutzbar.'));

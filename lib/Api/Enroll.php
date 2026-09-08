@@ -11,6 +11,7 @@ namespace FM\Api;
 use FM\B64;
 use FM\Cert;
 use FM\Ed;
+use FM\Events;
 use FM\Request;
 use FM\Store;
 use FM\StoreException;
@@ -73,18 +74,52 @@ final class Enroll
         $now   = time();
         $store = new Store($pdo);
 
+        $vorabName = $store->peekTokenSiteName((string)$in['token']);
+        $brauchtNeuenStandort = true;
+        $vorabSiteId = null;
+        if ($vorabName !== null) {
+            $vorabName = mb_substr(trim($vorabName), 0, 190);
+            if ($vorabName !== '') {
+                $vorabSiteId = $store->siteIdByName($vorabName);
+                if ($vorabSiteId !== null) {
+                    $brauchtNeuenStandort = false;
+                }
+            }
+        }
+
+        if (!$brauchtNeuenStandort && $vorabSiteId !== null) {
+            $vorabSite = $store->siteById($vorabSiteId);
+            if (count($vorabSite) > 0 && $vorabSite['state'] !== 'active') {
+                return array('status' => 403, 'data' => array('error' => 'standort_deaktiviert'));
+            }
+        }
+
+        if ($brauchtNeuenStandort) {
+            $lizenzFehler = self::pruefeLizenz($cfg, $pdo, $now);
+            if ($lizenzFehler !== '') {
+                return array('status' => 403, 'data' => array('error' => $lizenzFehler));
+            }
+        }
+
         try {
-            $store->takeToken((string)$in['token'], $now);
+            $tokenRow = $store->takeToken((string)$in['token'], $now);
         } catch (StoreException $e) {
             return array('status' => 403, 'data' => array('error' => 'enroll_denied'));
         }
 
-        $caKp   = Ed::seedKeypair(B64::decode((string)$cfg['ca_seed']));
-        $caCert = isset($cfg['ca_cert']) && $cfg['ca_cert'] !== ''
-            ? (string)$cfg['ca_cert']
-            : self::caCertFromChain((string)$cfg['srv_chain']);
+        $name = mb_substr(trim((string)$tokenRow['site_name']), 0, 190);
+        $existingSiteId = $name !== '' ? $store->siteIdByName($name) : null;
+        if ($name === '') {
+            $name = mb_substr(trim((string)$in['name']), 0, 190);
+        }
+        $siteId = $existingSiteId !== null ? $existingSiteId : $store->newSiteId();
+        if ($name === '') {
+            $name = $siteId;
+        }
 
-        $siteId = $store->newSiteId();
+        $caKp   = Ed::seedKeypair(B64::decode((string)$cfg['ca_seed']));
+        $caCert = self::resolveCaCert($cfg);
+
         $cert = Cert::encode(array(
             'v'   => 1,
             'typ' => 'site',
@@ -96,16 +131,25 @@ final class Enroll
         ), $caKp[1]);
         $chain = $cert . '~' . $caCert;
 
-        $name = mb_substr(trim((string)$in['name']), 0, 190);
-        if ($name === '') {
-            $name = $siteId;
+        if ($existingSiteId !== null) {
+            $store->rebindSite($siteId, $pub, $chain);
+
+            Events::note($pdo, $siteId, 'warn', 'enroll_rebind',
+                'Standort erneut gekoppelt (Ersatzcode) - das vorherige Gerät kann sich mit seinem alten Schlüssel nicht mehr anmelden.',
+                $now);
+        } else {
+            $store->createSite($siteId, $name, $pub, $chain, $now);
         }
-        $store->createSite($siteId, $name, $pub, $chain, $now);
         $store->bindTokenToSite((string)$in['token'], $siteId);
+
+        $partnerName = (string)$pdo->query('SELECT name FROM fm_partner LIMIT 1')->fetchColumn();
 
         return array('status' => 200, 'data' => array(
             'status'      => 'issued',
             'site'        => $siteId,
+
+            'name'        => $name,
+            'partner_name' => $partnerName,
             'chain'       => $chain,
             'server_time' => $now,
         ));
@@ -115,5 +159,36 @@ final class Enroll
     {
         $parts = explode('~', $srvChain);
         return isset($parts[1]) ? $parts[1] : '';
+    }
+
+    private static function resolveCaCert(array $cfg): string
+    {
+        return isset($cfg['ca_cert']) && $cfg['ca_cert'] !== ''
+            ? (string)$cfg['ca_cert']
+            : self::caCertFromChain((string)$cfg['srv_chain']);
+    }
+
+    public static function pruefeLizenz(array $cfg, PDO $pdo, int $now): string
+    {
+        $caCert = self::resolveCaCert($cfg);
+
+        try {
+            $payload = Cert::decode($caCert);
+        } catch (Throwable $e) {
+            return 'lizenz_unlesbar';
+        }
+
+        if ($now < (int)$payload['nbf'] || $now > (int)$payload['exp']) {
+            return 'lizenz_abgelaufen';
+        }
+
+        if (isset($payload['max_standorte'])) {
+            $anzahl = (int)$pdo->query('SELECT COUNT(*) FROM fm_site')->fetchColumn();
+            if ($anzahl >= (int)$payload['max_standorte']) {
+                return 'standortgrenze_erreicht';
+            }
+        }
+
+        return '';
     }
 }

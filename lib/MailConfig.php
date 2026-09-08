@@ -14,14 +14,21 @@ final class MailConfig
 {
     const META_KEY = 'mail_cfg';
 
-    public static function load(PDO $pdo): array
+    const CONFIG_KEY = 'mail';
+
+    private static function vorgabe(): array
     {
-        $vorgabe = array(
+        return array(
             'from' => '', 'smtp_host' => '', 'smtp_port' => 25,
             'smtp_user' => '', 'smtp_pass' => '', 'probed_ok' => false,
 
             'weg' => 'sendmail', 'smtp_verschluesselung' => 'starttls',
         );
+    }
+
+    public static function load(PDO $pdo): array
+    {
+        $vorgabe = self::vorgabe();
         $st = $pdo->prepare('SELECT v FROM fm_meta WHERE k = ?');
         $st->execute(array(self::META_KEY));
         $row = $st->fetch();
@@ -33,6 +40,19 @@ final class MailConfig
             return $vorgabe;
         }
         return array_merge($vorgabe, $daten);
+    }
+
+    public static function locked(array $cfgFallback): bool
+    {
+        return array_key_exists(self::CONFIG_KEY, $cfgFallback) && is_array($cfgFallback[self::CONFIG_KEY]);
+    }
+
+    public static function loadEffective(PDO $pdo, array $cfgFallback): array
+    {
+        if (self::locked($cfgFallback)) {
+            return array_merge(self::vorgabe(), $cfgFallback[self::CONFIG_KEY]);
+        }
+        return self::load($pdo);
     }
 
     public static function persist(PDO $pdo, array $cfg): void
@@ -74,10 +94,19 @@ final class MailConfig
 
     public static function effective(PDO $pdo, array $cfgFallback): array
     {
+        if (self::locked($cfgFallback)) {
+            return self::toMailerCfg(array_merge(self::vorgabe(), $cfgFallback[self::CONFIG_KEY]));
+        }
         $stored = self::load($pdo);
         if (self::isConfigured($stored)) {
             return self::toMailerCfg($stored);
         }
         return $cfgFallback;
+    }
+
+    public static function partnerName(PDO $pdo): string
+    {
+        $name = $pdo->query('SELECT name FROM fm_partner LIMIT 1')->fetchColumn();
+        return $name !== false ? (string)$name : '';
     }
 }

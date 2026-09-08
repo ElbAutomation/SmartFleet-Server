@@ -21,9 +21,13 @@ final class Events
 
     const MSG_MAX = 190;
 
+    const DETAIL_MAX = 2000;
+
     const BUCKET_STEP = 3600;
 
     const RETENTION_DAYS = 90;
+
+    const CONFIG_KEY = 'event_retention_tage';
 
     const PRUNE_BATCH = 1000;
 
@@ -35,8 +39,17 @@ final class Events
         return $ts - ($ts % self::BUCKET_STEP);
     }
 
-    public static function keepDaysFor(array $cfg): int
+    public static function locked(array $cfgFallback): bool
     {
+        return array_key_exists(self::CONFIG_KEY, $cfgFallback)
+            && is_int($cfgFallback[self::CONFIG_KEY]) && $cfgFallback[self::CONFIG_KEY] > 0;
+    }
+
+    public static function keepDaysFor(array $cfg, array $cfgFallback = array()): int
+    {
+        if (self::locked($cfgFallback)) {
+            return (int)$cfgFallback[self::CONFIG_KEY];
+        }
         if (!isset($cfg['event_retention_days'])) {
             return self::RETENTION_DAYS;
         }
@@ -53,9 +66,9 @@ final class Events
         $skipped = 0;
 
         $up = $pdo->prepare(
-            'INSERT INTO fm_event (site_id,ts,bucket,sev,src,msno,msg,n,created_at) '
-            . 'VALUES (?,?,?,?,?,?,?,?,?) '
-            . 'ON DUPLICATE KEY UPDATE n = n + VALUES(n)'
+            'INSERT INTO fm_event (site_id,ts,last_ts,bucket,sev,src,msno,msg,room,detail,n,created_at) '
+            . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?) '
+            . 'ON DUPLICATE KEY UPDATE n = n + VALUES(n), last_ts = GREATEST(last_ts, VALUES(last_ts)), quittiert = 0'
         );
 
         foreach ($events as $e) {
@@ -82,6 +95,12 @@ final class Events
             }
 
             $msg = mb_substr($e['msg'], 0, self::MSG_MAX, 'UTF-8');
+
+            $room = (isset($e['room']) && is_string($e['room']) && $e['room'] !== '')
+                ? mb_substr($e['room'], 0, self::MSG_MAX, 'UTF-8') : null;
+
+            $detail = (isset($e['detail']) && is_string($e['detail']) && $e['detail'] !== '')
+                ? mb_substr($e['detail'], 0, self::DETAIL_MAX, 'UTF-8') : null;
 
             $msno = 0;
             if (isset($e['msno'])) {
@@ -112,11 +131,31 @@ final class Events
 
             $bucket = self::bucket($ts);
 
-            $up->execute(array($siteId, $ts, $bucket, $sev, $src, $msno, $msg, $n, $now));
+            $up->execute(array($siteId, $ts, $ts, $bucket, $sev, $src, $msno, $msg, $room, $detail, $n, $now));
             $stored++;
         }
 
         return array('stored' => $stored, 'skipped' => $skipped);
+    }
+
+    public static function note(PDO $pdo, string $siteId, string $sev, string $src, string $msg, int $now): void
+    {
+        $src = mb_substr($src, 0, self::SRC_MAX, 'UTF-8');
+        $msg = mb_substr($msg, 0, self::MSG_MAX, 'UTF-8');
+        $bucket = self::bucket($now);
+        $up = $pdo->prepare(
+            'INSERT INTO fm_event (site_id,ts,last_ts,bucket,sev,src,msno,msg,n,created_at) '
+            . 'VALUES (?,?,?,?,?,?,0,?,1,?) '
+            . 'ON DUPLICATE KEY UPDATE n = n + 1, last_ts = GREATEST(last_ts, VALUES(last_ts)), quittiert = 0'
+        );
+        $up->execute(array($siteId, $now, $now, $bucket, $sev, $src, $msg, $now));
+    }
+
+    public static function tunnelOffen(PDO $pdo, string $siteId): bool
+    {
+        $st = $pdo->prepare('SELECT 1 FROM fm_event WHERE site_id = ? AND src = ? LIMIT 1');
+        $st->execute(array($siteId, self::TUNNEL_URL_SRC));
+        return $st->fetchColumn() !== false;
     }
 
     public static function forgetTunnelUrl(PDO $pdo, string $siteId): int
@@ -126,17 +165,63 @@ final class Events
         return $del->rowCount();
     }
 
+    public static function schwereJeMsno(PDO $pdo, string $siteId): array
+    {
+        $st = $pdo->prepare(
+            "SELECT msno, MIN(CASE sev WHEN 'error' THEN 0 ELSE 1 END) AS rang "
+            . "FROM fm_event WHERE site_id = ? AND sev IN ('error','warn') AND quittiert = 0 GROUP BY msno"
+        );
+        $st->execute(array($siteId));
+        $out = array();
+        foreach ($st->fetchAll() as $row) {
+            $out[(int)$row['msno']] = ((int)$row['rang'] === 0) ? 'error' : 'warn';
+        }
+        return $out;
+    }
+
     public static function recent(PDO $pdo, string $siteId, int $limit): array
     {
         if ($limit <= 0) {
             $limit = 50;
         }
         $st = $pdo->prepare(
-            'SELECT ts, sev, src, msno, msg, n FROM fm_event WHERE site_id = ? '
-            . 'ORDER BY ts DESC, id DESC LIMIT ' . (int)$limit
+            'SELECT agg.ts_min AS ts, agg.last_ts_max AS last_ts, e.sev, e.src, e.msno, e.msg, '
+            . 'e.room, e.detail, agg.n_summe AS n, agg.quittiert_min AS quittiert '
+            . 'FROM fm_event e '
+            . 'JOIN ( '
+            . '  SELECT sev, src, msno, msg, MIN(ts) AS ts_min, MAX(last_ts) AS last_ts_max, '
+            . '         SUM(n) AS n_summe, MAX(id) AS id_max, MIN(quittiert) AS quittiert_min '
+            . '  FROM fm_event WHERE site_id = ? GROUP BY sev, src, msno, msg '
+            . ') agg ON agg.id_max = e.id '
+            . 'WHERE e.site_id = ? '
+            . 'ORDER BY agg.last_ts_max DESC, agg.ts_min DESC LIMIT ' . (int)$limit
         );
-        $st->execute(array($siteId));
+        $st->execute(array($siteId, $siteId));
         return $st->fetchAll();
+    }
+
+    public static function quittieren(
+        PDO $pdo,
+        string $siteId,
+        string $sev,
+        string $src,
+        int $msno,
+        string $msg,
+        bool $quittiert
+    ): void {
+        $up = $pdo->prepare(
+            'UPDATE fm_event SET quittiert = ? '
+            . 'WHERE site_id = ? AND sev = ? AND src = ? AND msno = ? AND msg = ?'
+        );
+        $up->execute(array($quittiert ? 1 : 0, $siteId, $sev, $src, $msno, $msg));
+    }
+
+    public static function loeschen(PDO $pdo, string $siteId, string $sev, string $src, int $msno, string $msg): void
+    {
+        $del = $pdo->prepare(
+            'DELETE FROM fm_event WHERE site_id = ? AND sev = ? AND src = ? AND msno = ? AND msg = ?'
+        );
+        $del->execute(array($siteId, $sev, $src, $msno, $msg));
     }
 
     public static function prune(PDO $pdo, string $siteId, int $keepDays, int $now, float $deadline): int

@@ -32,8 +32,9 @@ final class Store
     public function takeToken(string $token, int $now): array
     {
         $hash = hash('sha256', $token);
+
         $st = $this->pdo->prepare(
-            'UPDATE fm_enroll_token SET used_at = ? '
+            'UPDATE fm_enroll_token SET used_at = ?, deploy_code = NULL '
             . 'WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?'
         );
         $st->execute(array($now, $hash, $now));
@@ -55,6 +56,14 @@ final class Store
         $st->execute(array($siteId, hash('sha256', $token)));
     }
 
+    public function peekTokenSiteName(string $token): ?string
+    {
+        $st = $this->pdo->prepare('SELECT site_name FROM fm_enroll_token WHERE token_hash = ?');
+        $st->execute(array(hash('sha256', $token)));
+        $row = $st->fetch();
+        return $row ? (string)$row['site_name'] : null;
+    }
+
     public function createSite(string $id, string $name, string $pub32, string $chain, int $now): void
     {
         $st = $this->pdo->prepare(
@@ -69,12 +78,58 @@ final class Store
         $st->execute();
     }
 
+    public function siteIdByName(string $name): ?string
+    {
+        $st = $this->pdo->prepare(
+            'SELECT id FROM fm_site WHERE name = ? ORDER BY created_at ASC LIMIT 1'
+        );
+        $st->execute(array($name));
+        $id = $st->fetchColumn();
+        return $id !== false ? (string)$id : null;
+    }
+
+    public function rebindSite(string $id, string $pub32, string $chain): void
+    {
+        $st = $this->pdo->prepare(
+            'UPDATE fm_site SET pub = ?, chain = ?, state = \'active\', seq = 0, last_seen = NULL WHERE id = ?'
+        );
+        $st->bindValue(1, $pub32, PDO::PARAM_LOB);
+        $st->bindValue(2, $chain);
+        $st->bindValue(3, $id);
+        $st->execute();
+    }
+
     public function siteById(string $id): array
     {
         $st = $this->pdo->prepare('SELECT * FROM fm_site WHERE id = ?');
         $st->execute(array($id));
         $row = $st->fetch();
         return $row ? $row : array();
+    }
+
+    public function setSiteState(string $id, string $state): void
+    {
+        $state = ($state === 'inactive') ? 'inactive' : 'active';
+        $st = $this->pdo->prepare('UPDATE fm_site SET state = ? WHERE id = ?');
+        $st->execute(array($state, $id));
+    }
+
+    public function renameSite(string $id, string $name): void
+    {
+        $st = $this->pdo->prepare('UPDATE fm_site SET name = ? WHERE id = ?');
+        $st->execute(array(self::strField($name, 190), $id));
+    }
+
+    public function deleteSite(string $id): void
+    {
+        foreach (array(
+            'fm_site_desired', 'fm_site_config', 'fm_nonce', 'fm_job',
+            'fm_metric_live', 'fm_metric_hist', 'fm_miniserver', 'fm_event',
+            'fm_challenge', 'fm_alarm', 'fm_backup_upload', 'fm_backup',
+        ) as $tabelle) {
+            $this->pdo->prepare('DELETE FROM ' . $tabelle . ' WHERE site_id = ?')->execute(array($id));
+        }
+        $this->pdo->prepare('DELETE FROM fm_site WHERE id = ?')->execute(array($id));
     }
 
     public function nonceInsert(string $siteId, string $nonce, int $now): bool
@@ -105,9 +160,10 @@ final class Store
         $st->execute(array($now, $seq, $id));
     }
 
-    public static function backupErwartet(array $siteCfg): bool
+    public function updateLoxberryName(string $id, string $name): void
     {
-        return !isset($siteCfg['backup_erwartet']) || (bool)$siteCfg['backup_erwartet'];
+        $st = $this->pdo->prepare('UPDATE fm_site SET loxberry_name = ? WHERE id = ?');
+        $st->execute(array(self::strField($name, 190), $id));
     }
 
     public function addJob(string $siteId, string $type, array $payload, string $idem, int $now): void
@@ -226,6 +282,15 @@ final class Store
         return mb_substr((string)$v, 0, $max, 'UTF-8');
     }
 
+    private static function coordField($v, float $min, float $max): ?float
+    {
+        if (!is_numeric($v)) {
+            return null;
+        }
+        $f = (float)$v;
+        return ($f >= $min && $f <= $max) ? $f : null;
+    }
+
     public function upsertMiniserver(string $siteId, int $msno, array $info, int $now): void
     {
         $controls = isset($info['controls']) && is_numeric($info['controls'])
@@ -238,10 +303,11 @@ final class Store
 
         $st = $this->pdo->prepare(
             'INSERT INTO fm_miniserver '
-            . '(site_id,msno,name,serial,mstype,project,controls,reachable,last_seen) '
-            . 'VALUES (?,?,?,?,?,?,?,?,?) '
+            . '(site_id,msno,name,serial,mstype,project,location,latitude,longitude,controls,reachable,last_seen) '
+            . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?) '
             . 'ON DUPLICATE KEY UPDATE name=VALUES(name), serial=VALUES(serial), '
-            . 'mstype=VALUES(mstype), project=VALUES(project), controls=VALUES(controls), '
+            . 'mstype=VALUES(mstype), project=VALUES(project), location=VALUES(location), '
+            . 'latitude=VALUES(latitude), longitude=VALUES(longitude), controls=VALUES(controls), '
             . 'reachable=VALUES(reachable), last_seen=VALUES(last_seen)'
         );
         $st->execute(array(
@@ -251,6 +317,9 @@ final class Store
             self::strField($info['serial'] ?? '', 64),
             self::strField($info['mstype'] ?? '', 16),
             self::strField($info['project'] ?? '', 190),
+            self::strField($info['location'] ?? '', 190),
+            self::coordField($info['latitude'] ?? null, -90, 90),
+            self::coordField($info['longitude'] ?? null, -180, 180),
             (int)$controls,
             !empty($info['reachable']) ? 1 : 0,
             $now,

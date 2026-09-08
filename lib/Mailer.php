@@ -10,14 +10,23 @@ namespace FM;
 
 use Throwable;
 
+require_once __DIR__ . '/Ui/MailLayout.php';
+
 final class Mailer
 {
 
-    public static function send(array $cfg, string $an, string $betreff, string $text): array
+    public static function send(array $cfg, string $an, string $betreff, string $text, string $html = ''): array
     {
         try {
             $weg     = isset($cfg['weg']) ? (string)$cfg['weg'] : '';
             $hatSmtp = isset($cfg['smtp']) && is_array($cfg['smtp']) && count($cfg['smtp']) > 0;
+
+            if ($html !== '') {
+                $smtp = ($weg === 'smtp' || ($weg !== 'sendmail' && $hatSmtp))
+                    ? (is_array($cfg['smtp'] ?? null) ? $cfg['smtp'] : array())
+                    : null;
+                return self::sendHtml($cfg, $smtp, $an, $betreff, $text, $html);
+            }
 
             if ($weg === 'sendmail') {
                 return self::sendPhpMail($cfg, $an, $betreff, $text);
@@ -35,14 +44,30 @@ final class Mailer
         }
     }
 
-    public static function probe(array $cfg, string $an): array
+    public static function probe(array $cfg, string $an, string $code = '', string $baseUrl = '', string $partnerName = ''): array
     {
-        return self::send(
-            $cfg,
-            $an,
-            'SmartFleet: Testmail',
-            'Diese Mail bestaetigt, dass der Mailversand eingerichtet ist.'
-        );
+        $text = ($code !== '')
+            ? ('Ihr Bestaetigungscode fuer die Einrichtung von SmartFleet lautet: ' . $code
+                . "\n\nBitte geben Sie ihn auf der Einrichtungsseite ein. Der Code ist eine "
+                . 'Viertelstunde lang gueltig.')
+            : 'Diese Mail bestaetigt, dass der Mailversand eingerichtet ist.';
+
+        $html = '';
+        if ($baseUrl !== '') {
+            if ($code !== '') {
+                $ueberschrift = 'Bestätigungscode für die Einrichtung';
+                $inhalt = '<p style="margin:0 0 18px;">Ihr Bestätigungscode für die Einrichtung von SmartFleet lautet:</p>'
+                    . \FM\Ui\MailLayout::code($code)
+                    . '<p style="margin:18px 0 0;">Bitte geben Sie ihn auf der Einrichtungsseite ein. '
+                    . 'Der Code ist eine Viertelstunde lang gültig.</p>';
+            } else {
+                $ueberschrift = 'Mailversand eingerichtet';
+                $inhalt = '<p style="margin:0;">Diese Mail bestätigt, dass der Mailversand eingerichtet ist.</p>';
+            }
+            $html = \FM\Ui\MailLayout::render($ueberschrift, $inhalt, $baseUrl, $partnerName);
+        }
+
+        return self::send($cfg, $an, 'SmartFleet: Testmail', $text, $html);
     }
 
     private static function sendPhpMail(array $cfg, string $an, string $betreff, string $text): array
@@ -125,6 +150,66 @@ final class Mailer
         $mail->addAddress($an);
         $mail->Subject = $betreff;
         $mail->Body    = $text;
+        $mail->send();
+
+        return array('ok' => true, 'error' => '');
+    }
+
+    private static function sendHtml(
+        array $cfg,
+        ?array $smtp,
+        string $an,
+        string $betreff,
+        string $text,
+        string $html
+    ): array {
+        if ($an === '' || filter_var($an, FILTER_VALIDATE_EMAIL) === false) {
+            return array('ok' => false, 'error' => 'ungueltige Empfangsadresse');
+        }
+        if ($smtp !== null && (!isset($smtp['host']) || (string)$smtp['host'] === '')) {
+            return array('ok' => false, 'error' => 'smtp-konfiguration oder empfaenger ungueltig');
+        }
+
+        $vendor = __DIR__ . '/Vendor.php';
+        if (!is_file($vendor)) {
+            return array('ok' => false, 'error' => 'PHPMailer nicht mitgeliefert (vendor/ fehlt)');
+        }
+        require_once $vendor;
+
+        $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
+        if ($smtp !== null) {
+            $mail->isSMTP();
+            $mail->Host        = (string)$smtp['host'];
+            $mail->Port        = isset($smtp['port']) && is_numeric($smtp['port']) ? (int)$smtp['port'] : 25;
+            $mail->SMTPSecure  = self::smtpSecure(isset($smtp['verschluesselung']) ? (string)$smtp['verschluesselung'] : '');
+            $mail->SMTPOptions = self::smtpOptions();
+            $user = isset($smtp['user']) ? (string)$smtp['user'] : '';
+            if ($user !== '') {
+                $mail->SMTPAuth = true;
+                $mail->Username = $user;
+                $mail->Password = isset($smtp['pass']) ? (string)$smtp['pass'] : '';
+            }
+            $from = (isset($smtp['from']) && is_string($smtp['from']) && $smtp['from'] !== '')
+                ? $smtp['from'] : 'noreply@localhost';
+        } else {
+            $mail->isMail();
+            $from = (isset($cfg['from']) && is_string($cfg['from']) && $cfg['from'] !== '')
+                ? $cfg['from'] : 'noreply@localhost';
+        }
+
+        $mail->CharSet = 'UTF-8';
+        $mail->setFrom($from);
+        $mail->addAddress($an);
+        $mail->Subject = $betreff;
+        $mail->isHTML(true);
+        $mail->Body    = $html;
+        $mail->AltBody = $text;
+
+        $logo = __DIR__ . '/../icons/icon-email.png';
+        if (is_file($logo)) {
+            $mail->addEmbeddedImage($logo, \FM\Ui\MailLayout::LOGO_CID);
+        }
+
         $mail->send();
 
         return array('ok' => true, 'error' => '');

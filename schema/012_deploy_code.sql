@@ -1,0 +1,13 @@
+-- Haelt den vollstaendigen Bereitstellungscode zusaetzlich zu seinem Hash
+-- vor, damit mehrere Codes auf einmal erzeugt und binnen 24 Stunden noch
+-- einmal eingesehen werden koennen (Einstellungen, Reiter "Standort
+-- anlegen"). Wird geloescht, sobald der Standort gekoppelt ist
+-- (Store::takeToken() raeumt beim Einloesen mit auf) oder wenn der Token
+-- ablaeuft (fm_enroll_token.expires_at) - danach zeigt die Liste ihn ohnehin
+-- nicht mehr an.
+--
+-- TEXT statt VARCHAR: der Code traegt eine base64url-codierte JSON-Huelle
+-- (Server-URL, Token, CA-Fingerprint) unbekannter, potenziell wachsender
+-- Laenge - keine feste Obergrenze absehbar, und die Spalte wird nie
+-- indiziert.
+ALTER TABLE fm_enroll_token ADD COLUMN deploy_code TEXT NULL AFTER site_name;

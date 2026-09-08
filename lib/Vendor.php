@@ -7,9 +7,9 @@ declare(strict_types=1);
 
 spl_autoload_register(function (string $klasse): void {
     $karten = array(
-        'BaconQrCode\\'  => __DIR__ . '/../../vendor/bacon/bacon-qr-code/src/',
-        'DASPRiD\\Enum\\' => __DIR__ . '/../../vendor/dasprid/enum/src/',
-        'PHPMailer\\PHPMailer\\' => __DIR__ . '/../../vendor/phpmailer/phpmailer/src/',
+        'BaconQrCode\\'  => __DIR__ . '/../vendor/bacon/bacon-qr-code/src/',
+        'DASPRiD\\Enum\\' => __DIR__ . '/../vendor/dasprid/enum/src/',
+        'PHPMailer\\PHPMailer\\' => __DIR__ . '/../vendor/phpmailer/phpmailer/src/',
     );
     foreach ($karten as $praefix => $verzeichnis) {
         $len = strlen($praefix);

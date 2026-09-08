@@ -11,7 +11,8 @@ namespace FM;
 final class Roots
 {
     const ROOTS_B64 = array(
-
+        'root:a' => 'bePsnrlnd2-UIfqhfpsepdD4V_ZOcWBPy1RM_qF112Y',
+        'root:b' => 'GB8RPHDSTd_QZpSosIQVWtI1va6CwmCV2edyv_smkT4',
     );
 
     public static function all(): array

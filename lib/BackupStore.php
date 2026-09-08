@@ -61,14 +61,37 @@ final class BackupStore
 
     public function path(string $name): string
     {
-
-        if (preg_match('/\A[a-zA-Z0-9][a-zA-Z0-9._-]{0,189}\z/', $name) !== 1) {
+        if ($name === '' || strpos($name, '..') !== false) {
             return '';
         }
-        if (strpos($name, '..') !== false) {
-            return '';
+        foreach (explode('/', $name) as $segment) {
+
+            if (preg_match('/\A[a-zA-Z0-9][a-zA-Z0-9._:-]{0,189}\z/', $segment) !== 1) {
+                return '';
+            }
         }
         return $this->root . '/' . $name;
+    }
+
+    private static function segment(string $s): string
+    {
+        $s = preg_replace('/[^A-Za-z0-9_.:-]/', '_', $s);
+        return ($s === '') ? '_' : $s;
+    }
+
+    public function siteRoot(string $siteId): string
+    {
+        return $this->path(self::segment($siteId));
+    }
+
+    public function neuerPfad(string $siteId, int $msno): string
+    {
+        $rel = self::segment($siteId) . '/ms' . $msno . '/backups/' . bin2hex(random_bytes(16)) . '.zip';
+        $voll = $this->path($rel);
+        if ($voll !== '') {
+            @mkdir(dirname($voll), 0750, true);
+        }
+        return $rel;
     }
 
     public function remove(string $name): bool
@@ -78,6 +101,27 @@ final class BackupStore
             return false;
         }
         return @unlink($p);
+    }
+
+    public function removeSiteTree(string $siteId): bool
+    {
+        $dir = $this->siteRoot($siteId);
+        if ($dir === '' || !is_dir($dir)) {
+            return true;
+        }
+        $it = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($it as $datei) {
+            if ($datei->isDir()) {
+                @rmdir($datei->getPathname());
+            } else {
+                @unlink($datei->getPathname());
+            }
+        }
+        @rmdir($dir);
+        return !is_dir($dir);
     }
 
     public function stream(string $name): bool

@@ -1,9 +1,18 @@
 # SmartFleet Server - Schutz des Wurzelverzeichnisses
 #
 # Diese Datei wird beim Bauen zu ".htaccess" im entpackten Paket. Sie liegt
-# EINE EBENE UEBER dem, was der Webserver ausliefern soll: Darunter stehen
-# config.php mit den privaten Schluesseln, lib/ mit dem Programmcode und
-# schema/ mit den Migrationsdateien.
+# in GENAU DEM Verzeichnis, das der Partner als Webroot hochlaedt oder als
+# Domain-Verzeichnis einrichtet - index.php, setup.php, api/, ui/, icons/
+# UND, gleich daneben, lib/ und schema/ mit dem Programmcode. Es gibt kein
+# zweites, "privates" Verzeichnis eine Ebene darueber: Der Partner soll das
+# Paket dorthin entpacken koennen, wo er will - Domain-Wurzel oder ein
+# selbst gewaehltes Unterverzeichnis - ohne eine zweite Ebene fuer lib/ und
+# schema/ verwalten zu muessen, die viele Hoster ohnehin nicht anbieten.
+#
+# Deshalb sperren sich lib/ und schema/ SELBST (eigene .htaccess darin,
+# "Require all denied") statt ueber eine Ausnahme hier. Diese Datei muss nur
+# noch die paar Dateien sperren, die zwar in diesem Verzeichnis liegen, aber
+# nie ausgeliefert werden duerfen.
 #
 # ZWEI SPERREN, WEIL EINE NICHT REICHT.
 #
@@ -13,14 +22,7 @@
 # Sperre spaeter von aussen nach (Spec 6.5). Wer sich allein auf .htaccess
 # verlaesst, hat eine Sicherung, die er nie getestet hat.
 
-# --- Nichts ausliefern, was nicht ausgeliefert werden soll ---------------
-#
-# index.php ist ausgenommen - sie ist der Einstieg und leitet nur weiter. Ohne
-# die Ausnahme bekaeme der Partner beim Aufruf des Verzeichnisses ein 403 und
-# haelte die Installation fuer misslungen. Der negative Lookahead steht im
-# Muster selbst statt in einem zweiten Block: Zwei konkurrierende
-# Require-Direktiven aufzuloesen haengt von der Apache-Fassung ab.
-<FilesMatch "^(?!index\.php$).*\.(php|sql|md|log|json)$">
+<FilesMatch "^(config(\.sample)?\.php|README\.md|LICENSE)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -29,31 +31,6 @@
         Deny from all
     </IfModule>
 </FilesMatch>
-
-# public/ ist die Ausnahme: Dort liegen die Einstiegspunkte.
-<If "%{REQUEST_URI} =~ m#/public/#">
-    <IfModule mod_authz_core.c>
-        Require all granted
-    </IfModule>
-</If>
-
-# --- Bequemlichkeit: der Aufruf ohne "public/" ---------------------------
-#
-# Ohne mod_rewrite ist die Anwendung unter <domain>/<ordner>/public/ui/
-# erreichbar - laenger, aber vollstaendig funktionsfaehig. Die Weiterleitung
-# ist Komfort, keine Voraussetzung.
-<IfModule mod_rewrite.c>
-    RewriteEngine On
-
-    # Alles, was es wirklich gibt, bleibt unangetastet.
-    RewriteCond %{REQUEST_FILENAME} -f [OR]
-    RewriteCond %{REQUEST_FILENAME} -d
-    RewriteRule ^ - [L]
-
-    # Der Rest geht nach public/ - einmal, nicht im Kreis.
-    RewriteCond %{REQUEST_URI} !/public/
-    RewriteRule ^(.*)$ public/$1 [L]
-</IfModule>
 
 # --- Keine Verzeichnisauflistung ----------------------------------------
 Options -Indexes

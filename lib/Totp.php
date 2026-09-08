@@ -66,7 +66,7 @@ class Totp
         return str_pad((string)($v % (10 ** $stellen)), $stellen, '0', STR_PAD_LEFT);
     }
 
-    public static function check(string $secret, string $eingabe, int $zeit, int $toleranz = 1): bool
+    public static function check(string $secret, string $eingabe, int $zeit, int $toleranz = 2): bool
     {
         if ($secret === '' || preg_match('/\A[0-9]{6}\z/', $eingabe) !== 1) {
             return false;

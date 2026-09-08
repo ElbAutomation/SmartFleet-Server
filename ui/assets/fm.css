@@ -1,0 +1,2428 @@
+/* Stil der Partner-UI. Eigene, kleine Datei ohne Bindung an den LoxBerry
+   Core - diese Oberflaeche laeuft beim Hoster genauso wie auf einem
+   LoxBerry (Spec 7.0). Kein Framework, keine Build-Kette, keine geladene
+   Schriftart - "IBM Plex Sans" steht vorne im Stapel wie in setup.php,
+   aber nur als Wunsch: ist sie auf dem Geraet installiert, wird sie
+   benutzt, sonst faellt es unbemerkt auf die Systemschrift zurueck. Kein
+   Google-Fonts-Aufruf, kein zusaetzlicher Request, kein Flackern.
+
+   Regel Nummer eins: KEINE Farbe wird hier direkt hingeschrieben. Jede
+   Farbe ist ein Custom Property, gesetzt in genau zwei Bloecken (hell auf
+   :root, dunkel auf body.fm-dark). Wer eine Farbe fest eintraegt, bricht
+   die Umschaltung - derselbe Fehler wie beim LoxBerry Design System, dort
+   ausdruecklich als haeufigster Fehler in Plugin-Oberflaechen benannt.
+
+   2026-09: Rohe Formularelemente (input/select/textarea/button/fieldset)
+   hatten bislang KEINE Basisstile - nur .fm-form-control innerhalb einer
+   .fm-form-row war gestaltet. login.php benutzt beide nicht (eigenes,
+   einfacheres Formular) und stand deshalb komplett ungestylt da (Partner-
+   Feedback: "sieht aus wie aus den 1980er Jahren"). Jetzt haben die
+   Elemente selbst eine Basis - .fm-form-control verfeinert sie nur noch. */
+
+:root {
+  --fm-bg: #f3f6f4;
+  --fm-card-bg: #ffffff;
+  --fm-text: #182620;
+  --fm-text-muted: #5c6d65;
+  --fm-border: #dde5e0;
+  --fm-accent: #2e7d4f;
+  --fm-accent-strong: #1f6b40;
+  --fm-accent-soft: #e7f3ec;
+  --fm-accent-text: #ffffff;
+  --fm-danger: #b3422e;
+  --fm-danger-bg: #fdecea;
+  --fm-warn: #9a6600;
+  --fm-warn-bg: #fdf6e3;
+  /* Eigener, kraeftigerer Ton NUR fuer grossflaechige Warnfarbe (z.B. der
+     Kartenmarker) - --fm-warn selbst ist auf Textkontrast vor --fm-warn-bg
+     kalibriert und wirkt als Vollflaeche schmutzig-braun statt wie eine
+     Warnung. */
+  --fm-warn-solid: #d9970c;
+  --fm-info: #2563a8;
+  --fm-info-bg: #eaf1fb;
+  --fm-off-bg: #eef1ef;
+  /* Lizenzstufen-Abzeichen (Reiter "Lizenz"): Silber und Gold haben keine
+     Entsprechung unter den vier Zustandsfarben oben, Free/Enterprise nutzen
+     bewusst --fm-off-bg/--fm-info weiter unten mit. */
+  --fm-tier-silver: #5f6b76;
+  --fm-tier-silver-bg: #eef1f4;
+  --fm-tier-gold: #8a6a00;
+  --fm-tier-gold-bg: #fbf1d3;
+  /* Eigene Farbe fuer "Fernwartung gerade aktiv" (Systemstatus-Kachel) -
+     bewusst NICHT eine der vier Zustandsfarben (rot/gelb/gruen/blau sind
+     bereits an Fehler/Warnung/OK/Neu vergeben): eine offene Fernwartung
+     ist unabhaengig vom Verbindungszustand und muss unter jedem der drei
+     Hintergruende gleich gut auffallen. */
+  --fm-tunnel: #7c3aed;
+  --fm-tunnel-text: #ffffff;
+  --fm-shadow: 0 1px 2px rgba(15, 30, 20, 0.06), 0 4px 14px rgba(15, 30, 20, 0.05);
+  --fm-radius: 10px;
+  --fm-radius-sm: 7px;
+  --fm-sans: "IBM Plex Sans", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --fm-mono: "IBM Plex Mono", "SF Mono", Menlo, Consolas, monospace;
+  --fm-trans: 0.15s ease;
+}
+
+body.fm-dark {
+  --fm-bg: #0f1a14;
+  --fm-card-bg: #16241d;
+  --fm-text: #e7f0ea;
+  --fm-text-muted: #90a89b;
+  --fm-border: #28392f;
+  --fm-accent: #45b876;
+  --fm-accent-strong: #5fca8a;
+  --fm-accent-soft: #1a2e23;
+  --fm-accent-text: #06150e;
+  --fm-danger: #e0725f;
+  --fm-danger-bg: #3a2420;
+  --fm-warn: #e0b23e;
+  --fm-warn-bg: #362c15;
+  --fm-warn-solid: #f0c04b;
+  --fm-info: #6badea;
+  --fm-info-bg: #1c2c3d;
+  --fm-off-bg: #1b2921;
+  --fm-tier-silver: #b7c1c9;
+  --fm-tier-silver-bg: #232c33;
+  --fm-tier-gold: #e6c15a;
+  --fm-tier-gold-bg: #3d3315;
+  --fm-tunnel: #9d6bf0;
+  --fm-tunnel-text: #140a2e;
+  --fm-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+/* ---------- Grundlagen ---------- */
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: light;
+}
+
+body.fm-dark {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background: var(--fm-bg);
+  color: var(--fm-text);
+  font-family: var(--fm-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  transition: background var(--fm-trans), color var(--fm-trans);
+}
+
+h1, h2, h3 {
+  font-weight: 600;
+  line-height: 1.25;
+  margin: 0 0 4px;
+  letter-spacing: -0.01em;
+}
+
+h1 { font-size: 22px; }
+h2 { font-size: 18px; }
+h3 { font-size: 16px; }
+
+/* Trennlinie zwischen zwei Abschnitten INNERHALB einer .fm-card (z.B.
+   Formular und die Liste, die es fuellt) - deutlich mehr Luft als der sonst
+   uebliche Abstand (16px zwischen Karten, 4px unter einer Ueberschrift),
+   sonst wirkt sie wie eine weitere Formularzeile statt wie ein Schnitt. */
+hr {
+  border: none;
+  border-top: 1px solid var(--fm-border);
+  margin: 32px 0;
+}
+
+p {
+  margin: 0 0 12px;
+}
+
+a {
+  color: var(--fm-accent);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+/* Ein einziger, wiedererkennbarer Fokusring statt des Browser-Standards -
+   aber nicht weniger sichtbar: 2px Kontur in der Akzentfarbe plus Versatz,
+   funktioniert auf hell und dunkel gleich. Nur fuer Tastatur-Fokus, damit
+   ein Mausklick keinen Ring hinterlaesst. */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+.fm-switch-track:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--fm-accent);
+  outline-offset: 2px;
+  border-radius: var(--fm-radius-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* Zahlen in Monospace, damit Spalten stehen (Spec 7.0). */
+.fm-num {
+  font-family: var(--fm-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Kopf und Navigation ---------- */
+
+.fm-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 12px 24px;
+  background: var(--fm-card-bg);
+  border-bottom: 1px solid var(--fm-border);
+  transition: background var(--fm-trans), border-color var(--fm-trans);
+}
+
+.fm-head-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.fm-head-brand svg {
+  flex: none;
+}
+
+.fm-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: 1;
+}
+
+.fm-nav-item {
+  padding: 6px 12px;
+  border-radius: var(--fm-radius-sm);
+  color: var(--fm-text-muted);
+  transition: background var(--fm-trans), color var(--fm-trans);
+}
+
+.fm-nav-item:hover {
+  color: var(--fm-text);
+  text-decoration: none;
+  background: var(--fm-off-bg);
+}
+
+.fm-nav-item-active {
+  color: var(--fm-accent-strong);
+  background: var(--fm-accent-soft);
+  font-weight: 600;
+}
+
+.fm-head-user {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.fm-user-email {
+  color: var(--fm-text-muted);
+  font-size: 13px;
+}
+
+/* Wie .fm-user-email, aber ein Knopf, der das "Mein Konto"-Popup oeffnet
+   (Nutzerwunsch 2026-09-05) - nur fuer eine Sitzung mit bekannter
+   Nutzerkennung (siehe Ui\Layout::head()); ohne sie bleibt es bei .fm-user-
+   email als reinem Text. Sieht bis auf einen Hover-Zustand weiterhin wie
+   reiner Text aus, kein Knopf-Rahmen. */
+.fm-user-email-knopf {
+  color: var(--fm-text-muted);
+  font-size: 13px;
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  transition: color var(--fm-trans), text-decoration-color var(--fm-trans);
+}
+
+.fm-user-email-knopf:hover {
+  color: var(--fm-text);
+  text-decoration-color: currentColor;
+}
+
+.fm-user-rolle {
+  color: var(--fm-text-muted);
+  font-size: 12px;
+  padding: 2px 8px;
+  border: 1px solid var(--fm-border);
+  border-radius: 999px;
+}
+
+/* Nutzerwunsch: farblich nach Rang - Inhaber rot, mit sinkendem Rang
+   absteigend (dieselbe Farbfolge wie die Statusabzeichen, .fm-badge-*).
+   Betrachter bleibt bei der neutralen Vorgabe oben, keine eigene Regel
+   noetig. */
+.fm-user-rolle-inhaber {
+  color: var(--fm-danger);
+  border-color: var(--fm-danger);
+  background: var(--fm-danger-bg);
+}
+
+.fm-user-rolle-administrator {
+  color: var(--fm-warn);
+  border-color: var(--fm-warn);
+  background: var(--fm-warn-bg);
+}
+
+.fm-user-rolle-betrachter_backup {
+  color: var(--fm-info);
+  border-color: var(--fm-info);
+  background: var(--fm-info-bg);
+}
+
+.fm-btn-ghost {
+  border: 1px solid var(--fm-border);
+  background: transparent;
+  color: var(--fm-text);
+  border-radius: var(--fm-radius-sm);
+  padding: 5px 10px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  transition: background var(--fm-trans), border-color var(--fm-trans);
+}
+
+/* Zwei Einrichten-Knoepfe nebeneinander in einer .fm-form-control (Nutzerwunsch
+   2026-09-06: Zwei-Faktor-Zeile im "Mein Konto"-Popup, "Authenticator-App
+   einrichten" + "E-Mail einrichten") - ein Leerzeichen im Markup reicht in
+   inline-flex nicht als sichtbarer Abstand. */
+.fm-form-control .fm-btn-ghost + .fm-btn-ghost,
+.fm-form-control span + .fm-btn-ghost {
+  margin-left: 8px;
+}
+
+.fm-btn-ghost:hover {
+  background: var(--fm-off-bg);
+  text-decoration: none;
+}
+
+/* Sprachumschalter: ein Kuerzel je unterstuetzter Sprache, die aktuelle nur
+   Text (kein Link auf sich selbst). Dieselbe Kuerzel-Groesse fuer beide
+   Zustaende, sonst springt die Kopfzeile beim Umschalten sichtbar. */
+.fm-lang-switch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fm-lang-link,
+.fm-lang-current {
+  padding: 2px 5px;
+  border-radius: var(--fm-radius-sm);
+}
+
+.fm-lang-link {
+  color: var(--fm-text-muted);
+}
+
+.fm-lang-link:hover {
+  background: var(--fm-off-bg);
+  color: var(--fm-text);
+  text-decoration: none;
+}
+
+.fm-lang-current {
+  color: var(--fm-text);
+  border: 1px solid var(--fm-border);
+}
+
+.fm-main {
+  /* Nutzerwunsch: 20% breiter (vorher 1200px) - Tabellen wie die
+     Meldungsliste (mit Filterleiste und Aktionen-Spalte) brauchten mehr
+     Platz. */
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+/* Breadcrumb: nur auf Seiten, die NICHT direkt ueber das Hauptmenue
+   erreichbar sind (z.B. site.php - ueber einen Standort- oder
+   Miniserver-Klick erreicht, nicht ueber einen eigenen Menuepunkt). Der
+   letzte Teil (die aktuelle Seite) ist bewusst kein Link, nur Text. */
+.fm-breadcrumb {
+  margin-bottom: 16px;
+  color: var(--fm-text-muted);
+  font-size: 13px;
+}
+
+.fm-breadcrumb a {
+  color: var(--fm-text-muted);
+}
+
+.fm-breadcrumb a:hover {
+  color: var(--fm-text);
+}
+
+.fm-breadcrumb-sep {
+  margin: 0 6px;
+}
+
+.fm-breadcrumb-current {
+  color: var(--fm-text);
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .fm-main { padding: 16px; }
+  .fm-head { padding: 10px 16px; }
+  .fm-form-row { flex-direction: column; align-items: stretch; gap: 10px; }
+  .fm-form-label { flex-direction: column; align-items: stretch; gap: 4px; flex-basis: auto; }
+  /* Auf schmalen Bildschirmen steht die Beschriftung UEBER dem Feld statt
+     daneben - der 180px-Einzug des Hilfetexts (s.o.) haette dann keine
+     Entsprechung mehr. */
+  .fm-form-label + .fm-form-help { margin-left: 0; }
+  .fm-form-label-text { flex-basis: auto; }
+}
+
+/* ---------- Karten ---------- */
+
+.fm-card {
+  background: var(--fm-card-bg);
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius);
+  box-shadow: var(--fm-shadow);
+  padding: 18px 20px;
+  margin-bottom: 16px;
+  transition: background var(--fm-trans), border-color var(--fm-trans);
+}
+
+.fm-card-title {
+  font-weight: 700;
+  font-size: 19px;
+  margin: 0 0 12px 0;
+}
+
+/* ---------- Standort-Uebersicht (site.php, Reiter "Uebersicht") ---------- */
+
+/* Drei Spalten: links der Systemstatus, in der Mitte die vier
+   Zustandskacheln (zwei Reihen, siehe .fm-tile-grid-2x2), rechts die Karte.
+   Systemstatus und Karte sind gleich breit (beide 1fr) - ihre Hoehe kommt
+   NICHT aus einem festen Pixelwert, sondern aus dem Standard-Verhalten von
+   CSS Grid: eine Zeile ohne eigene align-items-Vorgabe STRETCHt alle ihre
+   Felder auf die Hoehe des hoechsten Inhalts - hier immer die zwei
+   Kachelreihen in der Mitte. Aendert sich deren Hoehe (z.B. durch eine
+   spaetere Anpassung der Kachelgroesse), ziehen Systemstatus und Karte
+   automatisch mit, ohne dass hier ein Wert nachgepflegt werden muss. */
+.fm-uebersicht-grid {
+  display: grid;
+  grid-template-columns: 1fr 2fr 1fr;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 760px) {
+  .fm-uebersicht-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Feste zwei Spalten statt des auto-fit-Rasters von index.php/
+   miniserver.php - erzwingt zwei Reihen zu je zwei Kacheln, unabhaengig
+   von der verfuegbaren Breite der mittleren Spalte. Als Verbundselektor
+   (.fm-tile-grid.fm-tile-grid-2x2), nicht nur .fm-tile-grid-2x2 allein:
+   beide Klassen haben sonst dieselbe Spezifitaet, und die spaeter im Text
+   stehende Basisregel .fm-tile-grid gewaenne unabhaengig von dieser Regel
+   hier oben im Text - genau das ist der Grund, warum die Kacheln bisher
+   NICHT sauber zwei Spalten bildeten, sondern nach der (breiteren)
+   auto-fit-Vorgabe umbrachen. */
+.fm-tile-grid.fm-tile-grid-2x2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+/* 100% statt eines festen Pixelwerts: die Hoehe kommt vom Grid-Stretch
+   oben, ueber den Elternknoten (den Kartenwrapper direkt darunter in
+   site.php), der seinerseits durch denselben Stretch seine Hoehe bekommt. */
+.fm-uebersicht-grid .fm-map {
+  height: 100%;
+}
+
+/* .fm-tile-grid bringt aus seiner Basisregel (index.php/miniserver.php, wo
+   darunter noch eine Tabelle folgt) ein margin-bottom von 16px mit. Als
+   gestrecktes Grid-Feld ist die AEUSSERE Zellenhoehe hier bereits gleich
+   hoch wie Systemstatus/Karte - aber dieser Rand frisst genau davon etwas
+   vom sichtbaren Ende ab, die Kacheln WIRKEN dadurch niedriger, obwohl die
+   Zelle es nicht ist. Der Abstand zur Tabelle darunter kommt hier schon
+   vom margin-bottom der ganzen .fm-uebersicht-grid, ein zweiter waere
+   ohnehin doppelt. */
+.fm-uebersicht-grid .fm-tile-grid {
+  margin-bottom: 0;
+}
+
+/* Der Systemstatus: grosses Symbol plus Text, wie eine Kachel aber allein
+   fuer sich - dieselbe (aus dem Grid-Stretch kommende) Hoehe wie die Karte
+   daneben. Farbtoene wie bei den Kacheln (fm-tile-*), Gelb bewusst ueber
+   --fm-warn-solid statt --fm-warn: Dasselbe Problem wie beim Kartenmarker
+   (dessen Farbe ist als Textkontrast kalibriert, nicht als Vollflaeche und
+   wirkt darin schmutzig-braun statt wie eine Warnung). */
+.fm-systemstatus {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius);
+  padding: 12px 16px;
+  text-align: center;
+}
+
+.fm-systemstatus-label {
+  align-self: flex-start;
+  color: var(--fm-text-muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Fuellt den Rest der Kachel und zentriert Symbol+Text darin, unabhaengig
+   von der Beschriftung darueber. */
+.fm-systemstatus-mitte {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.fm-systemstatus-icon {
+  font-size: 56px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.fm-systemstatus-text {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.fm-systemstatus-ok {
+  background: var(--fm-accent-soft);
+  border-color: var(--fm-accent);
+}
+
+.fm-systemstatus-ok .fm-systemstatus-icon,
+.fm-systemstatus-ok .fm-systemstatus-text {
+  color: var(--fm-accent-strong);
+}
+
+.fm-systemstatus-warn {
+  background: var(--fm-warn-bg);
+  border-color: var(--fm-warn-solid);
+}
+
+.fm-systemstatus-warn .fm-systemstatus-icon,
+.fm-systemstatus-warn .fm-systemstatus-text {
+  color: var(--fm-warn-solid);
+}
+
+.fm-systemstatus-error {
+  background: var(--fm-danger-bg);
+  border-color: var(--fm-danger);
+}
+
+.fm-systemstatus-error .fm-systemstatus-icon,
+.fm-systemstatus-error .fm-systemstatus-text {
+  color: var(--fm-danger);
+}
+
+/* Fernwartungs-Hinweis: EIGENE Farbe (--fm-tunnel, Violett), unabhaengig
+   vom ok/warn/error-Zustand darueber - "in jedem Fall deutlich zu
+   erkennen" (Nutzerwunsch) heisst: die Erkennbarkeit darf nicht davon
+   abhaengen, welche der drei anderen Farben gerade im Hintergrund steht. */
+.fm-systemstatus-tunnel {
+  margin-top: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--fm-tunnel);
+  color: var(--fm-tunnel-text);
+}
+
+/* ---------- Standortkarte ---------- */
+
+.fm-map {
+  height: 380px;
+  border-radius: var(--fm-radius);
+  overflow: hidden;
+  background: var(--fm-off-bg);
+}
+
+/* Leaflet setzt eigene Hintergrund-/Schriftvorgaben - hier nur das
+   Notwendige an die eigene Oberflaeche angleichen. Der Rest (Kacheln,
+   Zoom-Steuerung, Zuordnungshinweis) kommt unveraendert aus
+   leaflet-1.9.4.css. */
+.fm-map .leaflet-container {
+  font-family: var(--fm-sans);
+  background: var(--fm-off-bg);
+}
+
+/* Der PIN selbst: eine Traene per CSS (Quadrat mit drei runden und einer
+   spitzen Ecke, um 45 Grad gedreht) statt eines Bilds - keine weiteren
+   Dateien noetig, und die Farbe folgt denselben Token wie ueberall sonst. */
+.fm-map-pin {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  border: 2px solid var(--fm-card-bg);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.fm-map-pin-ok    { background: var(--fm-accent); }
+.fm-map-pin-warn  { background: var(--fm-warn-solid); }
+.fm-map-pin-error { background: var(--fm-danger); }
+.fm-map-pin-info  { background: var(--fm-info); }
+
+/* ---------- Kacheln fuer Kennzahlen ---------- */
+
+.fm-tile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.fm-tile {
+  background: var(--fm-card-bg);
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius);
+  padding: 12px 16px;
+  transition: background var(--fm-trans), border-color var(--fm-trans);
+}
+
+.fm-tile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fm-tile-label {
+  color: var(--fm-text-muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.fm-tile-value {
+  font-family: var(--fm-mono);
+  font-size: 36px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  margin-top: 4px;
+  text-align: center;
+}
+
+/* Ein Symbol je Zustand statt reinem Text - selbe einfache Zeichen wie
+   anderswo in dieser Oberflaeche (Sortierpfeile, Loeschen-Knopf): kein
+   Icon-Font, kein zusaetzlicher Request, kein moegliches Emoji-Rendering
+   (bewusst NUR Zeichen ohne Standard-Emoji-Darstellung gewaehlt). */
+.fm-tile-icon {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+  flex: none;
+}
+
+/* Farbe je Zustand - dieselben Token-Paare wie .fm-badge-* (Statusabzeichen
+   weiter unten), damit beide Stellen dieselbe Sprache sprechen. Nur die
+   Zuordnung fuer "info" weicht ab: als Kachel bekommt sie ausdruecklich Blau
+   (--fm-info) statt der neutralen "off"-Grautoene des Abzeichens - eine
+   ganze Kachel in Grau saehe nach einem deaktivierten/leeren Feld aus, nicht
+   nach "hier gibt es etwas zu sehen". */
+.fm-tile-ok {
+  background: var(--fm-accent-soft);
+  border-color: var(--fm-accent);
+}
+
+.fm-tile-ok .fm-tile-label,
+.fm-tile-ok .fm-tile-value,
+.fm-tile-ok .fm-tile-icon {
+  color: var(--fm-accent-strong);
+}
+
+.fm-tile-warn {
+  background: var(--fm-warn-bg);
+  border-color: var(--fm-warn);
+}
+
+.fm-tile-warn .fm-tile-label,
+.fm-tile-warn .fm-tile-value,
+.fm-tile-warn .fm-tile-icon {
+  color: var(--fm-warn);
+}
+
+.fm-tile-error {
+  background: var(--fm-danger-bg);
+  border-color: var(--fm-danger);
+}
+
+.fm-tile-error .fm-tile-label,
+.fm-tile-error .fm-tile-value,
+.fm-tile-error .fm-tile-icon {
+  color: var(--fm-danger);
+}
+
+.fm-tile-info {
+  background: var(--fm-info-bg);
+  border-color: var(--fm-info);
+}
+
+.fm-tile-info .fm-tile-label,
+.fm-tile-info .fm-tile-value,
+.fm-tile-info .fm-tile-icon {
+  color: var(--fm-info);
+}
+
+/* ---------- Reiter ---------- */
+
+.fm-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--fm-border);
+  margin-bottom: 16px;
+}
+
+.fm-tab {
+  padding: 8px 14px;
+  border: none;
+  background: transparent;
+  color: var(--fm-text-muted);
+  cursor: pointer;
+  font: inherit;
+  border-bottom: 2px solid transparent;
+  font-size: 14px;
+  transition: color var(--fm-trans), border-color var(--fm-trans);
+}
+
+.fm-tab:hover {
+  color: var(--fm-text);
+}
+
+.fm-tab-active {
+  color: var(--fm-accent);
+  border-bottom-color: var(--fm-accent);
+  font-weight: 600;
+}
+
+.fm-tabpanel {
+  display: none;
+}
+
+.fm-tabpanel-active {
+  display: block;
+  /* Sicherheitsnetz gegen eine Tabelle, die auf einem schmalen Bildschirm
+     (Nutzerwunsch: iPad) breiter ist als der verfuegbare Platz - sie
+     bekommt dann ihren EIGENEN Bildlauf, statt die ganze Seite seitlich
+     verschiebbar zu machen. Wirkungslos, solange nichts ueberlaeuft. */
+  overflow-x: auto;
+}
+
+/* ---------- Tabellen ---------- */
+
+.fm-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+/* Zwei-Spalten "Eigenschaft: Wert"-Tabellen (die schreibgeschuetzten
+   Anzeigen in den Reitern Lizenz/Sicherheit/Mailversand) - table-layout:auto
+   (die Vorgabe von .fm-table) liess die Beschriftungsspalte einbrechen,
+   sobald ein einzelner Wert sehr lang war (Reiter "Lizenz", der lange
+   Lizenzschluessel, Nutzerwunsch): eine lange, technisch umbrechbare
+   Zeichenkette zaehlt beim automatischen Spaltenlayout trotzdem mit ihrer
+   VOLLEN Breite. table-layout:fixed nimmt die erste Spalte auf ein festes
+   Mass, der Rest bekommt den uebrigen Platz - unabhaengig vom Inhalt.
+   Dieselbe Breite wie .fm-form-label-text, damit beide Spaltenarten auf der
+   Seite gleich breit wirken. */
+.fm-table-eigenschaften {
+  table-layout: fixed;
+}
+
+.fm-table-eigenschaften td:first-child {
+  width: 260px;
+}
+
+.fm-table th {
+  text-align: left;
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--fm-text-muted);
+  border-bottom: 1px solid var(--fm-border);
+  padding: 8px 10px;
+}
+
+.fm-table td {
+  border-bottom: 1px solid var(--fm-border);
+  padding: 8px 10px;
+  vertical-align: middle;
+}
+
+.fm-table tbody tr:hover {
+  background: var(--fm-off-bg);
+}
+
+/* Ganze Zeile fuehrt woanders hin (initClickableRows(), fm.js) - der Cursor
+   ist die einzige Ankuendigung dafuer, da die Zeile sonst wie jede andere
+   aussieht. */
+.fm-table tbody tr[data-row-href] {
+  cursor: pointer;
+}
+
+/* Zeilenfaerbung nach Schweregrad (Systemstatus-Meldungen, Nutzerwunsch:
+   "die gesamte Zeile soll in der Farbe des Tags eingefaerbt sein") -
+   dieselben -bg-Tokens wie bei Badges/Kacheln/Bannern. Steht bewusst NACH
+   der :hover-Regel oben (gleiche Spezifitaet, spaetere Regel gewinnt): die
+   Faerbung soll immer sichtbar bleiben, nicht nur ohne Maus darueber. */
+.fm-table tbody tr.fm-row-error {
+  background: var(--fm-danger-bg);
+}
+
+.fm-table tbody tr.fm-row-warn {
+  background: var(--fm-warn-bg);
+}
+
+.fm-table tbody tr.fm-row-info {
+  background: var(--fm-info-bg);
+}
+
+/* ---------- Rohe Formularelemente (Basis) ----------
+   Greift ueberall, auch ausserhalb von .fm-form-control - ein Formular,
+   das vergisst, sich in fm-form-row/-control einzuwickeln (wie login.php),
+   soll trotzdem gestaltet aussehen, nicht nach Browser-Vorgabe. */
+
+/* Deckt zwei Markup-Formen ab: <label class="fm-form-label"><span>...</span>
+   </label> (settings.php, index.php - ein einzelnes Kind, Flex aendert hier
+   optisch nichts) UND <label>Text<input></label> (login.php - Text und Feld
+   als direkte Kinder). Im zweiten Fall stellt Flex-Spalte den Text sauber
+   ueber das Feld statt beide in eine Zeile zu quetschen - das war die
+   eigentliche Ursache des "1980er-Jahre"-Eindrucks, nicht nur fehlende
+   Farbe. */
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  color: var(--fm-text);
+}
+
+input[type="text"],
+input[type="email"],
+input[type="password"],
+input[type="number"],
+input[type="search"],
+input[type="tel"],
+input[type="url"],
+select,
+textarea {
+  width: 100%;
+  padding: 8px 11px;
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius-sm);
+  background: var(--fm-bg);
+  color: var(--fm-text);
+  font-size: 14px;
+  line-height: 1.4;
+  transition: border-color var(--fm-trans), box-shadow var(--fm-trans);
+}
+
+/* Der native Pfeil eines <select> gehoert zum Chrome des Betriebssystems,
+   nicht zur Seite - seine Bauhoehe folgt padding/line-height oben deshalb
+   NICHT zuverlaessig (gemessen: 39px auf einer Maschine, sichtbar mehr auf
+   einer anderen, obwohl dieselbe CSS-Datei geladen war). Ein <select> neben
+   einem gleich hohen Button/Eingabefeld (Nutzerwunsch: Filter-Rueckstell-
+   Knopf) driftet dadurch je nach Betriebssystem/Skalierung auseinander.
+   appearance:none nimmt dem Browser die Hoehenkontrolle komplett ab - der
+   eigene Pfeil aus zwei CSS-Farbverlaeufen (keine SVG-Datei, keine fest
+   verdrahtete Farbe) haelt sich an dieselbe --fm-text-muted-Variable wie
+   der Rest der Oberflaeche. */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  padding-right: 30px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--fm-text-muted) 50%),
+    linear-gradient(135deg, var(--fm-text-muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 18px) center,
+    calc(100% - 13px) center;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+input:hover,
+select:hover,
+textarea:hover {
+  border-color: var(--fm-text-muted);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--fm-accent);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--fm-accent-soft);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--fm-text-muted);
+  opacity: 1;
+}
+
+/* Nutzerwunsch 2026-09-06: ein gesperrtes Feld (readonly - z.B. die
+   E-Mail-Adresse des eingebauten Support-Kontos im Bearbeiten-Popup - oder
+   disabled - z.B. ein per "Erzwinge 2FA" fest eingeschaltetes Kontrollkaestchen)
+   sah bislang genauso aus wie ein bedienbares: nichts unterschied ein Feld,
+   in das man tippen kann, von einem, das nur den Wert zeigt. select bekommt
+   :read-only bewusst NICHT (ein <select> ohne readonly-Attribut gilt in
+   allen Browsern selbst als :read-only, damit waere JEDES Auswahlfeld
+   betroffen - siehe MDN, "readonly does not apply to select"). */
+input:read-only,
+input:disabled,
+textarea:read-only,
+textarea:disabled,
+select:disabled {
+  background: var(--fm-off-bg);
+  color: var(--fm-text-muted);
+  cursor: not-allowed;
+}
+
+input:read-only:hover,
+input:disabled:hover,
+textarea:read-only:hover,
+textarea:disabled:hover,
+select:disabled:hover {
+  border-color: var(--fm-border);
+}
+
+textarea {
+  resize: vertical;
+  min-height: 5em;
+}
+
+fieldset {
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius);
+  padding: 14px 16px 16px;
+  margin: 0 0 16px;
+}
+
+legend {
+  padding: 0 6px;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--fm-text-muted);
+}
+
+/* login.php (und jedes andere schlichte Formular) schreibt die
+   Beschriftung als Text direkt IN das <label>, das Eingabefeld gleich
+   danach - kein zweizeiliges Markup, kein for/id-Paar. Als Flex-Spalte
+   steht der Text dennoch sauber ueber dem Feld statt beide nebeneinander
+   in eine Zeile gequetscht - das war die eigentliche Ursache des
+   "1980er-Jahre"-Eindrucks, nicht nur fehlende Farbe. */
+fieldset label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--fm-text-muted);
+  margin-top: 10px;
+}
+
+/* Live-Rueckmeldung neben einem Eingabefeld (Passwort/Wiederholung beim
+   Anlegen des Administratorkontos): rotes Kreuz, solange ungueltig,
+   gruener Haken, sobald erfuellt - das Skript, das umschaltet, steht bei
+   der jeweiligen Seite (z.B. login_passwort_pruefung_skript()). Ohne
+   JavaScript bleibt das Symbol leer (kein data-status), das Eingabefeld
+   selbst ist davon unabhaengig nutzbar. */
+.fm-eingabe-mit-status {
+  position: relative;
+  display: block;
+  /* MUSS dieselbe Deckelung tragen wie das Eingabefeld selbst (Nutzer-
+     Rueckmeldung 2026-09-06, "Anlegen Nutzer"): .fm-status-icon ist absolut
+     gegen DIESEN Rahmen positioniert (right:8px), nicht gegen das <input>.
+     War nur das <input> gedeckelt, blieb dieser Rahmen in einer breiten
+     .fm-form-row (z.B. der vollen Seitenbreite, anders als in einem
+     schmalen Bearbeiten-Popup) so breit wie die Zeile selbst - das rote/
+     gruene Symbol landete weit rechts neben dem tatsaechlich schmalen,
+     linksbuendigen Eingabefeld statt direkt daran. Harmlos ausserhalb von
+     .fm-form-row (z.B. login.php/passwort-vergessen.php): die Karte dort ist
+     ohnehin schmaler als 360px Inhaltsbreite. */
+  max-width: 360px;
+}
+
+/* Fund 2026-09-06 (Nutzer-Rueckmeldung, Passwort-Zuruecksetzen-Formular):
+   "flex: 1 1 200px" ergibt nur in einer ZEILE (.fm-form-row, label als
+   Flex-ROW) Sinn - dort ist die Hauptachse horizontal, die 200px sind eine
+   Breiten-Untergrenze. In einem gewoehnlichen <label> (Flex-COLUMN, Zeile
+   831/961) ist die Hauptachse dagegen VERTIKAL: dieselbe Deklaration machte
+   dort aus .fm-eingabe-mit-status eine gut 200px HOHE Box, mit dem
+   tatsaechlichen Eingabefeld oben und dem Status-Symbol mittig in der
+   riesigen Luecke darunter - genau das "komplett verrueckte" Formular auf
+   passwort-vergessen.php (und, unbemerkt, seit derselben Aenderung auch auf
+   login.php's Kontoerstellung). Deshalb nur INNERHALB von .fm-form-row -
+   ausserhalb bleibt es beim Vorgabewert 'flex: 0 1 auto', die Box haelt sich
+   an ihren Inhalt (die Hoehe des <input>) und die Breite kommt vom
+   umschliessenden Flex-Column-<label> (align-items:stretch, Vorgabewert). */
+.fm-form-row .fm-eingabe-mit-status {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.fm-eingabe-mit-status input {
+  padding-right: 38px;
+  /* Wie .fm-form-control input[type="password"] - dieselbe Breitenregel
+     greift hier nicht, weil dieses Eingabefeld nicht in einem
+     .fm-form-control steckt, sondern direkt in .fm-eingabe-mit-status. */
+  width: 100%;
+  max-width: 360px;
+}
+
+.fm-status-icon {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  pointer-events: none;
+  transition: background var(--fm-trans);
+}
+
+.fm-status-icon::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 700;
+  color: #fff;
+}
+
+/* Ein leeres Passwortfeld ist in den Bearbeiten-Popups gueltig (heisst
+   "unveraendert lassen"), aber trotzdem noch nicht GEPRUEFT - grau statt rot,
+   solange nichts eingegeben wurde (Partner-Rueckmeldung). Sobald im ersten
+   Feld getippt wird, faerbt FM\Ui\Layout::passwortPruefungSkript() (mit
+   $leerGiltAlsUnveraendert=true) beide Symbole um - auch das der
+   Wiederholung, obwohl dort noch nichts steht. */
+.fm-status-icon[data-status="leer"] {
+  background: var(--fm-text-muted);
+  /* Heller als das rote/gruene Symbol, wie ein deaktiviertes Feld
+     (Partner-Rueckmeldung: das erste Grau wirkte zu kraeftig). */
+  opacity: 0.45;
+}
+
+.fm-status-icon[data-status="ungueltig"] {
+  background: var(--fm-danger);
+}
+
+/* Kein Textzeichen ("\2715") mehr als Kreuz - dessen Glyphe sass je nach
+   Schriftart nicht exakt mittig im Kreis (Partner-Rueckmeldung, derselbe
+   Fund wie beim Schliessen-Knopf der Popups, .fm-modal-schliessen). Zwei
+   gedrehte Balken sind unabhaengig von jeder Schriftmetrik exakt mittig. */
+.fm-status-icon[data-status="ungueltig"]::before,
+.fm-status-icon[data-status="ungueltig"]::after,
+.fm-status-icon[data-status="leer"]::before,
+.fm-status-icon[data-status="leer"]::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 10px;
+  height: 2px;
+  background: #fff;
+}
+
+.fm-status-icon[data-status="ungueltig"]::before,
+.fm-status-icon[data-status="leer"]::before {
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.fm-status-icon[data-status="ungueltig"]::after,
+.fm-status-icon[data-status="leer"]::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+.fm-status-icon[data-status="gueltig"] {
+  background: var(--fm-accent);
+}
+
+.fm-status-icon[data-status="gueltig"]::before {
+  content: "\2713";
+}
+
+fieldset label:first-child {
+  margin-top: 0;
+}
+
+/* Roher <button> ohne Klasse: ruhige Sekundaerform statt Browser-Grau,
+   damit ein vergessenes class="fm-btn" nicht wieder in die 1980er
+   zurueckfaellt. Wer die Hauptaktion meint, setzt weiterhin .fm-btn. */
+button {
+  font: inherit;
+}
+
+button:not([class]) {
+  display: inline-block;
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius-sm);
+  background: var(--fm-card-bg);
+  color: var(--fm-text);
+  padding: 8px 16px;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background var(--fm-trans), border-color var(--fm-trans);
+}
+
+button:not([class]):hover {
+  background: var(--fm-off-bg);
+}
+
+/* ---------- Formularzeilen ----------
+   settings.php/index.php verschachteln .fm-form-control IN .fm-form-label
+   (<label class="fm-form-label"><span class="fm-form-label-text">...</span>
+   <span class="fm-form-control">...</span></label>), nie als Geschwister
+   auf Zeilenebene. Vorher stand hier ein Layout, das genau diese
+   Geschwister-Anordnung vorausgesetzt hatte - .fm-form-control{flex:1} lief
+   dadurch ins Leere, weil das direkte Elternelement (.fm-form-label) nie
+   selbst display:flex war. Jetzt ist .fm-form-label SELBST die Zeile aus
+   Beschriftung und Feld, .fm-form-row nur noch der Rahmen (Trennlinie,
+   Abstand, ggf. eine zusaetzliche Schaltflaeche daneben). */
+
+.fm-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 24px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--fm-border);
+}
+
+.fm-form-row:last-child {
+  border-bottom: none;
+}
+
+/* Eine .fm-form-row unmittelbar vor einem <hr> braucht ihre eigene duenne
+   Trennlinie nicht - der <hr> uebernimmt die Abgrenzung schon, deutlicher
+   und mit mehr Luft. Ohne das zeigt jedes Formular vor einem Abschnittsende
+   zwei Linien kurz hintereinander (gefunden am Standort-anlegen-Formular
+   vor der Liste aktiver Bereitstellungscodes). Gilt automatisch ueberall,
+   wo ein <hr> auf eine .fm-form-row folgt - keine Klasse pro Formular noetig. */
+.fm-form-row:has(+ hr) {
+  border-bottom: none;
+}
+
+/* Generelle Regel (Nutzerwunsch 2026-09-05): jede Zeile eines Formulars
+   zeigt genau EIN Feld (Beschriftung und Formelement in derselben Zeile),
+   nie mehrere Felder nebeneinander - unabhaengig davon, ob das Formular in
+   einer .fm-modal-karte oder direkt in einer .fm-card steht. Vorher galt das
+   nur innerhalb von Bearbeiten-Popups (siehe .fm-form-label + .fm-form-help
+   unten); .fm-filter-zeile ueberschreibt dies bewusst mit einer spezifischeren
+   Regel (kompakte Filterfelder nebeneinander sind dort Absicht). */
+.fm-form-label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+/* Ohne diese Regel gewinnt .fm-form-labels eigenes display:flex gegen die
+   Browser-Vorgabe [hidden]{display:none} - beide haben dieselbe
+   Spezifitaet, und eine Autorenregel schlaegt dann die Browser-Vorgabe,
+   selbst wenn das Element tatsaechlich [hidden] traegt (Fund beim
+   Ausblenden der Passwortfelder fuer das Support-Konto im Bearbeiten-
+   Popup). */
+.fm-form-label[hidden] {
+  display: none;
+}
+
+/* 260px statt vormals 170px (Nutzerwunsch: "Label-Spalte breiter, wenn der
+   Platz vorhanden ist") - die Beschriftungen im Reiter "Sicherheit"
+   ("Authenticator-App-2FA verfuegbar") sind deutlich laenger als die
+   bisherigen ("Absenderadresse") und brachen bei 170px auf zwei Zeilen um,
+   obwohl daneben reichlich Platz frei blieb. Der Einzug des Hilfetexts
+   darunter (s.u., 270px = 260px + 10px Abstand) muss bei einer erneuten
+   Aenderung dieses Werts mitgezogen werden. */
+.fm-form-label-text {
+  font-weight: 600;
+  flex: 0 0 260px;
+}
+
+.fm-form-help {
+  color: var(--fm-text-muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.fm-form-control {
+  display: inline-flex;
+  /* Ohne align-items streckte sich ein reiner Text-<span> (z.B. "aktiv
+     (E-Mail)" neben dem Abschalten-Knopf) auf die volle Zeilenhoehe und sein
+     Inhalt stand oben statt vertikal mittig (Nutzerwunsch 2026-09-06,
+     gefunden bei der Zwei-Faktor-Zeile) - Eingabefelder haben ihre eigene
+     Hoehe ueber padding und bleiben davon unberuehrt. */
+  align-items: center;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.fm-form-control input[type="text"],
+.fm-form-control input[type="email"],
+.fm-form-control input[type="password"],
+.fm-form-control input[type="number"],
+.fm-form-control select,
+.fm-form-control textarea {
+  width: 100%;
+  max-width: 360px;
+}
+
+/* Ein eingefuegter Lizenzschluessel (Reiter "Lizenz") ist eine lange
+   b64u-Zeichenkette - die allgemeine 360px-Deckelung oben liesse ihn ueber
+   viele schmale, umgebrochene Zeilen zerfallen. .fm-textarea-breit nimmt
+   diese eine Deckelung zurueck, die Zeile bleibt trotzdem innerhalb des
+   Formulars (kein Ausbrechen aus der Karte). */
+.fm-form-control textarea.fm-textarea-breit {
+  max-width: none;
+}
+
+/* Ein Zahlenfeld mit angehaengter Einheit (z.B. "Tage" bei den Aufbewahrungs-
+   Einstellungen, Nutzerwunsch 2026-09-06): das Eingabefeld bleibt schmal statt
+   die volle Zeile zu fuellen (die 100%-Regel oben waere hier fehl am Platz -
+   eine dreistellige Zahl braucht keine 360px), die Einheit sitzt mit etwas
+   Abstand daneben, gedaempft wie ein Hilfetext.  */
+.fm-form-control input.fm-input-tage {
+  width: 80px;
+  flex: none;
+}
+
+.fm-input-einheit {
+  margin-left: 8px;
+  color: var(--fm-text-muted);
+}
+
+/* Zeitplan-Formular "Miniserver Backups" (Nutzerwunsch 2026-09-06, wie im
+   LoxBerry-Core-Vorbild backup.cgi): Uhrzeit schmal statt volle Breite,
+   Wochentage als Reihe kleiner Kontrollkaestchen statt einer breiten
+   .fm-form-control-Zeile pro Tag. */
+.fm-form-control input[type="time"] {
+  width: 120px;
+  flex: none;
+}
+
+.fm-zeitplan-wochentage {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.fm-zeitplan-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: normal;
+}
+
+/* Nutzerwunsch 2026-09-06: die Eingabefelder im Formular "Neuen Nutzer
+   anlegen" sind 30% breiter als die sonst ueberall geltende Deckelung
+   (360px -> 468px) - eigens fuer DIESES eine Formular (id auf dem <form>
+   in settings.php), damit alle anderen Formulare der Partner-UI
+   unveraendert bleiben. Die .fm-eingabe-mit-status-Regel MUSS mitziehen,
+   sonst driftet das Status-Symbol wieder vom (jetzt breiteren)
+   Eingabefeld weg - siehe Kommentar dort. */
+#fm-nutzer-anlegen-formular .fm-form-control input[type="text"],
+#fm-nutzer-anlegen-formular .fm-form-control input[type="email"],
+#fm-nutzer-anlegen-formular .fm-form-control select,
+#fm-nutzer-anlegen-formular .fm-eingabe-mit-status,
+#fm-nutzer-anlegen-formular .fm-eingabe-mit-status input {
+  max-width: 468px;
+}
+
+/* Filterleiste der Meldungstabelle (Nutzerwunsch): eine schmale Zeile mit
+   den vier Auswahllisten, darunter das Suchfeld ueber die volle Breite -
+   beide Zeilen teilen sich ein gemeinsames .fm-filter-block (siehe
+   site.php), damit initFilter() (fm.js) Auswahl UND Suche zusammen
+   auswertet statt sich gegenseitig zu ueberschreiben. */
+.fm-filter-block {
+  margin-bottom: 8px;
+}
+
+/* Nutzerwunsch: die Trennlinie, die .fm-form-row jeder Zeile standardmaessig
+   nach unten gibt, soll zwischen Auswahlliste und Suche nicht erscheinen -
+   beide Zeilen sind EIN Filterblock (siehe Kommentar oben), keine zwei
+   getrennten Abschnitte. */
+.fm-filter-zeile {
+  border-bottom: none;
+}
+
+.fm-filter-zeile .fm-form-label {
+  flex: 0 1 auto;
+  gap: 6px;
+}
+
+.fm-filter-zeile .fm-form-label-text {
+  flex: 0 0 auto;
+  font-size: 12px;
+}
+
+.fm-filter-zeile .fm-form-control {
+  flex: 0 1 auto;
+}
+
+.fm-filter-zeile .fm-form-control select {
+  min-width: 110px;
+  max-width: 160px;
+}
+
+.fm-filter-suche-zeile {
+  align-items: stretch;
+}
+
+.fm-filter-suche-feld {
+  flex: 1 1 auto !important;
+}
+
+/* "Suche" ist ein einzelnes kurzes Wort - die geerbte feste Breite von
+   .fm-form-label-text (170px, fuer die laengeren Beschriftungen der
+   Einstellungsseiten gedacht) liess das Label unpassend breit wirken,
+   genauso breit wie das "Schwere"-Auswahlfeld in der Zeile darueber. */
+.fm-filter-suche-feld .fm-form-label-text {
+  flex: 0 0 auto;
+}
+
+.fm-filter-suche-feld .fm-form-control {
+  flex: 1 1 auto;
+}
+
+.fm-filter-suche-feld .fm-form-control input[type="search"] {
+  width: 100%;
+  max-width: none;
+}
+
+/* Nutzerwunsch: die Rueckstell-Knoepfe neben Auswahlliste und Suche sollen
+   etwa so hoch sein wie die Auswahllisten/das Eingabefeld daneben (statt
+   der kompakten 24px-Fassung fuer Tabellenzeilen, .fm-btn-icon-aktion
+   oben) - aber quadratisch. 38px liegt zwischen Select (37,6px) und
+   Suchfeld (37,6px) und wirkt neben beiden stimmig. */
+.fm-filter-zeile .fm-btn-icon-aktion,
+.fm-filter-suche-zeile .fm-btn-icon-aktion {
+  width: 38px;
+  height: 38px;
+  /* Das Ruecksetzen-Symbol selbst blieb bei der Basisgroesse von 12px
+     (fuer die kompakten 24px-Tabellenknoepfe gedacht) und wirkte in der
+     38px-Flaeche winzig (Partner-Rueckmeldung) - hier deutlich groesser. */
+  font-size: 20px;
+}
+
+/* .fm-filter-zeile selbst zentriert (align-items:center, .fm-form-row) -
+   die vier <label>-Felder (Auswahlliste + Beschriftung) sitzen dabei aber
+   buendig am oberen Zeilenrand, nicht in der Zeilenmitte (gemessen: top
+   exakt = Zeilen-Padding, kein Versatz), waehrend der etwas hoehere Knopf
+   (38px vs. 37,6px) durch dieselbe center-Regel sichtbar tiefer als die
+   Auswahllisten zu sitzen kommt (Partner-Rueckmeldung, mit Hilfslinien
+   belegt). align-self:flex-start bindet den Knopf an denselben oberen
+   Rand wie die Labels, unabhaengig vom winzigen Hoehenunterschied. */
+.fm-filter-zeile .fm-btn-icon-aktion {
+  align-self: flex-start;
+}
+
+/* Meldungstext einzeilig kuerzen (Nutzerwunsch: einheitliche Zeilenhoehe -
+   ein langer Text liess die Zeile umbrechen und dadurch hoeher werden als
+   die schmale Aktionen-Spalte daneben). Der volle Text bleibt ueber
+   title="" (siehe site.php) erreichbar. max-width sinkt in den
+   Breakpoints unten weiter (Nutzerwunsch: die Spalte soll auf schmalen
+   Bildschirmen kleiner werden, nicht stehen bleiben und die Tabelle aus
+   dem Bild schieben). */
+.fm-td-meldung {
+  max-width: 360px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fm-meldung-link {
+  color: var(--fm-accent);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  transition: text-decoration-color var(--fm-trans);
+}
+
+tr:hover .fm-meldung-link {
+  text-decoration-color: currentColor;
+}
+
+/* ---------- Meldungstabelle: schmale Bildschirme (Nutzerwunsch) ----------
+   Die Tabelle selbst bleibt bis zuletzt eine echte Tabelle (keine
+   Kartenumwandlung) - stattdessen verschwinden Spalten schrittweise nach
+   Wichtigkeit, von aussen nach innen: Raum und Quelle zusammen, dann
+   Geraet, dann Zeitpunkt/Anzahl/Schwere, zuletzt Zuletzt-gesehen - auf
+   einem Telefon bleiben nur noch Meldung und Aktionen uebrig. Jede Spalte
+   hat dieselbe
+   Klasse an th UND td (site.php), damit eine Regel beide trifft,
+   unabhaengig von der Spaltenreihenfolge.
+   #meldungen-tabelle als Praefix statt .fm-table allein: andere Tabellen
+   (Verlauf, Inventar, ...) haben ein anderes Spaltenschema und sollen
+   davon unberuehrt bleiben. */
+@media (max-width: 900px) {
+  /* .fm-table selbst ist width:100% - das zwingt Browser dazu, ALLE
+     Spalten so weit zu stauchen, bis die Tabelle exakt in den Container
+     passt, statt tatsaechlich ueberzulaufen. Genau das schnitt die
+     Aktionen-Spalte mitten im Loeschen-Knopf ab (Partner-Rueckmeldung):
+     der Knopf hatte gar keinen Raum mehr, sich selbst darzustellen, weil
+     die Tabelle nie breiter werden durfte als der Bildschirm. min-width
+     erlaubt der Tabelle jetzt, ihre tatsaechlich benoetigte Breite
+     einzunehmen - der Bildlauf von .fm-tabpanel-active (siehe oben)
+     macht den Rest sichtbar, statt ihn zu stauchen. */
+  #meldungen-tabelle {
+    width: auto;
+    min-width: 100%;
+  }
+  /* Raum UND Quelle zusammen, nicht erst Quelle ab 760px: ein iPad Air
+     (820px, hochkant) blieb mit nur Raum verborgen immer noch zu breit
+     fuer den Bildschirm und schnitt die Aktionen-Spalte an - ein iPad Pro
+     (834px oder quer 1024px+) hatte zufällig genug Luft. Beide zusammen
+     schaffen auch im 760-900px-Bereich genug Platz. */
+  #meldungen-tabelle .fm-col-raum,
+  #meldungen-tabelle .fm-col-quelle {
+    display: none;
+  }
+  .fm-td-meldung {
+    max-width: 200px;
+  }
+}
+
+@media (max-width: 640px) {
+  #meldungen-tabelle .fm-col-geraet {
+    display: none;
+  }
+  .fm-td-meldung {
+    max-width: 140px;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Nutzerwunsch: auf mobilen Bildschirmen (die allermeisten Telefone
+     liegen zwischen 360 und 430px) faellt Schwere hier mit weg, nicht
+     erst bei 380px - sonst blieb sie auf normal breiten Telefonen
+     sichtbar. Die Zeilenfarbe (fm-row-error/-warn/-info) bleibt als
+     Hinweis auf die Dringlichkeit trotzdem erhalten. */
+  #meldungen-tabelle .fm-col-zeitpunkt,
+  #meldungen-tabelle .fm-col-anzahl,
+  #meldungen-tabelle .fm-col-schwere {
+    display: none;
+  }
+  .fm-td-meldung {
+    max-width: 100px;
+  }
+  /* Nutzerwunsch: Datum und Uhrzeit sollen zwischen sich umbrechen duerfen
+     (die Zeit-Spalten sind ganz normaler Text mit einem Leerzeichen dazwischen,
+     also grundsaetzlich umbrechbar) - ohne eine eigene max-width blieb die
+     Spalte trotzdem einzeilig, weil #meldungen-tabelle seit dem iPad-Air-Fix
+     breiter als der Bildschirm werden darf (width:auto) und der Tabelle
+     lieber ueberlief, statt hier umzubrechen. Eine schmale max-width
+     erzwingt den Umbruch genau an dem einen Leerzeichen zwischen Datum und
+     Uhrzeit, statt unnoetig Platz fuer eine Zeile zu reservieren, die man
+     auf dem iPhone gar nicht braucht. */
+  #meldungen-tabelle .fm-col-zuletzt {
+    max-width: 72px;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 360px) {
+  #meldungen-tabelle .fm-col-zuletzt {
+    display: none;
+  }
+  /* max-width faellt hier ganz weg: Meldung ist praktisch die einzige
+     Inhaltsspalte, sie darf sich den verfuegbaren Platz nehmen
+     (ueberlanger Text bleibt trotzdem per white-space/overflow oben
+     abgeschnitten). */
+  .fm-td-meldung {
+    max-width: none;
+  }
+}
+
+/* "Alle quittieren"/"Alle loeschen" (Nutzerwunsch) - eigene Zeile
+   zwischen Filterleiste und Tabelle, rechtsbuendig. */
+.fm-meldung-sammel-zeile {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.fm-meldung-sammel-zeile form {
+  display: flex;
+  gap: 8px;
+}
+
+/* ---------- Meldungs-Detail-Popup (angelehnt an die Loxone-App) ---------- */
+
+.fm-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 12, 9, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  /* Leaflet (die Standort-/Miniserver-Karte, fm-karte.js) vergibt seinen
+     eigenen Kartenebenen z-index-Werte bis 700 (popupPane) - ohne einen
+     deutlich hoeheren Wert hier sass ein Popup auf der Uebersichtsseite
+     sichtbar HINTER der Karte (Partner-Rueckmeldung), obwohl es die ganze
+     Ansicht ueberdecken soll. */
+  z-index: 2000;
+}
+
+.fm-modal-overlay[hidden] {
+  display: none;
+}
+
+.fm-modal-karte {
+  position: relative;
+  background: var(--fm-card-bg);
+  border-radius: var(--fm-radius);
+  box-shadow: var(--fm-shadow);
+  max-width: 440px;
+  width: 100%;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 40px 24px 20px;
+  text-align: center;
+}
+
+/* Die Bearbeiten-Popups der Nutzerverwaltung (fremder Nutzer UND das
+   eigene Konto) tragen ein vollstaendiges Formular statt weniger Zeilen
+   Fliesstext - bei 440px wirkte das beengt (Partner-Rueckmeldung). */
+.fm-modal-karte-breit {
+  max-width: 640px;
+}
+
+/* Nutzerwunsch 2026-09-06: das "Mein Konto"-Popup sprang staendig in der
+   Hoehe, je nachdem ob gerade eine Box (Testcode verschickt, QR-Code,
+   Wiederherstellungscodes) dazukam oder wegfiel. Eine FESTE Hoehe, bemessen
+   auf den groessten regelmaessig vorkommenden Zustand (Feldliste + die
+   "Testcode verschickt"-Box), verhindert das - kuerzere Zustaende lassen
+   unten Luft, ein selten laengerer (z.B. acht Wiederherstellungscodes)
+   bekommt ueber das geerbte overflow-y:auto von .fm-modal-karte einen
+   Bildlaufbalken, statt die Kartenhoehe zu sprengen. max-height bleibt
+   dabei die Obergrenze fuer kleine Bildschirme (s.o., calc(100vh - 40px)) -
+   height setzt nur die Vorgabe darunter fest. */
+#fm-eigenes-konto-modal .fm-modal-karte {
+  height: 600px;
+}
+
+/* Fehlermeldung EINES aktiven Zwei-Faktor-Schritts (falscher Code) steht IN
+   der blauen Box selbst statt im Banner darunter (Nutzerwunsch: die Box
+   bleibt stehen, bis der Code stimmt, statt bei jedem Fehlversuch zu
+   verschwinden). */
+.fm-schritt-fehler {
+  color: var(--fm-danger);
+  font-weight: 600;
+}
+
+/* Kein Textzeichen ("x"/"&times;") als Inhalt mehr - dessen Glyphe sass je
+   nach Schriftart/Betriebssystem sichtbar nicht mittig im Kreis (Partner-
+   Rueckmeldung, selbst mit display:flex auf dem Button: die Zentrierung
+   traf die Zeilenbox, nicht zwingend die optische Mitte der Glyphe). Zwei
+   gedrehte Balken aus ::before/::after sind unabhaengig von jeder
+   Schriftmetrik exakt mittig, weil sie ueber top/left:50% plus eigenem
+   translate(-50%,-50%) positioniert werden - derselbe Trick wie bei
+   .fm-modal-icon (dort per Flexbox, hier per Pseudoelement, weil der
+   Button selbst keinen Textinhalt mehr hat, an dem Flexbox ansetzen
+   koennte). */
+.fm-modal-schliessen {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  border: none;
+  background: var(--fm-off-bg);
+  cursor: pointer;
+  transition: background var(--fm-trans);
+}
+
+.fm-modal-schliessen::before,
+.fm-modal-schliessen::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 2px;
+  background: var(--fm-text-muted);
+  transition: background var(--fm-trans);
+}
+
+.fm-modal-schliessen::before {
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.fm-modal-schliessen::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+.fm-modal-schliessen:hover {
+  background: var(--fm-border);
+}
+
+.fm-modal-schliessen:hover::before,
+.fm-modal-schliessen:hover::after {
+  background: var(--fm-text);
+}
+
+.fm-modal-icon {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 16px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.fm-modal-icon.fm-modal-icon-error {
+  background: var(--fm-danger-bg);
+  color: var(--fm-danger);
+}
+
+.fm-modal-icon.fm-modal-icon-warn {
+  background: var(--fm-warn-bg);
+  color: var(--fm-warn);
+}
+
+.fm-modal-icon.fm-modal-icon-info,
+.fm-modal-icon.fm-modal-icon-ok {
+  background: var(--fm-info-bg);
+  color: var(--fm-info);
+}
+
+.fm-modal-titel {
+  margin: 0 0 4px;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--fm-text);
+}
+
+.fm-modal-untertitel {
+  margin: 0 0 16px;
+  font-family: var(--fm-mono);
+  font-size: 12px;
+  color: var(--fm-text-muted);
+  word-break: break-word;
+}
+
+.fm-modal-untertitel:empty {
+  display: none;
+}
+
+.fm-modal-meta {
+  margin-bottom: 12px;
+}
+
+.fm-modal-meta p {
+  margin: 2px 0;
+  font-size: 13px;
+  color: var(--fm-text-muted);
+}
+
+.fm-modal-meta p:empty {
+  display: none;
+}
+
+.fm-modal-beschreibung {
+  margin: 0 0 20px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--fm-text);
+  text-align: left;
+}
+
+.fm-modal-beschreibung:empty {
+  display: none;
+}
+
+.fm-modal-aktionen {
+  margin: 0 -24px -20px;
+  border-top: 1px solid var(--fm-border);
+}
+
+/* Das Bearbeiten-Popup der Nutzerverwaltung ist das erste, das ein
+   echtes .fm-form-row-Formular in die (fuer die Meldungen-Details auf
+   Fliesstext ausgelegte) .fm-modal-karte legt - ohne diese Regel erbten
+   Beschriftung und Felder deren text-align:center. */
+.fm-modal-karte .fm-form-row {
+  text-align: left;
+}
+
+/* Hilfetext unter dem Formelement statt in der Beschriftung selbst
+   (Nutzerwunsch, z.B. "leer lassen = unveraendert, mind. 12 Zeichen") - der
+   linke Einzug entspricht der Breite der Beschriftung plus deren Abstand
+   (fm-form-label-text: 170px + fm-form-label gap: 10px), damit der Text
+   optisch unter dem EINGABEFELD beginnt, nicht unter der Beschriftung.
+   Reine Geschwister-Regel, generell (Nutzerwunsch 2026-09-05: nicht nur in
+   Bearbeiten-Popups) - EIN Hilfetext je Feld, unmittelbar nach dessen
+   .fm-form-label. Ein zusaetzliches Element dazwischen (z.B. ein verstecktes
+   <input>) wuerde die Nachbarschaft brechen; solche Felder gehoeren deshalb
+   IN das .fm-form-control, nicht als eigenes Geschwister dazwischen. */
+.fm-form-label + .fm-form-help {
+  flex-basis: 100%;
+  margin: -6px 0 6px 270px;
+}
+
+.fm-modal-aktion-zeile {
+  display: block;
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid var(--fm-border);
+  background: transparent;
+  padding: 14px 24px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fm-accent);
+  cursor: pointer;
+  transition: background var(--fm-trans);
+}
+
+.fm-modal-aktion-zeile:last-child {
+  border-bottom: none;
+}
+
+.fm-modal-aktion-zeile:hover {
+  background: var(--fm-accent-soft);
+}
+
+/* Rot HINTERLEGT statt nur roter Text (Nutzerwunsch 2026-09-06, Loeschen-
+   Popup der Nutzer-/Standortverwaltung: "der Button 'Endgültig löschen'
+   soll rot hinterlegt sein") - dieselbe Vollflaeche wie .fm-btn-danger,
+   hier auf die Zeilenform des Popup-Menues uebertragen. border-bottom:none
+   ergaenzt, weil eine Trennlinie in --fm-border auf vollflaechigem Rot
+   unpassend wirkte; die Farbflaeche selbst grenzt die Zeile bereits
+   sichtbar vom naechsten Eintrag (z.B. "Abbrechen") ab. */
+.fm-modal-aktion-zeile.fm-modal-aktion-loeschen {
+  color: var(--fm-accent-text);
+  background: var(--fm-danger);
+  border-bottom: none;
+}
+
+.fm-modal-aktion-zeile.fm-modal-aktion-loeschen:hover {
+  background: var(--fm-danger);
+  opacity: 0.88;
+}
+
+/* ---------- Schiebeschalter ---------- */
+
+.fm-switch {
+  position: relative;
+  display: inline-block;
+  width: 38px;
+  height: 22px;
+}
+
+.fm-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.fm-switch-track {
+  position: absolute;
+  inset: 0;
+  background: var(--fm-off-bg);
+  border: 1px solid var(--fm-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background var(--fm-trans);
+}
+
+.fm-switch-track::before {
+  content: "";
+  position: absolute;
+  height: 16px;
+  width: 16px;
+  left: 2px;
+  top: 2px;
+  background: var(--fm-card-bg);
+  border-radius: 50%;
+  transition: transform var(--fm-trans);
+}
+
+.fm-switch input:checked + .fm-switch-track {
+  background: var(--fm-accent);
+}
+
+.fm-switch input:checked + .fm-switch-track::before {
+  transform: translateX(16px);
+}
+
+/* Nutzerwunsch 2026-09-06: ein disabled Schiebeschalter (z.B. E-Mail-2FA,
+   durch "Erzwinge 2FA" fest eingeschaltet) sah optisch identisch zu einem
+   bedienbaren aus - hier wie bei textbasierten Feldern (s.o.) sichtbar
+   gedaempft, statt nur am (nicht erkennbaren) fehlenden Klick-Effekt. */
+.fm-switch input:disabled + .fm-switch-track {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.fm-switch:has(input:disabled) + .fm-switch-label {
+  color: var(--fm-text-muted);
+}
+
+/* Der Text neben dem Schiebeschalter (z.B. "aktiv"/"deaktiviert" im
+   Bearbeiten-Popup) sass ohne Abstand direkt am Schalter (Partner-
+   Rueckmeldung) - die vorherige Trennung ueber ein einzelnes Leerzeichen im
+   Markup reichte in der Flex-Anordnung von .fm-form-control nicht aus. */
+.fm-switch-label {
+  margin-left: 8px;
+}
+
+/* ---------- Statusabzeichen ---------- */
+
+.fm-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  /* Umriss in der Akzentfarbe (je Variante unten gesetzt) - ohne ihn
+     verschwamm das Abzeichen mit der gleichfarbigen Zeile, seit ganze
+     Meldungszeilen nach Schwere eingefaerbt sind (Partner-Rueckmeldung). */
+  border: 1px solid transparent;
+}
+
+/* Der Punkt vor "ok" ist das wiederkehrende Erkennungszeichen der
+   Oberflaeche - dieselbe Ring-um-Geraet-Formsprache wie im Icon, hier auf
+   einen einzelnen weichen Punkt verkuerzt. Pulsiert nur im OK-Zustand
+   dezent (respektiert prefers-reduced-motion oben); Warnung und Fehler
+   bleiben bewusst ruhig, damit Pulsieren als "lebt" statt als
+   "irgendetwas ist besonders" gelesen wird. */
+.fm-badge-ok::before,
+.fm-badge-warn::before,
+.fm-badge-error::before,
+.fm-badge-info::before,
+.fm-badge-off::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.fm-badge-ok {
+  background: var(--fm-accent-soft);
+  color: var(--fm-accent-strong);
+  border-color: var(--fm-accent);
+}
+
+.fm-badge-ok::before {
+  background: var(--fm-accent);
+  box-shadow: 0 0 0 0 var(--fm-accent);
+  animation: fm-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes fm-pulse {
+  0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--fm-accent) 45%, transparent); }
+  70%  { box-shadow: 0 0 0 5px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+.fm-badge-warn {
+  background: var(--fm-warn-bg);
+  color: var(--fm-warn);
+  border-color: var(--fm-warn);
+}
+
+.fm-badge-warn::before {
+  background: var(--fm-warn);
+}
+
+.fm-badge-error {
+  background: var(--fm-danger-bg);
+  color: var(--fm-danger);
+  border-color: var(--fm-danger);
+}
+
+.fm-badge-error::before {
+  background: var(--fm-danger);
+}
+
+/* Dieselbe Blau-Zuordnung wie bei den Standort-Kacheln (.fm-tile-info,
+   --fm-info) - eine info-Meldung ist kein "ok" und soll deshalb nicht die
+   Akzentfarbe der Übersicht tragen (Partner-Rückmeldung: der Tag war nicht
+   blau wie dort). */
+.fm-badge-info {
+  background: var(--fm-info-bg);
+  color: var(--fm-info);
+  border-color: var(--fm-info);
+}
+
+.fm-badge-info::before {
+  background: var(--fm-info);
+}
+
+.fm-badge-off {
+  background: var(--fm-off-bg);
+  color: var(--fm-text-muted);
+  border-color: var(--fm-border);
+}
+
+.fm-badge-off::before {
+  background: var(--fm-text-muted);
+}
+
+/* Lizenzstufen-Abzeichen (Reiter "Lizenz") - eigene Farben statt der
+   Zustandsfarben oben: eine Stufe ist kein Ist-Zustand ("ok"/"warn"/...),
+   sie soll unter jedem Theme sofort als "diese Farbe = diese Stufe"
+   erkennbar sein. Free und Enterprise nutzen bewusst dieselben Tokens wie
+   .fm-badge-off/.fm-badge-info - Silber und Gold sind eigene Custom
+   Properties (--fm-tier-*), damit eine spaetere Aenderung an Warnfarbe oder
+   Grau nicht zufaellig die Lizenzanzeige mitverschiebt. Kein pulsierender
+   Punkt wie bei .fm-badge-ok - eine Stufe "lebt" nicht, sie gilt.*/
+.fm-badge-tier-free {
+  background: var(--fm-off-bg);
+  color: var(--fm-text-muted);
+  border-color: var(--fm-border);
+}
+
+.fm-badge-tier-silver {
+  background: var(--fm-tier-silver-bg);
+  color: var(--fm-tier-silver);
+  border-color: var(--fm-tier-silver);
+}
+
+.fm-badge-tier-gold {
+  background: var(--fm-tier-gold-bg);
+  color: var(--fm-tier-gold);
+  border-color: var(--fm-tier-gold);
+}
+
+.fm-badge-tier-enterprise {
+  background: var(--fm-info-bg);
+  color: var(--fm-info);
+  border-color: var(--fm-info);
+}
+
+/* ---------- Hinweisbaender ---------- */
+
+/* Nutzerwunsch 2026-09-06: der Abstand zum Speichern-/Bestaetigen-Knopf im
+   "Mein Konto"-Popup fehlte manchmal, wenn kein .fm-banner (margin-bottom:
+   16px, s.u.) mehr davorstand, nur noch ein schlichtes <form
+   class="fm-form-row"> (ohne eigenes margin-bottom, nur eine border-bottom).
+   Beide Knoepfe haengen per form="..." AUSSERHALB ihres Formulars (macht sie
+   ausserdem zentriert statt linksbuendig, s.u. .fm-modal-karte), ihr
+   margin-top kollabiert mit einem vorangehenden .fm-banner auf denselben
+   16px (CSS-Margin-Collapsing) - der Abstand ist damit in jedem Fall gleich
+   gross. */
+button[form="fm-ek-form"],
+button[form="fm-ek-schritt-form"] {
+  margin-top: 16px;
+}
+
+.fm-banner {
+  position: relative;
+  border-left: 3px solid var(--fm-border);
+  background: var(--fm-off-bg);
+  border-radius: var(--fm-radius);
+  padding: 12px 40px 12px 16px;
+  margin-bottom: 16px;
+}
+
+/* Von initDismissableBanners() (fm.js) in jede .fm-banner eingehaengt -
+   das Padding rechts oben ist bereits fuer sie reserviert (siehe .fm-banner). */
+.fm-banner-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  opacity: 0.55;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fm-banner-close:hover {
+  opacity: 1;
+}
+
+.fm-banner-info {
+  border-left-color: var(--fm-info);
+  background: var(--fm-info-bg);
+}
+
+.fm-banner-warn {
+  border-left-color: var(--fm-warn);
+  background: var(--fm-warn-bg);
+}
+
+.fm-banner-danger {
+  border-left-color: var(--fm-danger);
+  background: var(--fm-danger-bg);
+}
+
+/* Lange Zeichenketten ohne natuerliche Umbruchstellen (Bereitstellungscodes,
+   Wiederherstellungscodes) - ohne das laeuft ein <pre> aus dem Bildschirm,
+   weil white-space:pre von Haus aus nie umbricht. */
+.fm-code {
+  font-family: var(--fm-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+/* Code samt Kopieren-Knopf nebeneinander. min-width:0 auf dem <pre> ist
+   der Punkt, nicht Kosmetik: ein Flex-Kind schrumpft ohne das nie unter
+   seine intrinsische (unumbrochene) Breite, ganz gleich, was fm-code
+   vorschreibt - der Code liefe trotz white-space:pre-wrap wieder aus dem
+   Kasten, nur diesmal aus dem Flex-Container statt aus dem <pre>. */
+.fm-code-zeile {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.fm-code-zeile .fm-code {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+/* Kleiner quadratischer Knopf: Kopieren oder Loeschen neben/in einer
+   Zeile. flex-shrink:0, sonst nimmt ihm ein knapper Flex-Container die
+   Breite weg, bevor der Text im Nachbarn zu umbrechen beginnt. */
+.fm-btn-icon {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius-sm);
+  background: var(--fm-card-bg);
+  color: var(--fm-text);
+  cursor: pointer;
+  transition: background var(--fm-trans), border-color var(--fm-trans), color var(--fm-trans);
+}
+
+.fm-btn-icon:hover {
+  border-color: var(--fm-accent);
+}
+
+/* Nutzerwunsch 2026-09-06: Abstand zwischen dem TOTP-Geheimnis und seinem
+   Kopieren-Knopf im "Mein Konto"-Popup (beide sitzen inline in einem <p>,
+   nicht in einer .fm-code-zeile mit eigenem flex-gap wie beim
+   Bereitstellungscode) - ueber den Geschwister-Selektor statt einer neuen
+   Klasse, damit .fm-btn-icon an anderen Stellen unveraendert bleibt. */
+code + .fm-btn-icon {
+  margin-left: 8px;
+}
+
+/* Klick-Feedback am Kopieren-Knopf: nur Farbe, kein Icon-Wechsel - ein
+   Haken-Icon, das nach 500ms zurueck auf das Kopieren-Icon springt, wirkte
+   in tools/free-issuer wie ein Flackern, keine Bestaetigung. */
+.fm-btn-icon.fm-btn-icon-ok {
+  background: var(--fm-ok, var(--fm-info));
+  border-color: var(--fm-ok, var(--fm-info));
+  color: #fff;
+}
+
+.fm-btn-icon-danger:hover {
+  border-color: var(--fm-danger);
+  color: var(--fm-danger);
+}
+
+/* ---------- Sortierbare Tabellen (Standard fuer .fm-table) ----------
+   initSortableTables() (fm.js) macht jede Kopfzelle klickbar, die weder
+   leer ist noch bereits einen eigenen Link traegt (die Flottenuebersicht
+   sortiert serverseitig, mit eigenem Pfeil - siehe index.php) noch
+   data-nosort gesetzt hat. */
+.fm-table th[data-sortable] {
+  cursor: pointer;
+  user-select: none;
+  /* Woerter DUERFEN umbrechen (Nutzerwunsch, z.B. "Zuletzt"/"gesehen") -
+     nur der Pfeil darf sich dabei nie von der Beschriftung abtrennen, das
+     regelt ::after unten ueber display:inline statt white-space hier. */
+}
+
+.fm-table th[data-sortable]:hover {
+  color: var(--fm-text);
+}
+
+.fm-table th[data-sortable]::after {
+  content: '\21C5';
+  /* inline, NICHT inline-block: ein atomarer inline-block-Kasten bekommt
+     von Browsern einen eigenen Umbruchpunkt VOR sich, auch ganz ohne
+     Leerzeichen - er klebte deshalb nicht zuverlaessig am letzten Wort.
+     Ein normales inline-Element bricht nur an echten Wortgrenzen um, wie
+     der umgebende Text selbst - genau das haelt Wort und Pfeil zusammen. */
+  display: inline;
+  margin-left: 4px;
+  opacity: 0.35;
+  font-size: 10px;
+}
+
+.fm-table th[data-sort-dir="asc"]::after {
+  content: '\25B2';
+  opacity: 1;
+}
+
+.fm-table th[data-sort-dir="desc"]::after {
+  content: '\25BC';
+  opacity: 1;
+}
+
+/* ---------- Buttons ---------- */
+
+.fm-btn {
+  display: inline-block;
+  border: 1px solid transparent;
+  border-radius: var(--fm-radius-sm);
+  background: var(--fm-accent);
+  color: var(--fm-accent-text);
+  padding: 8px 16px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--fm-trans), opacity var(--fm-trans);
+}
+
+.fm-btn:hover {
+  background: var(--fm-accent-strong);
+  opacity: 1;
+  text-decoration: none;
+}
+
+/* Nutzerwunsch 2026-09-06: ein disabled .fm-btn (z.B. "Speichern" waehrend
+   eines aktiven Zwei-Faktor-Schritts) sah kaum anders aus als ein
+   bedienbarer - dieselbe Luecke wie schon bei Eingabefeldern/Schiebeschaltern
+   (s.o., input:disabled/.fm-switch input:disabled), hier nur noch nicht
+   nachgezogen. .fm-btn setzt Hintergrund/Farbe fest, der Browser dunkelt ein
+   disabled Exemplar davon nicht von selbst sichtbar ab. :hover muss extra
+   genannt werden, weil ein disabled Element trotzdem :hover treffen kann. */
+.fm-btn:disabled,
+.fm-btn:disabled:hover {
+  background: var(--fm-off-bg);
+  color: var(--fm-text-muted);
+  cursor: not-allowed;
+}
+
+.fm-btn-sekundaer {
+  background: transparent;
+  border-color: var(--fm-border);
+  color: var(--fm-text);
+  font-weight: 500;
+}
+
+.fm-btn-sekundaer:hover {
+  background: var(--fm-off-bg);
+}
+
+.fm-btn-danger {
+  background: var(--fm-danger);
+  color: var(--fm-accent-text);
+}
+
+.fm-btn-danger:hover {
+  background: var(--fm-danger);
+  opacity: 0.88;
+}
+
+/* Quittieren/"Alle quittieren" bzw. Loeschen/"Alle loeschen" (Meldungen,
+   Nutzerwunsch) - bewusst SANFT statt kraeftig gefuellt: dieselbe
+   getoente Sprache wie die Statusabzeichen (-bg-Hintergrund, Akzentfarbe
+   nur fuer Text/Rand) statt einer vollen Farbflaeche, die auf den kleinen
+   Knoepfen der Tabelle zu aufdringlich wirkte. .fm-btn-danger bleibt
+   unveraendert (login.php nutzt es fuer einen kraeftigeren Zweck). */
+.fm-btn-erfolg {
+  background: var(--fm-accent-soft);
+  color: var(--fm-accent-strong);
+  border: 1px solid var(--fm-accent);
+}
+
+.fm-btn-erfolg:hover {
+  opacity: 0.8;
+}
+
+.fm-btn-loeschen {
+  background: var(--fm-danger-bg);
+  color: var(--fm-danger);
+  border: 1px solid var(--fm-danger);
+}
+
+.fm-btn-loeschen:hover {
+  opacity: 0.8;
+}
+
+/* Kompakte Schaltflaeche fuer Tabellenzellen (Meldungen-Aktionen) - .fm-btn
+   selbst ist fuer eine ganze Tabellenzeile zu gross. */
+/* Quittieren/Loeschen/Quittierung-aufheben in der Meldungstabelle - nur ein
+   Symbol, kein Text (Nutzerwunsch: kleinere Schaltflaechen). Eigenstaendig
+   statt auf .fm-btn aufzusetzen: eine quadratische Flaeche in Zeilenhoehe,
+   sonst machten die Aktions-Knoepfe die ganze Tabellenzeile hoeher als ihre
+   reinen Textzellen (Partner-Rueckmeldung). */
+.fm-btn-icon-aktion {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius-sm);
+  background: transparent;
+  color: var(--fm-text);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--fm-trans), opacity var(--fm-trans);
+}
+
+.fm-btn-icon-aktion:hover {
+  background: var(--fm-off-bg);
+}
+
+/* .fm-btn-danger/.fm-btn-erfolg allein setzen zwar schon background/color,
+   aber mit GLEICHER Spezifitaet wie .fm-btn-icon-aktion selbst - je nach
+   Reihenfolge im Stylesheet haette eine der beiden Regeln die andere
+   stillschweigend ueberschrieben (genau das ist dem roten Loeschen-Knopf
+   beim Umbau auf Symbole passiert). Die zusammengesetzten Selektoren hier
+   sind spezifischer und gewinnen deshalb sicher, unabhaengig davon, in
+   welcher Reihenfolge die einzelnen Klassen weiter oben stehen. */
+/* Sanft statt kraeftig (Partner-Rueckmeldung "die Farben sind zu
+   kraeftig") - dieselbe getoente -bg-Sprache wie die Statusabzeichen,
+   nicht die volle Akzentfarbe als Flaeche. */
+.fm-btn-icon-aktion.fm-btn-loeschen {
+  border-color: var(--fm-danger);
+  background: var(--fm-danger-bg);
+  color: var(--fm-danger);
+}
+
+.fm-btn-icon-aktion.fm-btn-loeschen:hover {
+  opacity: 0.8;
+}
+
+/* Quittieren: dieselbe gruene Akzentfarbe wie ein "ok"-Zustand
+   (Partner-Rueckmeldung: der Knopf soll gruen sein). */
+.fm-btn-icon-aktion.fm-btn-erfolg {
+  border-color: var(--fm-accent);
+  background: var(--fm-accent-soft);
+  color: var(--fm-accent-strong);
+}
+
+.fm-btn-icon-aktion.fm-btn-erfolg:hover {
+  opacity: 0.8;
+}
+
+/* Quittieren/Loeschen nebeneinander, senkrecht mittig zur Zeile - ohne das
+   richtete sich der Text der Nachbarzellen an der Grundlinie aus, die
+   Knoepfe aber am oberen Rand ihrer Zelle. */
+.fm-meldung-aktionen {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.fm-meldung-aktionen form {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin: 0;
+}
+
+/* ---------- Aktionen (Standort-Detail) ---------- */
+
+.fm-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.fm-aktion-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+/* Ein <form> ist von Haus aus block-level, auch mit display:flex auf sich
+   selbst - eine Ein-Knopf-Loeschform neben einem Kopieren-Knopf stuende
+   sonst in .fm-aktion-form untereinander statt nebeneinander. display:contents
+   nimmt dem <form> seine eigene Box, seine Kinder zaehlen als direkte Kinder
+   des umgebenden Flex-Containers - das Formular bleibt funktional (Submit
+   greift weiterhin), nur sein Layout-Einfluss verschwindet. */
+.fm-form-inline {
+  display: contents;
+}
+
+/* ---------- Anmeldeseite ----------
+   Eine schmale, mittig stehende Karte statt der breiten Inhaltsflaeche. */
+.fm-main-login {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 20px;
+  min-height: calc(100vh - 60px);
+  padding: 48px 16px;
+}
+
+/* Nutzerwunsch 2026-09-06: das Server-Logo gross neben der Anmeldebox,
+   80% so hoch wie die Box, vertikal mit ihr zentriert - flex-wrap oben
+   laesst beide bei schmalem Fenster untereinander stehen statt sich zu
+   quetschen. Eine reine CSS-Prozentangabe scheitert hier an einem
+   Chromium-Verhalten: Ein Flex-Kind, dessen Breite ueber
+   flex-basis:auto aus dem Inhalt bestimmt wird, uebernimmt fuer diese
+   Berechnung die INTRINSISCHE (Attribut-)Groesse des SVG, nicht seine
+   ueber Prozent gerenderte Groesse - das Logo wuerde sichtbar ueber
+   seine Box hinausragen. Deshalb setzt das kleine Skript unten Hoehe
+   UND Breite dieser Box explizit in Pixeln (80% der Kartenhoehe,
+   quadratisch). Ohne JavaScript bleibt das Logo bei seiner
+   Grundgroesse aus FM\Ui\Layout::iconSvg() - kein Umbruch, keine
+   Ueberdeckung. */
+.fm-login-logo {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fm-login-logo svg {
+  height: 100%;
+  width: 100%;
+  display: block;
+}
+
+.fm-login-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 28px 28px 24px;
+}
+
+/* Sprachumschalter (FM\Ui\Layout::sprachumschalter()) - dieselbe Optik wie
+   das gleichnamige Element in setup.php, hier aber ueber Tokens statt
+   Literalfarben, weil diese Datei (anders als setup.php) den Dunkelmodus
+   mitmacht. */
+.fm-login-card .fm-sprachen {
+  text-align: right;
+  font-size: 13px;
+  color: var(--fm-text-muted);
+  margin: 0 0 8px;
+}
+
+.fm-login-card .fm-sprachen a {
+  color: var(--fm-text-muted);
+}
+
+.fm-login-card .fm-sprachen strong {
+  color: var(--fm-text);
+}
+
+.fm-login-card h1 {
+  font-size: 20px;
+  margin-bottom: 6px;
+}
+
+.fm-login-card p {
+  color: var(--fm-text-muted);
+  font-size: 13.5px;
+}
+
+.fm-login-card form + form,
+.fm-login-card > form {
+  margin-top: 4px;
+}
+
+/* Jede Karte auf dieser Seite hat genau EINE Hauptaktion (Anmelden, Konto
+   anlegen, Code bestaetigen, Mailweg testen) - ein unklassierter Button
+   hier ist deshalb immer die primaere Aktion, nicht nur "irgendein"
+   Button wie im Rest der Oberflaeche. */
+.fm-login-card button:not([class]) {
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px 16px;
+  background: var(--fm-accent);
+  border-color: var(--fm-accent);
+  color: var(--fm-accent-text);
+  font-weight: 600;
+}
+
+.fm-login-card button.fm-btn {
+  background: var(--fm-accent);
+  border-color: var(--fm-accent);
+  color: var(--fm-accent-text);
+  font-weight: 600;
+}
+
+/* Dieselbe Spezifitaet wie die Regel direkt darueber (.fm-login-card
+   button.<eine Klasse>) - gewinnt nur durch die Reihenfolge danach.
+   Ohne sie ueberschriebe die pauschale Gruenfaerbung jeder Hauptaktion
+   auch den "Keine Mail erhalten?"-Knopf, der ausdruecklich rot sein soll
+   (Partner-Wunsch: Signalfarbe wie Abbruch). */
+.fm-login-card button.fm-btn-danger {
+  background: var(--fm-danger);
+  border-color: var(--fm-danger);
+  color: var(--fm-accent-text);
+}
+
+.fm-login-card button:not([class]):hover {
+  background: var(--fm-accent-strong);
+}

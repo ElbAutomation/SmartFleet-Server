@@ -1,3 +1,13 @@
 # Was eine Installation erzeugt und nie ins Repository gehoert.
-config.php
+#
+# MIT FUEHRENDEM SCHRAEGSTRICH, nicht nur "config.php": Ohne ihn passt das
+# Muster auf jede Datei dieses Namens im ganzen Baum - und auf einem
+# Windows-Checkout mit core.ignorecase=true (hiesiger Standard) schliesst
+# das mangels Gross-/Kleinschreibung auch lib/Config.php ein. Genau das ist
+# passiert: lib/Config.php fehlte seit 2026-08-25 in jedem Export, "git add
+# -A" hat sie nie gesehen, kein Fehler beim Bauen oder Pruefen faellt das
+# auf (setup.php braucht die Klasse nicht) - erst der erste echte Aufruf
+# von hello.php/login.php beim Partner. /config.php trifft nur die eine
+# Datei an der Wurzel, um die es hier geht.
+/config.php
 fmdata/

@@ -103,4 +103,31 @@ final class Session
         $st->execute(array($now));
         return $st->rowCount();
     }
+
+    public static function setFlash(PDO $pdo, string $sid, array $data): void
+    {
+        if ($sid === '') {
+            return;
+        }
+        $hash = hash('sha256', $sid);
+        $pdo->prepare('UPDATE fm_psession SET flash = ? WHERE sid_hash = ?')
+            ->execute(array(json_encode($data), $hash));
+    }
+
+    public static function takeFlash(PDO $pdo, string $sid): ?array
+    {
+        if ($sid === '') {
+            return null;
+        }
+        $hash = hash('sha256', $sid);
+        $st = $pdo->prepare('SELECT flash FROM fm_psession WHERE sid_hash = ?');
+        $st->execute(array($hash));
+        $row = $st->fetch();
+        if (!$row || $row['flash'] === null || $row['flash'] === '') {
+            return null;
+        }
+        $pdo->prepare('UPDATE fm_psession SET flash = NULL WHERE sid_hash = ?')->execute(array($hash));
+        $decoded = json_decode((string)$row['flash'], true);
+        return is_array($decoded) ? $decoded : null;
+    }
 }

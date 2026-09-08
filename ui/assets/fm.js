@@ -1,0 +1,1348 @@
+// Kleines Skript der Partner-UI: Reiter umschalten, Hell/Dunkel
+// umschalten, Live-Werte nachladen. Kein Framework, kein Build.
+//
+// Die Farbwahl bleibt im Cookie, damit Layout::head sie beim naechsten
+// Aufruf serverseitig setzt und die Seite nicht erst hell aufblitzt und
+// dann dunkel wird (Spec 7.0).
+(function () {
+    'use strict';
+
+    var THEME_COOKIE = 'fm_theme';
+    // Ein Jahr, in Sekunden - lang genug, dass die Wahl nicht staendig
+    // neu getroffen werden muss.
+    var THEME_MAX_AGE = 31536000;
+
+    function setCookie(name, value, maxAge) {
+        document.cookie = name + '=' + value + '; path=/; max-age=' + maxAge + '; SameSite=Lax';
+    }
+
+    /**
+     * Schaltet zwischen hell und dunkel um: Klasse an body, Cookie setzen.
+     */
+    function initTheme() {
+        var btn = document.getElementById('fm-theme-toggle');
+        if (!btn) {
+            return;
+        }
+        btn.addEventListener('click', function () {
+            var istDunkel = document.body.classList.toggle('fm-dark');
+            setCookie(THEME_COOKIE, istDunkel ? 'dark' : 'light', THEME_MAX_AGE);
+        });
+    }
+
+    /**
+     * Nutzerfund 2026-09-06 ("das haben wir fast jedes Mal, wenn du ein
+     * Formularelement baust"): ein normales POST-Formular ohne eigene
+     * JavaScript-Behandlung fuehrt zu einem echten Seitenwechsel (der
+     * Server antwortet mit einem Redirect) - der Browser kennt dabei keine
+     * Scrollposition und die Seite springt nach dem Absenden an den Anfang,
+     * selbst wenn das Formular weit unten stand. Generisch geloest statt je
+     * Formular: die Position wird bei JEDEM echten POST-Absenden im
+     * sessionStorage gemerkt und nach dem naechsten Laden einmalig wieder
+     * angefahren - unabhaengig davon, welche Seite als naechstes kommt oder
+     * welches Formular das war. Ein AJAX-Formular (z.B. ueber
+     * sendeFormularPerFetch(), siehe dort - auf site.php inzwischen JEDES
+     * Formular) ruft preventDefault() auf, bevor 'submit' hier ankommt, und
+     * loest deshalb nie einen Seitenwechsel aus - fuer solche bleibt die
+     * Position ohnehin unveraendert. Bleibt als Ausweichloesung fuer Seiten
+     * ohne eigenes <main>-Austausch-Formular (z.B. settings.php).
+     */
+    function initFormularScrollErhalt() {
+        var SCHLUESSEL = 'fm-scroll-restore';
+
+        document.addEventListener('submit', function (ev) {
+            var form = ev.target;
+            if (!(form instanceof HTMLFormElement) || form.method.toLowerCase() !== 'post') {
+                return;
+            }
+            try {
+                sessionStorage.setItem(SCHLUESSEL, String(window.scrollY));
+            } catch (e) {
+                // Privater Modus o.ae. ohne Storage - dann bleibt es beim
+                // bisherigen Verhalten, kein Absturz.
+            }
+        }, true);
+
+        var gemerkt = null;
+        try {
+            gemerkt = sessionStorage.getItem(SCHLUESSEL);
+            if (gemerkt !== null) {
+                sessionStorage.removeItem(SCHLUESSEL);
+            }
+        } catch (e) {
+            gemerkt = null;
+        }
+        if (gemerkt === null) {
+            return;
+        }
+        var y = parseInt(gemerkt, 10);
+        if (isNaN(y)) {
+            return;
+        }
+        // Erst nach 'load', nicht schon bei DOMContentLoaded: Bilder und
+        // Nachlade-Inhalte (initInhalt()) koennen die Seitenhoehe noch
+        // verschieben, ein zu frueher Sprung landete dann daneben.
+        window.addEventListener('load', function () {
+            window.scrollTo(0, y);
+        });
+    }
+
+    /**
+     * Reiter innerhalb einer Seite: Buttons mit [data-tab] schalten die
+     * Sichtbarkeit von Elementen mit passender [data-tabpanel] um. Rein
+     * clientseitig, laedt selbst nichts nach - fuer punktuelles Nachladen
+     * einzelner Werte gibt es initLiveReload(), fuer das automatische
+     * Neuladen ganzer Ansichten planeAutoReload() (siehe dort), das nach
+     * jedem Reiterwechsel neu bewertet wird.
+     */
+    function initTabs() {
+        var tabs = document.querySelectorAll('[data-tab]');
+        if (!tabs.length) {
+            return;
+        }
+        Array.prototype.forEach.call(tabs, function (tab) {
+            tab.addEventListener('click', function () {
+                var ziel = tab.getAttribute('data-tab');
+                var gruppe = tab.closest('.fm-tabs');
+                if (!gruppe) {
+                    return;
+                }
+                var geschwister = gruppe.querySelectorAll('[data-tab]');
+                Array.prototype.forEach.call(geschwister, function (g) {
+                    g.classList.remove('fm-tab-active');
+                });
+                tab.classList.add('fm-tab-active');
+
+                var panels = document.querySelectorAll('[data-tabpanel]');
+                Array.prototype.forEach.call(panels, function (p) {
+                    var passend = p.getAttribute('data-tabpanel') === ziel;
+                    p.classList.toggle('fm-tabpanel-active', passend);
+                });
+
+                aktualisiereBreadcrumbReiter(ziel, tab.textContent);
+                aktualisiereReiterInUrl(ziel);
+                planeAutoReload();
+            });
+        });
+    }
+
+    /**
+     * Traegt den aktiven Reiter in die Adresszeile ein (Nutzerwunsch): ein
+     * Neuladen oder ein gesetztes Lesezeichen soll auf demselben Reiter
+     * landen statt immer auf der Uebersicht. replaceState() statt
+     * pushState() - ein Reiterwechsel ist kein eigener Verlaufsschritt, der
+     * "Zurueck" braeuchte. ?tab=... statt eines #-Ankers: site.php wertet
+     * genau diesen Parameter serverseitig schon aus (Breadcrumb, aktiver
+     * Reiter beim ersten Laden) - ein zweites System (Anker) wuerde
+     * dieselbe Information doppelt und unabhaengig vorhalten.
+     */
+    function aktualisiereReiterInUrl(ziel) {
+        if (!window.history || !window.history.replaceState) {
+            return;
+        }
+        var url = new URL(window.location.href);
+        if (ziel === 'live') {
+            url.searchParams.delete('tab');
+        } else {
+            url.searchParams.set('tab', ziel);
+        }
+        window.history.replaceState(null, '', url.toString());
+    }
+
+    /**
+     * Automatisches Neuladen fuer Ansichten mit wechselnden Daten
+     * (Nutzerwunsch, alle 15s). KEIN voller Seitenreload - das liess die
+     * gesamte Seite (Kopf, Navigation, Karte) sichtbar "zucken", als wuerde
+     * sie von Grund auf neu aufgebaut (Partner-Rueckmeldung). Stattdessen
+     * holt aktualisiereInhalt() dieselbe URL per fetch() und ersetzt nur
+     * <main> - Kopfbereich und Navigation bleiben unangetastet im DOM
+     * stehen. Der aktive Reiter bleibt erhalten, weil er in der URL steht
+     * (siehe aktualisiereReiterInUrl()) und der Server ihn beim erneuten
+     * Aufruf derselben URL wieder aktiv rendert.
+     *
+     * NICHT auf Seiten/Reitern mit Formularen (Auftraege, Einstellungen,
+     * Login, ...) - ein Ersetzen wuerde dort Zwischenzustand zerstoeren.
+     * Server::head() setzt data-auto-reload deshalb nur, wo das nicht der
+     * Fall ist: bei Seiten ohne eigene Reiter direkt am body, bei site.php
+     * einzeln je [data-tabpanel].
+     */
+    var AUTO_RELOAD_MS = 15000;
+    var reloadTimer = null;
+
+    function planeAutoReload() {
+        if (reloadTimer) {
+            clearTimeout(reloadTimer);
+            reloadTimer = null;
+        }
+        var tabpanels = document.querySelectorAll('[data-tabpanel]');
+        var massgeblich = tabpanels.length
+            ? document.querySelector('.fm-tabpanel-active')
+            : document.body;
+        if (massgeblich && massgeblich.hasAttribute('data-auto-reload')) {
+            reloadTimer = setTimeout(aktualisiereInhalt, AUTO_RELOAD_MS);
+        }
+    }
+
+    /**
+     * Holt die aktuelle Seite erneut und ersetzt nur <main> - siehe
+     * planeAutoReload() fuer die Begruendung. Alle Init-Funktionen, die an
+     * Elemente INNERHALB von <main> binden, muessen danach erneut laufen:
+     * die alten Elemente sind mit dem ausgetauschten <main> aus dem DOM
+     * verschwunden, ihre Listener damit wirkungslos - ein erneuter Aufruf
+     * auf den NEUEN Elementen ist deshalb gefahrlos (keine doppelten
+     * Listener). initTheme() (Kopfbereich) und initLiveReload() (eigener
+     * setInterval, wuerde sich bei jedem Tick verdoppeln) bleiben bewusst
+     * aussen vor - initInhalt() ist genau die Teilmenge, die main-gebunden
+     * und wiederholt aufrufbar ist.
+     *
+     * Ein Redirect (z.B. abgelaufene Sitzung, Server schickt zu login.php)
+     * oder eine Fehlerantwort fuehrt zu einem echten Sprung dorthin statt
+     * endlos im Hintergrund zu scheitern. Ein Netzwerkfehler dagegen ist
+     * kein Grund, eine funktionierende Seite wegzuwerfen - wie bei
+     * initLiveReload() probiert einfach der naechste Tick erneut.
+     */
+    function aktualisiereInhalt() {
+        // Ist das Meldungs-Detail-Popup gerade offen (Nutzerwunsch), wuerde
+        // das Ersetzen von <main> es unter dem Nutzer wegreissen, waehrend
+        // er es gerade liest. Stattdessen diesen Tick auslassen und es beim
+        // naechsten erneut versuchen - die Aktionsknoepfe im Popup schliessen
+        // es selbst vor dem Absenden (initMeldungModal()), sodass ein
+        // eigenes Quittieren/Loeschen nicht endlos aufgeschoben wird.
+        var modal = document.getElementById('fm-meldung-modal');
+        if (modal && !modal.hasAttribute('hidden')) {
+            planeAutoReload();
+            return;
+        }
+        fetch(window.location.href, { credentials: 'same-origin', cache: 'no-store' })
+            .then(function (r) {
+                if (!r.ok || r.redirected) {
+                    window.location.reload();
+                    return null;
+                }
+                return r.text();
+            })
+            .then(function (html) {
+                if (html !== null) {
+                    ersetzeMainAusHtml(html);
+                }
+                planeAutoReload();
+            })
+            .catch(function () {
+                planeAutoReload();
+            });
+    }
+
+    /**
+     * Baut aus einer vollstaendigen HTML-Antwort das neue <main> und setzt
+     * es an die Stelle des jetzigen (Karte und Filterzustand bleiben dabei
+     * erhalten, siehe uebernehmeStatischeBloecke()/sichereFilterZustand()) -
+     * der gemeinsame Kern von aktualisiereInhalt() (periodisches Neuladen)
+     * und sendeFormularPerFetch() (jedes Formular auf site.php): beide
+     * wollen denselben sanften Austausch, keinen echten Seitenwechsel.
+     *
+     * @return bool true bei Erfolg, false wenn kein <main> gefunden wurde
+     *   (der Aufrufer entscheidet dann selbst ueber einen Ausweg).
+     */
+    function ersetzeMainAusHtml(html) {
+        var fremdesMain = new DOMParser().parseFromString(html, 'text/html')
+            .querySelector('main.fm-main');
+        var altesMain = document.querySelector('main.fm-main');
+        if (!fremdesMain || !altesMain) {
+            return false;
+        }
+        // importNode() VOR jeder Verschiebung, damit die Karte (siehe
+        // uebernehmeStatischeBloecke()) niemals durch das fremde
+        // DOMParser-Dokument wandert - nur zwischen zwei Stellen IM SELBEN
+        // Dokument, sonst innerhalb dieser Verschiebung.
+        var neuesMain = document.importNode(fremdesMain, true);
+        uebernehmeStatischeBloecke(altesMain, neuesMain);
+        var filterZustand = sichereFilterZustand();
+        altesMain.replaceWith(neuesMain);
+        initInhalt();
+        stelleFilterZustandWiederHer(filterZustand);
+        return true;
+    }
+
+    /**
+     * Haelt eine gesetzte Filterauswahl/Suche (initFilter()) ueber das
+     * automatische Neuladen hinweg am Leben - ohne das wuerden Schwere-/
+     * Quelle-/Geraete-/Raum-Filter und Suchtext alle 15s stillschweigend
+     * zurueckgesetzt, weil das frische <main> die Filterleiste unbefuellt
+     * mitbringt. dispatchEvent() stoesst die (von initInhalt() gerade neu
+     * gebundene) Filterlogik an, statt sie hier zu duplizieren.
+     */
+    function sichereFilterZustand() {
+        var zustand = {};
+        Array.prototype.forEach.call(document.querySelectorAll('[data-filter]'), function (feld) {
+            zustand[feld.getAttribute('data-filter')] = feld.value;
+        });
+        return zustand;
+    }
+
+    function stelleFilterZustandWiederHer(zustand) {
+        Array.prototype.forEach.call(document.querySelectorAll('[data-filter]'), function (feld) {
+            var name = feld.getAttribute('data-filter');
+            if (!Object.prototype.hasOwnProperty.call(zustand, name) || zustand[name] === feld.value) {
+                return;
+            }
+            feld.value = zustand[name];
+            feld.dispatchEvent(new Event(feld.tagName === 'SELECT' ? 'change' : 'input'));
+        });
+    }
+
+    /**
+     * Elemente mit [data-static-block] bleiben beim automatischen Neuladen
+     * VOLLSTAENDIG unangetastet - bisher nur die Karte (Nutzerwunsch: ihre
+     * Positionen aendern sich praktisch nie, ein Neuaufbau wuerde Zoom/
+     * Ausschnitt zuruecksetzen und die Kacheln sichtbar neu laden lassen,
+     * selbst wieder ein "Zucken"). Der alte Block wird an die Stelle im
+     * neuen Main verschoben, an der dort der frische, gleich benannte Block
+     * der Serverantwort steht - dieser wird verworfen.
+     *
+     * WICHTIG: neuesMain muss zu diesem Zeitpunkt bereits per
+     * document.importNode() in DIESES Dokument uebernommen sein. Ohne das
+     * wandert der alte Block (mitsamt seiner Leaflet-Kacheln) kurzzeitig
+     * durch das FREMDE Dokument des DOMParser - Chrome zeichnet dessen
+     * Bilder dabei sichtbar neu, obwohl der DOM-Knoten derselbe bleibt und
+     * die Leaflet-Instanz nie zerstoert wird. Erst der Umzug ganz ohne
+     * Dokumentwechsel ist wirklich unsichtbar.
+     */
+    function uebernehmeStatischeBloecke(altesMain, neuesMain) {
+        var alte = altesMain.querySelectorAll('[data-static-block]');
+        Array.prototype.forEach.call(alte, function (block) {
+            var schluessel = block.getAttribute('data-static-block');
+            var stelle = neuesMain.querySelector('[data-static-block="' + schluessel + '"]');
+            if (stelle) {
+                stelle.replaceWith(block);
+            }
+        });
+    }
+
+    /**
+     * Buendelt die Init-Funktionen, die an Inhalte INNERHALB von <main>
+     * binden - siehe aktualisiereInhalt() fuer den Grund, warum das eine
+     * eigene, wiederholt aufrufbare Gruppe ist statt einfach aller
+     * init*-Aufrufe aus DOMContentLoaded. window.FMKarte.init() gehoert
+     * bewusst NICHT dazu - siehe uebernehmeKarte(), die Karte wird nie neu
+     * aufgebaut, nur einmalig beim ersten Laden (DOMContentLoaded unten).
+     */
+    function initInhalt() {
+        initTabs();
+        initCopyButtons();
+        initSortableTables();
+        initFilter();
+        initAktionsFormulare();
+        initMeldungSammelaktionen();
+        initLocalTime();
+        initDismissableBanners();
+        initClickableRows();
+        initMeldungModal();
+        initNutzerModal();
+        initStandortModal();
+        initModalOeffner();
+    }
+
+    /**
+     * Haelt die Breadcrumb-Zeile mit dem gerade angeklickten Reiter
+     * synchron. Noetig, weil initTabs() rein clientseitig umschaltet (kein
+     * Neuladen) - das serverseitig gerenderte Markup kennt beim ersten
+     * Laden nur den Reiter aus der URL (?tab=...) und wuerde sonst nach
+     * einem Klick auf z.B. "Meldungen" weiter "Uebersicht" anzeigen. Ohne
+     * Wirkung auf Seiten ohne Breadcrumb (z.B. settings.php, das eigene
+     * Reiter hat, aber ueber das Hauptmenue erreichbar ist).
+     */
+    function aktualisiereBreadcrumbReiter(ziel, label) {
+        var breadcrumb = document.querySelector('.fm-breadcrumb');
+        if (!breadcrumb) {
+            return;
+        }
+        // Der Standortname davor ist IMMER ein Link (site.php) - ein
+        // ".fm-breadcrumb-current" kann in dieser Zeile deshalb nur der
+        // Reiter-Teil sein, egal ob er beim Laden schon vom Server gesetzt
+        // wurde (?tab=meldungen in der URL) oder erst durch einen frueheren
+        // Klick hier entstanden ist. Kein eigenes Merkzeichen noetig.
+        var vorhanden = breadcrumb.querySelector('.fm-breadcrumb-current');
+        // "live" (Uebersicht) bekommt keinen dritten Teil - siehe site.php,
+        // dieselbe Begruendung (waere redundant, die Standortzeile davor
+        // IST schon die Uebersicht).
+        if (ziel === 'live') {
+            if (vorhanden) {
+                var sep = vorhanden.previousElementSibling;
+                if (sep && sep.classList.contains('fm-breadcrumb-sep')) {
+                    sep.parentNode.removeChild(sep);
+                }
+                vorhanden.parentNode.removeChild(vorhanden);
+            }
+            return;
+        }
+        if (vorhanden) {
+            vorhanden.textContent = label;
+            return;
+        }
+        var neuerSep = document.createElement('span');
+        neuerSep.className = 'fm-breadcrumb-sep';
+        neuerSep.setAttribute('aria-hidden', 'true');
+        neuerSep.innerHTML = '&rsaquo;';
+        var neuerTeil = document.createElement('span');
+        neuerTeil.className = 'fm-breadcrumb-current';
+        neuerTeil.textContent = label;
+        breadcrumb.appendChild(neuerSep);
+        breadcrumb.appendChild(neuerTeil);
+    }
+
+    /**
+     * Laedt Live-Werte periodisch nach, ohne die Seite neu zu laden. Der
+     * Endpunkt liefert JSON; welche Felder es gibt, entscheidet die Seite
+     * ueber [data-live] am jeweiligen Element (Feldname als Wert).
+     */
+    function initLiveReload() {
+        var container = document.querySelector('[data-live-url]');
+        if (!container) {
+            return;
+        }
+        var url = container.getAttribute('data-live-url');
+
+        function tick() {
+            fetch(url, { credentials: 'same-origin' })
+                .then(function (r) {
+                    return r.ok ? r.json() : null;
+                })
+                .then(function (daten) {
+                    if (!daten) {
+                        return;
+                    }
+                    var felder = container.querySelectorAll('[data-live]');
+                    Array.prototype.forEach.call(felder, function (el) {
+                        var pfad = el.getAttribute('data-live').split('.');
+                        var wert = daten;
+                        for (var i = 0; i < pfad.length; i++) {
+                            if (wert === null || typeof wert !== 'object') {
+                                wert = undefined;
+                                break;
+                            }
+                            wert = wert[pfad[i]];
+                        }
+                        if (wert !== undefined) {
+                            el.textContent = wert;
+                        }
+                    });
+                })
+                .catch(function () {
+                    // Ein fehlgeschlagener Nachladeversuch ist kein Fehler,
+                    // der den Partner unterbrechen sollte - die naechste
+                    // Runde probiert es erneut.
+                });
+        }
+
+        tick();
+        setInterval(tick, 30000);
+    }
+
+    /**
+     * Kopieren-Knoepfe: ein Element mit [data-copy-target="<id>"] kopiert den
+     * Text des Elements mit dieser ID in die Zwischenablage. Rueckmeldung nur
+     * ueber Farbe (Klasse fm-btn-icon-ok, 500ms) - ein Icon-Wechsel auf einen
+     * Haken und zurueck wirkte in einer frueheren Fassung (tools/free-issuer)
+     * wie ein Flackern statt einer Bestaetigung.
+     */
+    function initCopyButtons() {
+        var knoepfe = document.querySelectorAll('[data-copy-target]');
+        if (!knoepfe.length) {
+            return;
+        }
+        Array.prototype.forEach.call(knoepfe, function (knopf) {
+            var ziel = document.getElementById(knopf.getAttribute('data-copy-target'));
+            if (!ziel) {
+                return;
+            }
+
+            function zeigeErfolg() {
+                knopf.classList.add('fm-btn-icon-ok');
+                setTimeout(function () {
+                    knopf.classList.remove('fm-btn-icon-ok');
+                }, 500);
+            }
+
+            function fallback(text) {
+                var feld = document.createElement('textarea');
+                feld.value = text;
+                feld.style.position = 'fixed';
+                feld.style.opacity = '0';
+                document.body.appendChild(feld);
+                feld.focus();
+                feld.select();
+                try {
+                    document.execCommand('copy');
+                    zeigeErfolg();
+                } catch (e) {
+                    // Kein Feedback statt einer Fehlermeldung - kopieren ist
+                    // eine Bequemlichkeit, kein sicherheitsrelevanter Schritt.
+                }
+                document.body.removeChild(feld);
+            }
+
+            knopf.addEventListener('click', function () {
+                var text = ziel.textContent;
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(text).then(zeigeErfolg, function () {
+                        fallback(text);
+                    });
+                } else {
+                    fallback(text);
+                }
+            });
+        });
+    }
+
+    /**
+     * Sortierbare Tabellen: Standard fuer jede .fm-table mit <thead>. Eine
+     * Kopfzelle wird uebersprungen, wenn sie leer ist, bereits einen eigenen
+     * Link traegt (die Flottenuebersicht sortiert serverseitig, mit eigenem
+     * Pfeil - index.php:fleet_sort_link()) oder data-nosort gesetzt hat.
+     *
+     * Sortiert wird nach data-sort am <td> (fuer Werte, deren Anzeige nicht
+     * in ihrer natuerlichen Reihenfolge sortierbar ist), sonst nach dem
+     * getrimmten Text. Zahlen (inklusive Dezimalpunkt/-komma und Vorzeichen)
+     * werden numerisch verglichen, alles andere als Text (de-Gebietsschema).
+     */
+    function initSortableTables() {
+        var tabellen = document.querySelectorAll('table.fm-table');
+        Array.prototype.forEach.call(tabellen, function (tabelle) {
+            var kopf = tabelle.querySelector('thead');
+            var koerper = tabelle.querySelector('tbody');
+            if (!kopf || !koerper) {
+                return;
+            }
+            var zellen = kopf.querySelectorAll('tr:last-child th');
+            Array.prototype.forEach.call(zellen, function (th, index) {
+                if (th.hasAttribute('data-nosort') || th.querySelector('a') || th.textContent.trim() === '') {
+                    return;
+                }
+                th.setAttribute('data-sortable', '');
+                th.addEventListener('click', function () {
+                    sortiereNachSpalte(tabelle, koerper, zellen, th, index);
+                });
+            });
+        });
+    }
+
+    function zellenWert(zeile, index) {
+        var zelle = zeile.children[index];
+        if (!zelle) {
+            return '';
+        }
+        var attr = zelle.getAttribute('data-sort');
+        return (attr !== null ? attr : zelle.textContent).trim();
+    }
+
+    function alsZahl(wert) {
+        if (wert === '') {
+            return NaN;
+        }
+        var normalisiert = wert.replace(/\./g, '').replace(',', '.');
+        return /^-?\d+(\.\d+)?$/.test(normalisiert) ? parseFloat(normalisiert) : NaN;
+    }
+
+    function sortiereNachSpalte(tabelle, koerper, alleSpalten, aktiveSpalte, index) {
+        var bisher = aktiveSpalte.getAttribute('data-sort-dir');
+        var richtung = (bisher === 'asc') ? 'desc' : 'asc';
+
+        Array.prototype.forEach.call(alleSpalten, function (th) {
+            th.removeAttribute('data-sort-dir');
+        });
+        aktiveSpalte.setAttribute('data-sort-dir', richtung);
+
+        var zeilen = Array.prototype.slice.call(koerper.querySelectorAll('tr'));
+        var vorzeichen = (richtung === 'asc') ? 1 : -1;
+
+        zeilen.sort(function (a, b) {
+            var wa = zellenWert(a, index);
+            var wb = zellenWert(b, index);
+            var za = alsZahl(wa);
+            var zb = alsZahl(wb);
+            if (!isNaN(za) && !isNaN(zb)) {
+                return (za - zb) * vorzeichen;
+            }
+            return wa.localeCompare(wb, 'de') * vorzeichen;
+        });
+
+        zeilen.forEach(function (zeile) {
+            koerper.appendChild(zeile);
+        });
+    }
+
+    /**
+     * Filterleiste oberhalb einer Tabelle (Nutzerwunsch: Schwere/Quelle/
+     * Geraet/Raum sowie ein Suchfeld, bisher fuer die Meldungsliste in
+     * site.php). Ein Container mit [data-filter-target="<table-id>"] traegt
+     * beliebig viele Felder mit [data-filter="<name>"] - jedes ausser dem
+     * Suchfeld ist ein <select>, dessen Wert gegen das gleichnamige
+     * data-<name>-Attribut jeder Tabellenzeile geprueft wird (site.php
+     * setzt data-sev/-quelle/-geraet/-raum je <tr>, siehe dort - der
+     * Filterwert ist bewusst der ROHE Wert, nicht die uebersetzte
+     * Beschriftung, damit die Sprache keine Rolle spielt). Ein leerer Wert
+     * ("Alle") schliesst kein Feld aus. [data-filter="suche"] ist ein
+     * Freitextfeld und vergleicht stattdessen gegen den GESAMTEN
+     * sichtbaren Text der Zeile.
+     *
+     * Rein clientseitig (kein Server-Roundtrip), passend zur bestehenden
+     * Sortierung (initSortableTables()) - beide arbeiten auf denselben,
+     * bereits geladenen Zeilen.
+     */
+    function initFilter() {
+        var container = document.querySelectorAll('[data-filter-target]');
+        Array.prototype.forEach.call(container, function (leiste) {
+            var tabelle = document.getElementById(leiste.getAttribute('data-filter-target'));
+            var koerper = tabelle ? tabelle.querySelector('tbody') : null;
+            if (!koerper) {
+                return;
+            }
+            var felder = leiste.querySelectorAll('[data-filter]');
+
+            function anwenden() {
+                var aktiv = {};
+                var suche = '';
+                Array.prototype.forEach.call(felder, function (feld) {
+                    var name = feld.getAttribute('data-filter');
+                    var wert = feld.value.trim();
+                    if (name === 'suche') {
+                        suche = wert.toLowerCase();
+                    } else if (wert !== '') {
+                        aktiv[name] = wert;
+                    }
+                });
+
+                Array.prototype.forEach.call(koerper.querySelectorAll('tr'), function (zeile) {
+                    var passt = true;
+                    for (var name in aktiv) {
+                        if (zeile.getAttribute('data-' + name) !== aktiv[name]) {
+                            passt = false;
+                            break;
+                        }
+                    }
+                    if (passt && suche !== '') {
+                        passt = zeile.textContent.toLowerCase().indexOf(suche) !== -1;
+                    }
+                    zeile.style.display = passt ? '' : 'none';
+                });
+            }
+
+            Array.prototype.forEach.call(felder, function (feld) {
+                feld.addEventListener(feld.tagName === 'SELECT' ? 'change' : 'input', anwenden);
+            });
+
+            // Zwei Zuruecksetzen-Knoepfe (Nutzerwunsch): "auswahl" leert nur
+            // die <select>-Filter, "suche" nur das Suchfeld - getrennt, weil
+            // eine laufende Suche nicht verloren gehen soll, nur weil der
+            // Partner die Auswahllisten zuruecksetzt, und umgekehrt.
+            Array.prototype.forEach.call(leiste.querySelectorAll('[data-filter-reset]'), function (knopf) {
+                knopf.addEventListener('click', function () {
+                    var ziel = knopf.getAttribute('data-filter-reset');
+                    Array.prototype.forEach.call(felder, function (feld) {
+                        var istSuche = feld.getAttribute('data-filter') === 'suche';
+                        if ((ziel === 'suche') === istSuche) {
+                            feld.value = '';
+                        }
+                    });
+                    anwenden();
+                });
+            });
+        });
+    }
+
+    /**
+     * Schickt EIN Formular per fetch() statt als echte Formular-Einsendung
+     * ab - ein normaler POST haette den Browser auf action.php navigieren
+     * lassen und danach auf site.php zurueck, was die Bildlaufposition auf
+     * den Seitenanfang zuruecksetzt (wiederholte Partner-Rueckmeldung, zuletzt
+     * am Zeitplan-Formular: "die Seite springt/zuckt beim Speichern"). Der
+     * fruehere Versuch, die Position stattdessen NACH dem Sprung wieder
+     * anzufahren (initFormularScrollErhalt(), sessionStorage), blieb sichtbar
+     * ruckelig - ein tatsaechlicher Seitenwechsel samt Neuaufbau der Seite
+     * findet dabei ja trotzdem statt, nur gefolgt von einem Ruecksprung.
+     * Richtig ist, den Seitenwechsel gar nicht erst geschehen zu lassen:
+     * die Antwort (nach dem serverseitigen Redirect auf site.php, das
+     * action.php immer macht) wird wie beim automatischen Neuladen nur in
+     * <main> eingesetzt - die Seite bewegt sich nicht.
+     *
+     * War zuerst nur fuer die Meldungs-Aktionsformulare gebaut
+     * (site_meldung_aktion_formular()) - initAktionsFormulare() wendet
+     * dasselbe inzwischen auf JEDES Formular an, das an action.php postet,
+     * damit ein neues Formular dieses Verhalten automatisch mitbekommt,
+     * statt dass jedes Mal eine eigene Markierung vergessen werden kann.
+     *
+     * r.url zeigt nach fetch()s automatischem Redirect-Folgen die
+     * ENDGUELTIGE Adresse: bleibt sie site.php, war es der erwartete
+     * Ablauf; landet sie anderswo (z.B. login.php bei abgelaufener
+     * Sitzung), wird stattdessen dorthin navigiert statt <main> einer
+     * fremden Seite einzusetzen.
+     */
+    function sendeFormularPerFetch(form) {
+        fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin' })
+            .then(function (r) {
+                if (!r.ok) {
+                    throw new Error('http ' + r.status);
+                }
+                if (r.url.indexOf('site.php') === -1) {
+                    window.location.href = r.url;
+                    return null;
+                }
+                return r.text();
+            })
+            .then(function (html) {
+                if (html === null) {
+                    return;
+                }
+                if (ersetzeMainAusHtml(html)) {
+                    planeAutoReload();
+                } else {
+                    window.location.reload();
+                }
+            })
+            .catch(function () {
+                // fetch() ist gescheitert (z.B. Netzwerkfehler) - der
+                // gewoehnliche Weg (voller Seitenwechsel) bleibt als Ausweg,
+                // damit die Aktion wenigstens durchgeht.
+                HTMLFormElement.prototype.submit.call(form);
+            });
+    }
+
+    /**
+     * JEDES Formular auf site.php, das an action.php postet, ueber
+     * sendeFormularPerFetch() abschicken statt als echten Seitenwechsel -
+     * generisch ueber das action-Attribut, keine Klasse je Formular noetig
+     * (siehe dortigen Kommentar). Ausnahmen (ein POST, der bewusst auf eine
+     * ANDERE Seite fuehren soll) gibt es auf site.php nicht - jedes Formular
+     * dort geht an action.php und kommt auf site.php zurueck.
+     */
+    function initAktionsFormulare() {
+        Array.prototype.forEach.call(document.querySelectorAll('form[action="action.php"]'), function (form) {
+            form.addEventListener('submit', function (ev) {
+                ev.preventDefault();
+                sendeFormularPerFetch(form);
+            });
+        });
+    }
+
+    /**
+     * "Alle quittieren"/"Alle loeschen" (Nutzerwunsch) wirken auf alle
+     * GERADE SICHTBAREN Zeilen der Meldungstabelle - also unter
+     * Beruecksichtigung der aktiven Filter/Suche (initFilter() oben blendet
+     * nicht passende Zeilen per style.display aus). Jede Zeile traegt ihre
+     * Dedup-Kennung schon in den versteckten Feldern ihres eigenen
+     * Aktions-Formulars (site.php: site_meldung_aktion_formular()) - hier
+     * nur ausgelesen, nicht neu zusammengebaut, damit beide Wege (einzeln,
+     * Sammelaktion) exakt dieselben Werte verwenden.
+     */
+    function initMeldungSammelaktionen() {
+        var knoepfe = document.querySelectorAll('[data-meldung-sammel]');
+        if (!knoepfe.length) {
+            return;
+        }
+        var formular = document.getElementById('fm-meldung-sammel-form');
+        if (!formular) {
+            return;
+        }
+        Array.prototype.forEach.call(knoepfe, function (knopf) {
+            knopf.addEventListener('click', function () {
+                var aktion = knopf.getAttribute('data-meldung-sammel');
+                var tabelle = document.getElementById('meldungen-tabelle');
+                var zeilen = tabelle
+                    ? Array.prototype.filter.call(tabelle.querySelectorAll('tbody tr'), function (tr) {
+                        return tr.style.display !== 'none';
+                    })
+                    : [];
+                var liste = zeilen.map(function (tr) {
+                    var feld = function (name) {
+                        var el = tr.querySelector('input[name="' + name + '"]');
+                        return el ? el.value : '';
+                    };
+                    return {
+                        sev: feld('meldung_sev'),
+                        src: feld('meldung_src'),
+                        msno: feld('meldung_msno'),
+                        msg: feld('meldung_msg')
+                    };
+                });
+                if (!liste.length) {
+                    return;
+                }
+                var confirmText = knopf.getAttribute('data-confirm');
+                if (confirmText && !confirm(confirmText)) {
+                    return;
+                }
+                formular.elements['meldung_aktion'].value = aktion;
+                formular.elements['meldung_liste'].value = JSON.stringify(liste);
+                sendeFormularPerFetch(formular);
+            });
+        });
+    }
+
+    /**
+     * Wandelt jede Zeitangabe mit [data-utc-ts] (FM\Ui\Layout::zeit()) von
+     * UTC in die Ortszeit DIESES Browsers um - der Server rechnet und
+     * speichert ausschliesslich in UTC (unbekannte Zeitzone eines
+     * Webhosters), aber der Partner soll seine eigene Zeit sehen, und die
+     * kennt nur der Browser. Ohne JavaScript bleibt die UTC-Anzeige stehen,
+     * die der Server als Text mitliefert - lesbar, nur ohne Umrechnung.
+     *
+     * Das Datumsformat richtet sich nach der Sprache der Seite
+     * (document.documentElement.lang, von Layout::head() gesetzt) -
+     * Nutzerwunsch: Deutsch zeigt TT.MM.JJJJ (z.B. "04.09.2026"), nicht die
+     * bisherige ISO-Reihenfolge JJJJ-MM-TT, die fuer deutsche Partner falsch
+     * wirkte. Andere Sprachen (aktuell nur Englisch) bleiben bei ISO -
+     * international eindeutig, nicht angefragt zu aendern.
+     */
+    function initLocalTime() {
+        var elemente = document.querySelectorAll('[data-utc-ts]');
+        if (!elemente.length) {
+            return;
+        }
+        function zweistellig(n) {
+            return (n < 10 ? '0' : '') + n;
+        }
+        var istDeutsch = document.documentElement.lang === 'de';
+        Array.prototype.forEach.call(elemente, function (el) {
+            var sekunden = parseInt(el.getAttribute('data-utc-ts'), 10);
+            if (isNaN(sekunden)) {
+                return;
+            }
+            var d = new Date(sekunden * 1000);
+            var tag = zweistellig(d.getDate());
+            var monat = zweistellig(d.getMonth() + 1);
+            var jahr = d.getFullYear();
+            var text = istDeutsch ? (tag + '.' + monat + '.' + jahr) : (jahr + '-' + monat + '-' + tag);
+            if (el.getAttribute('data-utc-fmt') !== 'date') {
+                text += ' ' + zweistellig(d.getHours()) + ':' + zweistellig(d.getMinutes());
+            }
+            el.textContent = text;
+        });
+    }
+
+    /**
+     * Jede .fm-banner bekommt einen Schliessen-Knopf, unabhaengig davon, auf
+     * welcher Seite und mit welchem Inhalt sie erzeugt wurde - Standard fuer
+     * die ganze WebUI, ohne dass jede Aufrufstelle in settings.php/site.php/
+     * index.php/login.php einzeln angefasst werden muss. Entfernt die
+     * Baugruppe rein clientseitig aus der Seite; der zugrundeliegende Zustand
+     * (z.B. "Notzugang aktiv") aendert sich dadurch nicht und erscheint beim
+     * naechsten Laden der Seite wieder, falls er weiter zutrifft.
+     */
+    function initDismissableBanners() {
+        var banner = document.querySelectorAll('.fm-banner');
+        Array.prototype.forEach.call(banner, function (b) {
+            if (b.querySelector('.fm-banner-close')) {
+                return;
+            }
+            var knopf = document.createElement('button');
+            knopf.type = 'button';
+            knopf.className = 'fm-banner-close';
+            knopf.setAttribute('aria-label', 'Meldung schließen');
+            knopf.innerHTML = '&times;';
+            knopf.addEventListener('click', function () {
+                b.remove();
+            });
+            b.appendChild(knopf);
+        });
+    }
+
+    /**
+     * Ganze Tabellenzeilen anklickbar: eine <tr data-row-href="..."> navigiert
+     * bei einem Klick irgendwo in der Zeile dorthin - Standard fuer jede
+     * Tabelle, die das braucht (bisher die Standortuebersicht, index.php).
+     * Ein Klick auf einen eigenen Link/Button/Formularelement IN der Zeile
+     * navigiert stattdessen normal dorthin, nicht zusaetzlich zur Zeile.
+     */
+    function initClickableRows() {
+        var zeilen = document.querySelectorAll('tr[data-row-href]');
+        Array.prototype.forEach.call(zeilen, function (zeile) {
+            zeile.addEventListener('click', function (ev) {
+                if (ev.target.closest('a, button, input, select, textarea')) {
+                    return;
+                }
+                window.location.href = zeile.getAttribute('data-row-href');
+            });
+        });
+    }
+
+    /**
+     * Klick auf eine Meldungszeile oeffnet das wiederverwendbare Detail-
+     * Popup (#fm-meldung-modal, site.php) - im Stil der Loxone-App
+     * (Nutzerwunsch). Fuellt es aus den data-*-Attributen und den bereits
+     * gerenderten Zellen der angeklickten Zeile. Die beiden Aktionsknoepfe
+     * im Popup bauen KEINE eigene Aktionslogik nach - sie loesen einen
+     * echten Klick auf den in der Zeile schon vorhandenen Aktionsknopf aus
+     * (site_meldung_aktion_formular()), damit CSRF-Feld, Bestaetigungsdialog
+     * (Loeschen) und initAktionsFormulare() unveraendert greifen.
+     *
+     * Aufruf gehoert in initInhalt() - nach jedem Fragment-Tausch
+     * (aktualisiereInhalt()/sendeFormularPerFetch()) entsteht ein neues
+     * #fm-meldung-modal, dessen Knoepfe frisch verdrahtet werden muessen.
+     */
+    function initMeldungModal() {
+        var modal = document.getElementById('fm-meldung-modal');
+        var tabelle = document.getElementById('meldungen-tabelle');
+        if (!modal || !tabelle) {
+            return;
+        }
+        var icon = modal.querySelector('[data-modal-icon]');
+        var titel = modal.querySelector('[data-modal-titel]');
+        var untertitel = modal.querySelector('[data-modal-untertitel]');
+        var aufgetreten = modal.querySelector('[data-modal-aufgetreten]');
+        var geraet = modal.querySelector('[data-modal-geraet]');
+        var raum = modal.querySelector('[data-modal-raum]');
+        var beschreibung = modal.querySelector('[data-modal-beschreibung]');
+        var aktionErfolg = modal.querySelector('[data-modal-aktion="erfolg"]');
+        var aktionLoeschen = modal.querySelector('[data-modal-aktion="loeschen"]');
+        var labelAufgetreten = modal.getAttribute('data-label-aufgetreten') || '';
+
+        function schliessen() {
+            modal.setAttribute('hidden', 'hidden');
+        }
+
+        function verknuepfeAktion(knopfElement, zeile, selektor) {
+            if (!knopfElement) {
+                return;
+            }
+            var echterKnopf = zeile.querySelector(selektor);
+            if (!echterKnopf) {
+                knopfElement.hidden = true;
+                knopfElement.onclick = null;
+                return;
+            }
+            knopfElement.hidden = false;
+            if (knopfElement === aktionErfolg) {
+                knopfElement.textContent = echterKnopf.getAttribute('title') || echterKnopf.getAttribute('aria-label') || '';
+            }
+            // click() statt sendeFormularPerFetch() direkt: loest auch das
+            // inline onclick="return confirm(...)" des echten Loesch-Knopfes
+            // aus (site_meldung_aktion_formular()) - ohne die Bestaetigung
+            // hier zu duplizieren.
+            knopfElement.onclick = function () {
+                schliessen();
+                echterKnopf.click();
+            };
+        }
+
+        function oeffnen(zeile) {
+            var sev = zeile.getAttribute('data-sev');
+            var sevKlasse = (sev === 'error' || sev === 'warn' || sev === 'info') ? sev : 'ok';
+            icon.className = 'fm-modal-icon fm-modal-icon-' + sevKlasse;
+            icon.textContent = (sevKlasse === 'error' || sevKlasse === 'warn') ? '!' : 'i';
+            titel.textContent = zeile.getAttribute('data-msg-titel') || '';
+            untertitel.textContent = zeile.getAttribute('data-msg-untertitel') || '';
+
+            var zeitZelle = zeile.querySelector('.fm-col-zeitpunkt');
+            var zeitText = zeitZelle ? zeitZelle.textContent.trim() : '';
+            aufgetreten.textContent = (zeitText && labelAufgetreten) ? (labelAufgetreten + ': ' + zeitText) : '';
+
+            var geraetZelle = zeile.querySelector('.fm-col-geraet');
+            geraet.textContent = geraetZelle ? geraetZelle.textContent.trim() : '';
+
+            var raumText = zeile.getAttribute('data-raum');
+            raum.textContent = (raumText && raumText !== '-') ? raumText : '';
+
+            beschreibung.textContent = zeile.getAttribute('data-beschreibung') || '';
+
+            verknuepfeAktion(aktionErfolg, zeile, '.fm-btn-erfolg, .fm-btn-sekundaer');
+            verknuepfeAktion(aktionLoeschen, zeile, '.fm-btn-loeschen');
+
+            modal.removeAttribute('hidden');
+        }
+
+        Array.prototype.forEach.call(tabelle.querySelectorAll('tbody tr'), function (zeile) {
+            zeile.addEventListener('click', function (ev) {
+                if (ev.target.closest('a, button, input, select, textarea')) {
+                    return;
+                }
+                oeffnen(zeile);
+            });
+        });
+
+        modal.addEventListener('click', function (ev) {
+            if (ev.target === modal) {
+                schliessen();
+            }
+        });
+        var schliessenKnopf = modal.querySelector('[data-modal-schliessen]');
+        if (schliessenKnopf) {
+            schliessenKnopf.addEventListener('click', schliessen);
+        }
+    }
+
+    /**
+     * Bearbeiten-/Loeschen-Popup der Nutzerverwaltung (settings.php,
+     * Nutzerwunsch 2026-09-05: "beim Editieren soll ein Popup aufgehen",
+     * "beim Loeschen eine Sicherheitsabfrage in Form eines Popups") - ein
+     * Klick auf eines der beiden Icons in der Aktionen-Spalte befuellt das
+     * jeweils EINE, wiederverwendbare Popup aus den data-nutzer-*-
+     * Attributen der angeklickten Schaltflaeche, dasselbe Muster wie
+     * initMeldungModal() oben. Das Bearbeiten-Popup ist ein echtes,
+     * server-verarbeitetes Formular - diese Funktion befuellt nur seine
+     * Felder, sie sendet nichts per JavaScript ab.
+     */
+    function initNutzerModal() {
+        var tabelle = document.getElementById('nutzer-tabelle');
+        var bearbeitenModal = document.getElementById('fm-nutzer-modal');
+        var loeschenModal = document.getElementById('fm-nutzer-loeschen-modal');
+        if (!tabelle) {
+            return;
+        }
+
+        function schliessen(modal) {
+            modal.setAttribute('hidden', 'hidden');
+        }
+
+        if (bearbeitenModal) {
+            var labelsRoh = document.getElementById('fm-rollen-labels');
+            var labels = {};
+            if (labelsRoh) {
+                try {
+                    labels = JSON.parse(labelsRoh.textContent) || {};
+                } catch (e) {
+                    labels = {};
+                }
+            }
+            var feldId    = document.getElementById('fm-nb-user-id');
+            var feldName  = document.getElementById('fm-nb-name');
+            var feldEmail = document.getElementById('fm-nb-email');
+            var feldRolle = document.getElementById('fm-nb-rolle');
+            var feldRolleVersteckt = document.getElementById('fm-nb-rolle-versteckt');
+            var feldAktiv = document.getElementById('fm-nb-aktiv');
+            var feldAktivLabel = document.getElementById('fm-nb-aktiv-label');
+            var feldPw    = document.getElementById('fm-nb-pw');
+            var feldPwWdh = document.getElementById('fm-nb-pw-wdh');
+            var pwZeile    = document.getElementById('fm-nb-pw-zeile');
+            var pwHilfe    = document.getElementById('fm-nb-pw-hilfe');
+            var pwWdhZeile = document.getElementById('fm-nb-pw-wdh-zeile');
+            var pwHinweis  = document.getElementById('fm-nb-pw-hinweis');
+
+            function aktivLabelAktualisieren() {
+                if (feldAktivLabel && feldAktiv) {
+                    feldAktivLabel.textContent = feldAktiv.checked ? 'aktiv' : 'deaktiviert';
+                }
+            }
+            if (feldAktiv) {
+                feldAktiv.addEventListener('change', aktivLabelAktualisieren);
+            }
+
+            Array.prototype.forEach.call(tabelle.querySelectorAll('[data-nutzer-bearbeiten]'), function (knopf) {
+                knopf.addEventListener('click', function () {
+                    var istRemoteSupport = knopf.getAttribute('data-nutzer-remotesupport') === '1';
+                    feldId.value = knopf.getAttribute('data-nutzer-id') || '';
+                    feldName.value = knopf.getAttribute('data-nutzer-name') || '';
+                    feldEmail.value = knopf.getAttribute('data-nutzer-email') || '';
+                    // Beim eingebauten Support-Konto sind Name/E-Mail/Rolle
+                    // fest (Nutzerwunsch) - seine Identitaet haengt an
+                    // REMOTE_SUPPORT_EMAIL (FM\Auth::istRemoteSupport()).
+                    // readonly statt disabled bei Name/E-Mail, damit der Wert
+                    // trotzdem mit abgeschickt wird (ein disabled-Feld faehrt
+                    // der Browser aus der Anfrage heraus) - settings_nutzer_
+                    // bearbeiten() ignoriert eine E-Mail-Aenderung dort
+                    // ohnehin zusaetzlich serverseitig.
+                    feldName.readOnly = istRemoteSupport;
+                    feldEmail.readOnly = istRemoteSupport;
+
+                    // Die aktuell gespeicherte Rolle bleibt immer waehlbar,
+                    // auch wenn die Lizenzstufe sie fuer eine NEUE Zuweisung
+                    // nicht mehr anbietet (Ruckstufungsfall) - dieselbe
+                    // Ueberlegung wie vorher in settings_seite_rendern() je
+                    // Zeile, hier fuer das EINE gemeinsame Auswahlfeld
+                    // nachgebaut.
+                    var rolle = knopf.getAttribute('data-nutzer-rolle') || '';
+                    if (rolle && !feldRolle.querySelector('option[value="' + rolle + '"]') && labels[rolle]) {
+                        var option = document.createElement('option');
+                        option.value = rolle;
+                        option.textContent = labels[rolle];
+                        feldRolle.appendChild(option);
+                    }
+                    feldRolle.value = rolle;
+                    // Ein disabled <select> schickt seinen Wert nicht mit -
+                    // das versteckte Geschwisterfeld (gleicher Name) traegt
+                    // ihn beim Support-Konto stattdessen.
+                    feldRolle.disabled = istRemoteSupport;
+                    if (feldRolleVersteckt) {
+                        feldRolleVersteckt.value = rolle;
+                        feldRolleVersteckt.disabled = !istRemoteSupport;
+                    }
+
+                    feldAktiv.checked = knopf.getAttribute('data-nutzer-aktiv') === '1';
+                    aktivLabelAktualisieren();
+
+                    // Das Support-Konto verwaltet sein Passwort ausschliesslich
+                    // ueber Aktivieren/Deaktivieren (siehe settings_nutzer_
+                    // bearbeiten()) - die Felder verschwinden deshalb ganz,
+                    // statt eine wirkungslose Eingabe zuzulassen, mit einem
+                    // Hinweis anstelle (Nutzerwunsch).
+                    feldPw.value = '';
+                    feldPwWdh.value = '';
+                    feldPw.disabled = istRemoteSupport;
+                    feldPwWdh.disabled = istRemoteSupport;
+                    if (pwZeile) { pwZeile.hidden = istRemoteSupport; }
+                    if (pwHilfe) { pwHilfe.hidden = istRemoteSupport; }
+                    if (pwWdhZeile) { pwWdhZeile.hidden = istRemoteSupport; }
+                    if (pwHinweis) { pwHinweis.hidden = !istRemoteSupport; }
+                    if (feldPw.dispatchEvent) {
+                        feldPw.dispatchEvent(new Event('input'));
+                    }
+
+                    bearbeitenModal.removeAttribute('hidden');
+                });
+            });
+        }
+
+        if (loeschenModal) {
+            var loeschenId = document.getElementById('fm-nl-user-id');
+            var loeschenText = document.getElementById('fm-nl-text');
+            Array.prototype.forEach.call(tabelle.querySelectorAll('[data-nutzer-loeschen]'), function (knopf) {
+                knopf.addEventListener('click', function () {
+                    loeschenId.value = knopf.getAttribute('data-nutzer-id') || '';
+                    if (loeschenText) {
+                        loeschenText.textContent = 'Den Nutzer "'
+                            + (knopf.getAttribute('data-nutzer-email') || '') + '" endgültig löschen?';
+                    }
+                    loeschenModal.removeAttribute('hidden');
+                });
+            });
+        }
+
+        [bearbeitenModal, loeschenModal].forEach(function (modal) {
+            if (!modal) {
+                return;
+            }
+            modal.addEventListener('click', function (ev) {
+                if (ev.target === modal) {
+                    schliessen(modal);
+                }
+            });
+            Array.prototype.forEach.call(modal.querySelectorAll('[data-modal-schliessen]'), function (knopf) {
+                knopf.addEventListener('click', function () {
+                    schliessen(modal);
+                });
+            });
+        });
+    }
+
+    /**
+     * Bearbeiten-/Loeschen-Popup des Reiters "Standort Management"
+     * (settings.php, Nutzerwunsch 2026-09-06) - dasselbe Muster wie
+     * initNutzerModal() oben, ohne Passwortfeld (Standorte haben keins).
+     * Das Bearbeiten-Popup traegt ein ZWEITES <form> fuer
+     * settings_standort_code_erneuern() (Bereitstellungscode-FM1-...-Code
+     * erneut erzeugen, Nachbesserung 2026-09-06 - siehe settings.php-
+     * Kommentar dort, warum nicht einfach die rohe Zertifikatskette
+     * angezeigt wird) - beide Formulare brauchen dieselbe Standort-
+     * Kennung, deshalb wird sie in zwei eigene versteckte Felder kopiert.
+     */
+    function initStandortModal() {
+        var tabelle = document.getElementById('standort-tabelle');
+        var bearbeitenModal = document.getElementById('fm-standort-modal');
+        var loeschenModal = document.getElementById('fm-standort-loeschen-modal');
+        if (!tabelle) {
+            return;
+        }
+
+        function schliessen(modal) {
+            modal.setAttribute('hidden', 'hidden');
+        }
+
+        if (bearbeitenModal) {
+            var feldId       = document.getElementById('fm-sb-id');
+            var feldName     = document.getElementById('fm-sb-name');
+            var feldAktiv    = document.getElementById('fm-sb-aktiv');
+            var feldAktivLabel = document.getElementById('fm-sb-aktiv-label');
+            // Zweites <form> im selben Popup (settings_standort_code_erneuern()) -
+            // braucht dieselbe Standort-Kennung wie das Bearbeiten-Formular,
+            // aber ein eigenes verstecktes Feld, weil beide Formulare eine
+            // andere Aktion abschicken.
+            var feldCodeSite = document.getElementById('fm-sb-code-site');
+
+            function aktivLabelAktualisieren() {
+                if (feldAktivLabel && feldAktiv) {
+                    feldAktivLabel.textContent = feldAktiv.checked ? 'aktiv' : 'deaktiviert';
+                }
+            }
+            if (feldAktiv) {
+                feldAktiv.addEventListener('change', aktivLabelAktualisieren);
+            }
+
+            Array.prototype.forEach.call(tabelle.querySelectorAll('[data-standort-bearbeiten]'), function (knopf) {
+                knopf.addEventListener('click', function () {
+                    var id = knopf.getAttribute('data-standort-id') || '';
+                    feldId.value = id;
+                    feldName.value = knopf.getAttribute('data-standort-name') || '';
+                    if (feldCodeSite) {
+                        feldCodeSite.value = id;
+                    }
+                    feldAktiv.checked = knopf.getAttribute('data-standort-aktiv') === '1';
+                    aktivLabelAktualisieren();
+                    bearbeitenModal.removeAttribute('hidden');
+                });
+            });
+        }
+
+        if (loeschenModal) {
+            var loeschenId = document.getElementById('fm-sl-id');
+            var loeschenText = document.getElementById('fm-sl-text');
+            Array.prototype.forEach.call(tabelle.querySelectorAll('[data-standort-loeschen]'), function (knopf) {
+                knopf.addEventListener('click', function () {
+                    loeschenId.value = knopf.getAttribute('data-standort-id') || '';
+                    if (loeschenText) {
+                        loeschenText.textContent = 'Den Standort "'
+                            + (knopf.getAttribute('data-standort-name') || '') + '" endgültig löschen?';
+                    }
+                    loeschenModal.removeAttribute('hidden');
+                });
+            });
+        }
+
+        [bearbeitenModal, loeschenModal].forEach(function (modal) {
+            if (!modal) {
+                return;
+            }
+            modal.addEventListener('click', function (ev) {
+                if (ev.target === modal) {
+                    schliessen(modal);
+                }
+            });
+            Array.prototype.forEach.call(modal.querySelectorAll('[data-modal-schliessen]'), function (knopf) {
+                knopf.addEventListener('click', function () {
+                    schliessen(modal);
+                });
+            });
+        });
+    }
+
+    /**
+     * Oeffnet ein Popup ueber [data-modal-oeffnen="<id-des-popups>"] - die
+     * eigene Mailadresse im Kopf UND (Nutzerwunsch 2026-09-05) das
+     * Bearbeiten-Icon der EIGENEN Zeile in der Nutzertabelle oeffnen beide
+     * dasselbe "Mein Konto"-Popup damit. Je Element gegen doppeltes
+     * Verdrahten abgesichert (dataset.fmModalOeffnerVerdrahtet): der
+     * Kopf-Knopf liegt AUSSERHALB von <main> und bleibt bei jedem
+     * automatischen Neuladen derselbe Knoten, waehrend ein Tabellen-Knopf
+     * dabei durch einen NEUEN ersetzt wird (siehe initInhalt()) - die
+     * Markierung macht diese Funktion fuer BEIDE Faelle sicher wiederholt
+     * aufrufbar. Traegt das Ziel .fm-ek-zurueck-Felder (das "Mein Konto"-
+     * Popup traegt mehrere davon - Hauptformular, der Zwei-Faktor-Bereich mit
+     * seinen mehreren Schritten und der "Code senden"-Knopf fuer die
+     * E-Mail-Aenderung -, alle bekommen denselben Rueckweg).
+     */
+    function initModalOeffner() {
+        Array.prototype.forEach.call(document.querySelectorAll('[data-modal-oeffnen]'), function (knopf) {
+            if (knopf.dataset.fmModalOeffnerVerdrahtet) {
+                return;
+            }
+            knopf.dataset.fmModalOeffnerVerdrahtet = '1';
+            knopf.addEventListener('click', function () {
+                var modal = document.getElementById(knopf.getAttribute('data-modal-oeffnen'));
+                if (!modal) {
+                    return;
+                }
+                Array.prototype.forEach.call(modal.querySelectorAll('.fm-ek-zurueck'), function (zurueckFeld) {
+                    zurueckFeld.value = window.location.pathname + window.location.search;
+                });
+                modal.removeAttribute('hidden');
+            });
+        });
+    }
+
+    /**
+     * Schliessen des "Mein Konto"-Popups (Backdrop-Klick, [data-modal-
+     * schliessen]) - lebt AUSSERHALB von <main>, deshalb NICHT Teil von
+     * initInhalt() (siehe deren Kopfkommentar: wiederholte Aufrufe binden
+     * dort gefahrlos an <main>-gebundene Elemente, weil das automatische
+     * Neuladen NUR <main> ersetzt). Ein erneutes Verdrahten hier wuerde bei
+     * jedem automatischen Neuladen einen weiteren Listener auf demselben,
+     * nie ausgetauschten Popup anhaeufen - deshalb einmalig in
+     * DOMContentLoaded aufgerufen, wie initTheme()/initLiveReload().
+     */
+    function initEigenesKontoModal() {
+        var modal = document.getElementById('fm-eigenes-konto-modal');
+        if (!modal) {
+            return;
+        }
+
+        // Bug gefunden 2026-09-06 beim Testen der Zwei-Faktor-Einrichtung:
+        // .fm-ek-zurueck-Felder wurden bislang NUR beim Oeffnen per Klick
+        // befuellt (initModalOeffner()) - ein vom SERVER schon offen
+        // gerendertes Popup (kontoOffen=true, z.B. nach einem Fehler oder
+        // mitten im mehrstufigen Zwei-Faktor-Ablauf) lief nie durch diesen
+        // Klick-Pfad. Jede weitere Aktion AUS diesem wieder geoeffneten
+        // Popup heraus (falscher Code erneut absenden, naechster Schritt)
+        // schickte deshalb ein leeres "zurueck" und landete auf index.php
+        // statt auf der Seite, von der aus alles begann.
+        if (!modal.hasAttribute('hidden')) {
+            Array.prototype.forEach.call(modal.querySelectorAll('.fm-ek-zurueck'), function (zurueckFeld) {
+                zurueckFeld.value = window.location.pathname + window.location.search;
+            });
+        }
+
+        modal.addEventListener('click', function (ev) {
+            if (ev.target === modal) {
+                schliesseModalOderReload(modal);
+            }
+        });
+        Array.prototype.forEach.call(modal.querySelectorAll('[data-modal-schliessen]'), function (schliessenKnopf) {
+            schliessenKnopf.addEventListener('click', function () {
+                schliesseModalOderReload(modal);
+            });
+        });
+    }
+
+    /**
+     * Schliesst ein .fm-modal-overlay - IMMER moeglich, auch waehrend einer
+     * laufenden Zwei-Faktor-Einrichtung im "Mein Konto"-Popup (Nutzerwunsch
+     * 2026-09-06: ein zeitweiliges Sperren des X war ein Missverstaendnis
+     * einer frueheren Fassung dieses Wunsches und wurde revidiert - das
+     * Popup muss sich immer schliessen lassen). Nur das "Mein Konto"-Popup
+     * fuehrt "schliessen" als vollen Reload aus statt nur hidden zu setzen:
+     * es ist komplett serverseitig gerendert (Boxen, Fehlermeldungen,
+     * Wiederherstellungscodes) - ein reines hidden zeigte diesen Inhalt
+     * beim naechsten Oeffnen unveraendert wieder, statt auf den
+     * Ausgangszustand zurueckzuspringen. Der Reload liest keinen zweiten
+     * Flash - FM\Session::takeFlash() hat ihn beim Aufbau der aktuellen
+     * Seite bereits geloescht. Andere Popups (Meldungen-Detail, Nutzer
+     * bearbeiten/loeschen) schliessen wie bisher rein clientseitig.
+     */
+    function schliesseModalOderReload(modal) {
+        if (modal.id === 'fm-eigenes-konto-modal') {
+            location.href = location.pathname + location.search;
+            return;
+        }
+        modal.setAttribute('hidden', 'hidden');
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        initTheme();
+        initFormularScrollErhalt();
+        initLiveReload();
+        initEigenesKontoModal();
+        initInhalt();
+        // Einmalig, nicht Teil von initInhalt() - siehe dort. Sucht das
+        // Popup bei jedem Tastendruck frisch (statt sich eine Referenz zu
+        // merken), weil ein Fragment-Tausch das Element durch ein neues
+        // ersetzt - eine gemerkte Referenz zeigte sonst nach dem ersten
+        // Auto-Reload ins Leere und ein zweiter Listener wuerde sich bei
+        // jedem Tausch dazugesellen.
+        document.addEventListener('keydown', function (ev) {
+            if (ev.key !== 'Escape') {
+                return;
+            }
+            // Generisch ueber ALLE Popups dieser Art (Meldungen-Detail,
+            // Nutzer bearbeiten/loeschen, Mein Konto) - dieselbe Schliessen-
+            // Funktion wie bei X/Hintergrund-Klick, statt fuer jedes neue
+            // Popup eine eigene ID hier einzutragen. schliesseModalOderReload()
+            // verweigert von selbst, wenn ein Zwei-Faktor-Schritt aktiv ist.
+            Array.prototype.forEach.call(document.querySelectorAll('.fm-modal-overlay'), function (modal) {
+                if (!modal.hasAttribute('hidden')) {
+                    schliesseModalOderReload(modal);
+                }
+            });
+        });
+        if (window.FMKarte) {
+            window.FMKarte.init();
+        }
+        planeAutoReload();
+    });
+})();

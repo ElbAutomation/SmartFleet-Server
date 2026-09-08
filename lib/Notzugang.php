@@ -14,6 +14,7 @@ use PDOException;
 require_once __DIR__ . '/Mailer.php';
 require_once __DIR__ . '/MailConfig.php';
 require_once __DIR__ . '/Audit.php';
+require_once __DIR__ . '/Ui/MailLayout.php';
 
 final class Notzugang
 {
@@ -83,15 +84,26 @@ final class Notzugang
 
         Audit::log($pdo, array(), 'notzugang_ausloesen', '', '', $now);
 
-        $url = $baseUrl . '/notzugang.php?k=' . $key;
+        $url = $baseUrl . '/ui/notzugang.php?k=' . $key;
         $text = 'Die Anmeldung an SmartFleet ist derzeit nur ueber den folgenden Notzugang erreichbar:'
             . "\n\n" . $url . "\n\n"
             . 'Der Link ist 24 Stunden gueltig. Passwort und zweiter Faktor werden weiterhin verlangt - '
             . 'die URL ersetzt die Anmeldung nicht, sie macht sie nur wieder erreichbar.';
+        $html = \FM\Ui\MailLayout::render(
+            'Notzugang aktiviert',
+            '<p style="margin:0;">Die Anmeldung an SmartFleet ist derzeit nur über den folgenden '
+                . 'Notzugang erreichbar:</p>'
+                . \FM\Ui\MailLayout::button('Zum Notzugang', $url)
+                . '<p style="margin:22px 0 0;">Der Link ist 24 Stunden gültig. Passwort und zweiter '
+                . 'Faktor werden weiterhin verlangt – die URL ersetzt die Anmeldung nicht, sie macht '
+                . 'sie nur wieder erreichbar.</p>',
+            $baseUrl,
+            MailConfig::partnerName($pdo)
+        );
 
         $mailerCfg = MailConfig::effective($pdo, $cfg);
         $versand   = ($sender !== null) ? $sender : array('FM\\Mailer', 'send');
-        $res       = call_user_func($versand, $mailerCfg, $adminMail, 'SmartFleet: Notzugang', $text);
+        $res       = call_user_func($versand, $mailerCfg, $adminMail, 'SmartFleet: Notzugang', $text, $html);
         $gesendet  = !empty($res['ok']);
 
         Audit::log($pdo, array(), 'notzugang_mail', '', $gesendet ? 'ok' : 'fehler', $now);

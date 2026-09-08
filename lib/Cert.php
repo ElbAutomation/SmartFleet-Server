@@ -10,6 +10,9 @@ namespace FM;
 
 use Exception;
 
+require_once __DIR__ . '/B64.php';
+require_once __DIR__ . '/Ed.php';
+
 class CertException extends Exception
 {
 }
@@ -75,6 +78,10 @@ final class Cert
         }
         if (isset($payload['tier']) && !is_string($payload['tier'])) {
             throw new CertException("Feld 'tier' muss ein String sein");
+        }
+        if (isset($payload['max_standorte'])
+            && !is_int($payload['max_standorte']) && !is_float($payload['max_standorte'])) {
+            throw new CertException("Feld 'max_standorte' muss eine Zahl sein");
         }
         if (!in_array($payload['typ'], self::VALID_TYP, true)) {
             throw new CertException('unbekannter typ');

@@ -9,9 +9,6 @@ declare(strict_types=1);
 namespace FM\Ui;
 
 use PDO;
-use FM\Store;
-
-require_once __DIR__ . '/../Store.php';
 
 final class Fleet
 {
@@ -25,26 +22,47 @@ final class Fleet
         'backup_ts', 'backup_alter_s', 'fehler', 'zustand',
     );
 
-    const ZUSTAND_LISTE = array('error', 'warn', 'neu', 'ok');
+    const ZUSTAND_LISTE = array('error', 'warn', 'info', 'ok');
 
     private static $zustandsRang = array(
         'error' => 0,
         'warn'  => 1,
-        'neu'   => 2,
+        'info'  => 2,
         'ok'    => 3,
     );
+
+    public static function koordinaten(PDO $pdo): array
+    {
+        $rows = $pdo->query(
+            'SELECT site_id, AVG(latitude) AS lat, AVG(longitude) AS lon '
+            . 'FROM fm_miniserver '
+            . 'WHERE latitude IS NOT NULL AND longitude IS NOT NULL '
+            . 'GROUP BY site_id'
+        )->fetchAll();
+
+        $out = array();
+        foreach ($rows as $r) {
+            $out[(string)$r['site_id']] = array(
+                'lat' => (float)$r['lat'],
+                'lon' => (float)$r['lon'],
+            );
+        }
+        return $out;
+    }
 
     public static function rows(PDO $pdo, int $now): array
     {
 
         $sites  = $pdo->query(
-            'SELECT s.id, s.name, s.last_seen, s.state, c.json AS config_json '
-            . 'FROM fm_site s LEFT JOIN fm_site_config c ON c.site_id = s.id '
-            . 'ORDER BY s.name'
+            "SELECT s.id, s.name, s.last_seen, s.state FROM fm_site s WHERE s.state = 'active' ORDER BY s.name"
         )->fetchAll();
         $ms     = $pdo->query('SELECT site_id, msno, reachable, last_seen FROM fm_miniserver')->fetchAll();
         $backup = $pdo->query('SELECT site_id, MAX(ts) AS letztes FROM fm_backup GROUP BY site_id')->fetchAll();
-        $fehler = $pdo->query("SELECT site_id, COUNT(*) AS n FROM fm_event WHERE sev = 'error' GROUP BY site_id")->fetchAll();
+
+        $fehler = $pdo->query(
+            "SELECT site_id, sev, COUNT(*) AS n FROM fm_event "
+            . "WHERE sev IN ('error','warn') AND quittiert = 0 GROUP BY site_id, sev"
+        )->fetchAll();
 
         $msJeStandort = array();
         foreach ($ms as $row) {
@@ -53,7 +71,9 @@ final class Fleet
                 $msJeStandort[$sid] = array('gesamt' => 0, 'erreichbar' => 0);
             }
             $msJeStandort[$sid]['gesamt']++;
-            if ((int)$row['reachable'] === 1) {
+            $msLastSeen = ($row['last_seen'] !== null) ? (int)$row['last_seen'] : null;
+            $msAktuell  = ($msLastSeen !== null) && (($now - $msLastSeen) <= self::STALE_S);
+            if ((int)$row['reachable'] === 1 && $msAktuell) {
                 $msJeStandort[$sid]['erreichbar']++;
             }
         }
@@ -64,8 +84,13 @@ final class Fleet
         }
 
         $fehlerJeStandort = array();
+        $warnMeldungJeStandort = array();
         foreach ($fehler as $row) {
-            $fehlerJeStandort[(string)$row['site_id']] = (int)$row['n'];
+            if ($row['sev'] === 'error') {
+                $fehlerJeStandort[(string)$row['site_id']] = (int)$row['n'];
+            } else {
+                $warnMeldungJeStandort[(string)$row['site_id']] = (int)$row['n'];
+            }
         }
 
         $out = array();
@@ -79,17 +104,19 @@ final class Fleet
             $backupTs = array_key_exists($sid, $backupJeStandort) ? $backupJeStandort[$sid] : null;
             $backupAlterS = ($backupTs !== null) ? ($now - $backupTs) : null;
             $fehlerN  = isset($fehlerJeStandort[$sid]) ? $fehlerJeStandort[$sid] : 0;
+            $warnMeldungN = isset($warnMeldungJeStandort[$sid]) ? $warnMeldungJeStandort[$sid] : 0;
 
-            $siteCfg = array();
-            if ($s['config_json'] !== null) {
-                $decoded = json_decode((string)$s['config_json'], true);
-                if (is_array($decoded)) {
-                    $siteCfg = $decoded;
-                }
-            }
-            $backupErwartet = Store::backupErwartet($siteCfg);
-
-            $zustand = self::zustand($lastSeen, $alterS, $fehlerN, $backupAlterS, $msInfo['gesamt'], $msInfo['erreichbar'], $backupErwartet);
+            $zeile = array(
+                'last_seen'      => $lastSeen,
+                'alter_s'        => $alterS,
+                'fehler'         => $fehlerN,
+                'warn_meldungen' => $warnMeldungN,
+                'backup_alter_s' => $backupAlterS,
+                'ms_gesamt'      => $msInfo['gesamt'],
+                'ms_erreichbar'  => $msInfo['erreichbar'],
+            );
+            $gruende = self::gruende($zeile);
+            $zustand = self::zustand($lastSeen, $gruende);
 
             $out[] = array(
                 'id'             => $sid,
@@ -98,6 +125,8 @@ final class Fleet
                 'alter_s'        => $alterS,
                 'ms_gesamt'      => $msInfo['gesamt'],
                 'ms_erreichbar'  => $msInfo['erreichbar'],
+                'warn_meldungen' => $warnMeldungN,
+                'gruende'        => $gruende,
                 'backup_ts'      => $backupTs,
                 'backup_alter_s' => $backupAlterS,
                 'fehler'         => $fehlerN,
@@ -108,29 +137,55 @@ final class Fleet
         return $out;
     }
 
-    private static function zustand(
-        ?int $lastSeen,
-        ?int $alterS,
-        int $fehlerN,
-        ?int $backupAlterS,
-        int $msGesamt,
-        int $msErreichbar,
-        bool $backupErwartet
-    ): string {
+    public static function gruende(array $zeile): array
+    {
+        $lastSeen = array_key_exists('last_seen', $zeile) ? $zeile['last_seen'] : null;
         if ($lastSeen === null) {
-            return 'neu';
-        }
-        if (($alterS !== null && $alterS > self::STALE_S) || $fehlerN > 0) {
-            return 'error';
+            return array();
         }
 
-        if (($backupErwartet && $backupAlterS === null)
-            || ($backupAlterS !== null && $backupAlterS > self::BACKUP_WARN_S)
-            || $msErreichbar < $msGesamt
-        ) {
-            return 'warn';
+        $out = array();
+
+        $alterS = array_key_exists('alter_s', $zeile) ? $zeile['alter_s'] : null;
+        if ($alterS !== null && $alterS > self::STALE_S) {
+            $out[] = array('schluessel' => 'heartbeat', 'schwere' => 'error');
         }
-        return 'ok';
+
+        $fehlerN = isset($zeile['fehler']) ? (int)$zeile['fehler'] : 0;
+        if ($fehlerN > 0) {
+            $out[] = array('schluessel' => 'fehler', 'schwere' => 'error');
+        }
+
+        $backupAlterS = array_key_exists('backup_alter_s', $zeile) ? $zeile['backup_alter_s'] : null;
+        if ($backupAlterS !== null && $backupAlterS > self::BACKUP_WARN_S) {
+            $out[] = array('schluessel' => 'backup_alt', 'schwere' => 'warn');
+        }
+
+        $msGesamt     = isset($zeile['ms_gesamt']) ? (int)$zeile['ms_gesamt'] : 0;
+        $msErreichbar = isset($zeile['ms_erreichbar']) ? (int)$zeile['ms_erreichbar'] : 0;
+        if ($msErreichbar < $msGesamt) {
+            $out[] = array('schluessel' => 'miniserver', 'schwere' => 'warn');
+        }
+
+        $warnMeldungN = isset($zeile['warn_meldungen']) ? (int)$zeile['warn_meldungen'] : 0;
+        if ($warnMeldungN > 0) {
+            $out[] = array('schluessel' => 'warn_meldung', 'schwere' => 'warn');
+        }
+
+        return $out;
+    }
+
+    private static function zustand(?int $lastSeen, array $gruende): string
+    {
+        if ($lastSeen === null) {
+            return 'info';
+        }
+        foreach ($gruende as $g) {
+            if ($g['schwere'] === 'error') {
+                return 'error';
+            }
+        }
+        return empty($gruende) ? 'ok' : 'warn';
     }
 
     public static function filtern(array $rows, string $zustand): array

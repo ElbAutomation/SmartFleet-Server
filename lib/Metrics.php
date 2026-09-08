@@ -33,12 +33,13 @@ final class Metrics
 
     const MSNO_MAX = 4294967295;
 
-    const STEPS = array(300 => 3600, 3600 => 86400);
+    const STEPS = array(300 => 3600);
+
+    const CONFIG_KEY = 'metrik_retention';
 
     const RETENTION = array(
-        300   => 1209600,
-        3600  => 31536000,
-        86400 => 157680000,
+        300  => 86400,
+        3600 => 691200,
     );
 
     const ROLLUP_BATCH = 200;
@@ -102,18 +103,32 @@ final class Metrics
         }
     }
 
-    public static function retentionFor(array $cfg): array
+    public static function locked(array $cfgFallback): bool
     {
-        if (!isset($cfg['retention']) || !is_array($cfg['retention'])) {
-            return self::RETENTION;
+        return array_key_exists(self::CONFIG_KEY, $cfgFallback) && is_array($cfgFallback[self::CONFIG_KEY]);
+    }
+
+    public static function retentionFor(array $cfg, array $cfgFallback = array()): array
+    {
+        if (self::locked($cfgFallback)) {
+            return self::pruefeRetention($cfgFallback[self::CONFIG_KEY]) ?? self::RETENTION;
+        }
+        $raw = isset($cfg['retention']) ? $cfg['retention'] : null;
+        return self::pruefeRetention($raw) ?? self::RETENTION;
+    }
+
+    private static function pruefeRetention($raw): ?array
+    {
+        if (!is_array($raw)) {
+            return null;
         }
         $out = self::RETENTION;
-        foreach ($cfg['retention'] as $step => $ttl) {
+        foreach ($raw as $step => $ttl) {
             if (!is_int($step) || !isset(self::RETENTION[$step])) {
-                return self::RETENTION;
+                return null;
             }
             if (!is_int($ttl) || $ttl <= 0) {
-                return self::RETENTION;
+                return null;
             }
             $out[$step] = $ttl;
         }
@@ -380,7 +395,7 @@ final class Metrics
         }
     }
 
-    public static function prune(PDO $pdo, int $now, float $deadline): array
+    public static function prune(PDO $pdo, int $now, float $deadline, array $cfgFallback = array()): array
     {
         $lock = self::bgLockName($pdo);
         if (!self::tryLock($pdo, $lock)) {
@@ -400,7 +415,7 @@ final class Metrics
 
                 self::metaSet($pdo, self::META_PRUNE_CURSOR, $siteId);
 
-                $retention = self::retentionFor($store->config($siteId));
+                $retention = self::retentionFor($store->config($siteId), $cfgFallback);
                 foreach ($retention as $step => $ttl) {
                     if (microtime(true) >= $deadline) {
                         return array('deleted' => $deleted, 'done' => false, 'locked' => true);
@@ -411,6 +426,18 @@ final class Metrics
                     $st->execute(array($siteId, $step, $now - $ttl));
                     $deleted += $st->rowCount();
                 }
+
+                if (microtime(true) >= $deadline) {
+                    return array('deleted' => $deleted, 'done' => false, 'locked' => true);
+                }
+
+                $bekannteSteps = array_keys($retention);
+                $platzhalter = implode(',', array_fill(0, count($bekannteSteps), '?'));
+                $stVerwaist = $pdo->prepare(
+                    "DELETE FROM fm_metric_hist WHERE site_id = ? AND step NOT IN ($platzhalter) LIMIT 1000"
+                );
+                $stVerwaist->execute(array_merge(array($siteId), $bekannteSteps));
+                $deleted += $stVerwaist->rowCount();
             }
             return array('deleted' => $deleted, 'done' => true, 'locked' => true);
         } finally {

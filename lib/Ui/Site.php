@@ -27,8 +27,8 @@ final class Site
         'backup_now'       => 'Backup jetzt erstellen',
         'telemetry_reload' => 'Telemetrie-Auswahl neu laden',
         'logs_collect'     => 'Diagnosepaket zusammenstellen',
-        'tunnel_open'      => 'Support-Tunnel oeffnen',
-        'tunnel_close'     => 'Support-Tunnel schliessen',
+        'tunnel_open'      => 'Support-Tunnel öffnen',
+        'tunnel_close'     => 'Support-Tunnel schließen',
     );
 
     const AUSFUEHRBAR = array(
@@ -87,12 +87,15 @@ final class Site
 
         return array(
             'site' => array(
-                'id'         => (string)$site['id'],
-                'name'       => (string)$site['name'],
-                'state'      => (string)$site['state'],
-                'last_seen'  => $lastSeen,
-                'alter_s'    => ($lastSeen !== null) ? ($now - $lastSeen) : null,
-                'created_at' => (int)$site['created_at'],
+                'id'            => (string)$site['id'],
+                'name'          => (string)$site['name'],
+                'state'         => (string)$site['state'],
+                'last_seen'     => $lastSeen,
+                'alter_s'       => ($lastSeen !== null) ? ($now - $lastSeen) : null,
+                'created_at'    => (int)$site['created_at'],
+
+                'loxberry_name' => isset($site['loxberry_name']) && $site['loxberry_name'] !== null
+                    ? (string)$site['loxberry_name'] : null,
             ),
             'live'          => Metrics::live($pdo, $siteId),
             'verlauf'       => self::verlauf($pdo, $siteId),
@@ -105,7 +108,11 @@ final class Site
                 'config'  => $cfg,
             ),
 
-            'stumm_bis' => isset($cfg[\FM\Alarm::STUMM_KEY]) ? (int)$cfg[\FM\Alarm::STUMM_KEY] : 0,
+            'stumm_bis'     => isset($cfg[\FM\Alarm::STUMM_KEY]) ? (int)$cfg[\FM\Alarm::STUMM_KEY] : 0,
+
+            'tunnel_offen'  => Events::tunnelOffen($pdo, $siteId),
+
+            'schwere_je_msno' => Events::schwereJeMsno($pdo, $siteId),
         );
     }
 

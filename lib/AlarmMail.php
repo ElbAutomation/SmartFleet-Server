@@ -13,6 +13,7 @@ use PDO;
 require_once __DIR__ . '/Mailer.php';
 require_once __DIR__ . '/MailConfig.php';
 require_once __DIR__ . '/Alarm.php';
+require_once __DIR__ . '/Ui/MailLayout.php';
 
 final class AlarmMail
 {
@@ -21,7 +22,6 @@ final class AlarmMail
         'heartbeat'      => 'meldet sich nicht mehr',
         'miniserver'     => 'Miniserver nicht erreichbar',
         'backup_alt'     => 'Backup ist veraltet',
-        'backup_fehlt'   => 'kein Backup vorhanden',
         'fehler'         => 'offene Fehlermeldungen',
         'platte_voll'    => 'Dateisystem laeuft voll',
         'zert_laeuft_ab' => 'Zertifikat laeuft ab',
@@ -78,9 +78,16 @@ final class AlarmMail
         $namen = self::namen($pdo, $zuMelden);
         $mailerCfg = MailConfig::effective($pdo, $cfg);
         $versand   = ($sender !== null) ? $sender : array('FM\\Mailer', 'send');
+        $baseUrl   = isset($cfg['base_url']) ? (string)$cfg['base_url'] : '';
+        $html = \FM\Ui\MailLayout::render(
+            self::kern($zuMelden),
+            self::htmlInhalt($zuMelden, $namen, $now),
+            $baseUrl,
+            MailConfig::partnerName($pdo)
+        );
         $res = call_user_func(
             $versand, $mailerCfg, $adminMail,
-            self::betreff($zuMelden), self::text($zuMelden, $namen, $now)
+            self::betreff($zuMelden), self::text($zuMelden, $namen, $now), $html
         );
 
         $gesendet = !empty($res['ok']);
@@ -113,6 +120,11 @@ final class AlarmMail
 
     private static function betreff(array $changes): string
     {
+        return 'SmartFleet: ' . self::kern($changes);
+    }
+
+    private static function kern(array $changes): string
+    {
         $alarme    = 0;
         $erholt    = 0;
         $hatFehler = false;
@@ -139,7 +151,7 @@ final class AlarmMail
         if ($erholt > 0) {
             $teile[] = $erholt . ' behoben';
         }
-        return 'SmartFleet: ' . implode(', ', $teile);
+        return implode(', ', $teile);
     }
 
     private static function text(array $changes, array $namen, int $now): string
@@ -178,5 +190,39 @@ final class AlarmMail
         $z[] = 'Diese Nachricht kommt von Ihrer SmartFleet-Installation.';
 
         return implode("\n", $z) . "\n";
+    }
+
+    private static function htmlInhalt(array $changes, array $namen, int $now): string
+    {
+        $alarme = array();
+        $erholt = array();
+        foreach ($changes as $c) {
+            $sid   = (string)$c['site_id'];
+            $name  = isset($namen[$sid]) ? $namen[$sid] : $sid;
+            $grund = (string)$c['grund'];
+            $klar  = isset(self::TEXTE[$grund]) ? self::TEXTE[$grund] : $grund;
+            $zeile = '<strong>' . \FM\Ui\MailLayout::esc($name) . ':</strong> ' . \FM\Ui\MailLayout::esc($klar);
+
+            if ($c['art'] === 'alarm') {
+                $schwere  = (isset($c['schwere']) && $c['schwere'] === 'error') ? '#b3422e' : '#9a6600';
+                $alarme[] = '<li style="margin:0 0 6px;color:' . $schwere . ';">' . $zeile . '</li>';
+            } else {
+                $erholt[] = '<li style="margin:0 0 6px;color:#2e7d4f;">' . $zeile . '</li>';
+            }
+        }
+
+        $html = '';
+        if (count($alarme) > 0) {
+            $html .= '<p style="margin:0 0 6px;font-weight:600;text-align:left;">Neue Meldungen:</p>'
+                . '<ul style="margin:0 0 18px;padding-left:20px;text-align:left;">' . implode('', $alarme) . '</ul>';
+        }
+        if (count($erholt) > 0) {
+            $html .= '<p style="margin:0 0 6px;font-weight:600;text-align:left;">Wieder in Ordnung:</p>'
+                . '<ul style="margin:0 0 18px;padding-left:20px;text-align:left;">' . implode('', $erholt) . '</ul>';
+        }
+        $html .= '<p style="margin:0;font-size:13px;color:#8a988f;">Stand: '
+            . \FM\Ui\MailLayout::esc(gmdate('Y-m-d H:i', $now)) . ' UTC</p>';
+
+        return $html;
     }
 }

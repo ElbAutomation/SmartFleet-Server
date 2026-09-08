@@ -32,7 +32,7 @@ final class Alarm
     const ZERT_CHECK_INTERVAL_S = 3600;
 
     const GRUENDE_LISTE = array(
-        'heartbeat', 'miniserver', 'backup_alt', 'backup_fehlt', 'fehler',
+        'heartbeat', 'miniserver', 'backup_alt', 'fehler',
         'platte_voll', 'zert_laeuft_ab',
     );
 
@@ -53,11 +53,8 @@ final class Alarm
                 $out['fehler'] = 'error';
             }
 
-            $backupErwartet = !empty($zeile['backup_erwartet']);
-            $backupAlterS   = array_key_exists('backup_alter_s', $zeile) ? $zeile['backup_alter_s'] : null;
-            if ($backupErwartet && $backupAlterS === null) {
-                $out['backup_fehlt'] = 'warn';
-            } elseif ($backupAlterS !== null && $backupAlterS > self::BACKUP_WARN_S) {
+            $backupAlterS = array_key_exists('backup_alter_s', $zeile) ? $zeile['backup_alter_s'] : null;
+            if ($backupAlterS !== null && $backupAlterS > self::BACKUP_WARN_S) {
                 $out['backup_alt'] = 'warn';
             }
 

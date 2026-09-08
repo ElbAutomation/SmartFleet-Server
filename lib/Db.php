@@ -11,16 +11,21 @@ namespace FM;
 use PDO;
 use RuntimeException;
 
+require_once __DIR__ . '/PrefixedPdo.php';
+
 final class Db
 {
+
     public static function connect(array $cfg): PDO
     {
-        $pdo = new PDO($cfg['dsn'], (string)$cfg['user'], (string)$cfg['pass'], array(
+        $prefix = (isset($cfg['table_prefix']) && $cfg['table_prefix'] !== '')
+            ? $cfg['table_prefix'] : 'fm_';
+        $pdo = new PrefixedPdo($cfg['dsn'], (string)$cfg['user'], (string)$cfg['pass'], array(
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES   => false,
             PDO::ATTR_PERSISTENT         => false,
-        ));
+        ), $prefix);
 
         $pdo->exec("SET time_zone = '+00:00'");
         return $pdo;

@@ -130,6 +130,18 @@ final class Sync
             }
         }
 
+        if (isset($in['samples']) && is_array($in['samples'])) {
+            $lbName = null;
+            foreach ($in['samples'] as $s) {
+                if (is_array($s) && isset($s['lb_name']) && is_string($s['lb_name']) && $s['lb_name'] !== '') {
+                    $lbName = $s['lb_name'];
+                }
+            }
+            if ($lbName !== null) {
+                $store->updateLoxberryName($siteId, $lbName);
+            }
+        }
+
         if (isset($in['ack']) && is_array($in['ack'])) {
             $store->ackJobs($siteId, $in['ack'], $now);
         }
@@ -139,10 +151,12 @@ final class Sync
                ? $in['selftest']['url'] : '';
             $s = isset($in['selftest']['status']) && is_numeric($in['selftest']['status'])
                ? (int)$in['selftest']['status'] : 0;
-            $g = Backup::guard($pdo);
 
-            if ($g['canary'] !== '' && $u !== '' && substr($u, -strlen($g['canary'])) === $g['canary']) {
-                Backup::setGuard($pdo, $g['canary'], $s, $now);
+            if ($u !== '' && isset($cfg['backup_dir']) && is_string($cfg['backup_dir']) && $cfg['backup_dir'] !== '') {
+                $aktuell = (new BackupStore($cfg['backup_dir']))->ensure();
+                if ($aktuell['canary'] !== '' && substr($u, -strlen($aktuell['canary'])) === $aktuell['canary']) {
+                    Backup::setGuard($pdo, $aktuell['canary'], $s, $now);
+                }
             }
         }
 
@@ -154,7 +168,7 @@ final class Sync
         $store->pruneNonces($now - self::NONCE_TTL);
         try {
             Metrics::rollup($pdo, $now, microtime(true) + self::ROLLUP_BUDGET);
-            Metrics::prune($pdo, $now, microtime(true) + self::PRUNE_BUDGET);
+            Metrics::prune($pdo, $now, microtime(true) + self::PRUNE_BUDGET, $cfg);
 
             if (isset($in['events']) && is_array($in['events'])) {
                 Events::ingest($pdo, $siteId, $in['events'], $now);
@@ -167,7 +181,7 @@ final class Sync
                 }
             }
             Events::prune(
-                $pdo, $siteId, Events::keepDaysFor($store->config($siteId)),
+                $pdo, $siteId, Events::keepDaysFor($store->config($siteId), $cfg),
                 $now, microtime(true) + self::EVENTS_PRUNE_BUDGET
             );
 
@@ -183,6 +197,7 @@ final class Sync
                 $alarmStart = microtime(true);
                 $changes = Alarm::bewerten($pdo, Fleet::rows($pdo, $now), $now);
                 AlarmMail::melden($pdo, $changes, $cfg, $now);
+
                 $alarmDauer = microtime(true) - $alarmStart;
                 if ($alarmDauer > self::ALARM_BUDGET) {
                     error_log('fm sync: Alarmlauf ' . round($alarmDauer, 3)
@@ -200,9 +215,9 @@ final class Sync
             && isset($cfg['backup_dir']) && is_string($cfg['backup_dir']) && $cfg['backup_dir'] !== '') {
             $bs = new BackupStore($cfg['backup_dir']);
             $g  = $bs->ensure();
-            if ($g['canary'] !== '') {
-                $selftestUrl = rtrim($cfg['base_url'], '/') . '/'
-                             . basename($cfg['backup_dir']) . '/' . $g['canary'];
+            $relPfad = ($g['canary'] !== '') ? self::relativerWebpfad($cfg['backup_dir']) : null;
+            if ($relPfad !== null) {
+                $selftestUrl = rtrim($cfg['base_url'], '/') . '/' . $relPfad . '/' . $g['canary'];
             }
         }
         $desired['selftest'] = array('url' => $selftestUrl);
@@ -229,5 +244,20 @@ final class Sync
         $st->execute(array((string)$now, self::META_ALARM_LAST_RUN, $now - self::ALARM_MIN_INTERVAL_S));
 
         return $st->rowCount() === 1;
+    }
+
+    private static function relativerWebpfad(string $backupDir): ?string
+    {
+        $wurzel = realpath(dirname(__DIR__, 2));
+        $ziel   = realpath($backupDir);
+        if ($wurzel === false || $ziel === false) {
+            return null;
+        }
+        $wurzel = str_replace('\\', '/', $wurzel);
+        $ziel   = str_replace('\\', '/', $ziel);
+        if (strpos($ziel, $wurzel . '/') !== 0) {
+            return null;
+        }
+        return substr($ziel, strlen($wurzel) + 1);
     }
 }

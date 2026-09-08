@@ -6,7 +6,7 @@
 
 declare(strict_types=1);
 
-$ziel = is_file(__DIR__ . '/config.php') ? 'public/ui/login.php' : 'public/setup.php';
+$ziel = is_file(__DIR__ . '/config.php') ? 'ui/login.php' : 'setup.php';
 
 header('Location: ' . $ziel, true, 302);
 header('Cache-Control: no-store');

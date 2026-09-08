@@ -12,6 +12,8 @@ use PDO;
 use PDOException;
 
 require_once __DIR__ . '/Rollen.php';
+require_once __DIR__ . '/Session.php';
+require_once __DIR__ . '/SecurityConfig.php';
 
 final class Auth
 {
@@ -22,12 +24,22 @@ final class Auth
 
     const MIN_LEN = 12;
 
+    const REMOTE_SUPPORT_EMAIL = 'RemoteSupport@smartfleetmanager.de';
+
     const BLIND_HASH = '$argon2id$v=19$m=65536,t=4,p=1$'
         . 'V3B3TkluR0k0cHdzRHFwbw$aDUv4UifYHELONe2k+yW/2bYpBU9aY86qBfSYjLS5IU';
 
-    public static function createUser(PDO $pdo, string $email, string $passwort, string $rolle, int $now): array
-    {
+    public static function createUser(
+        PDO $pdo,
+        string $email,
+        string $passwort,
+        string $rolle,
+        int $now,
+        string $name = '',
+        array $cfgFallback = array()
+    ): array {
         $email = trim($email);
+        $name  = trim($name);
         if (mb_strlen($passwort, 'UTF-8') < self::MIN_LEN) {
             return array('ok' => false, 'id' => 0, 'error' => 'passwort_zu_kurz');
         }
@@ -36,13 +48,15 @@ final class Auth
             $rolle = 'betrachter';
         }
 
+        $mfaTyp = !empty(SecurityConfig::loadEffective($pdo, $cfgFallback)['zwei_faktor_erzwingen']) ? 'email' : '';
+
         $hash = password_hash($passwort, PASSWORD_ARGON2ID);
         $st = $pdo->prepare(
-            'INSERT INTO fm_puser (email,pw_hash,rolle,mfa_typ,state,created_at) '
-            . 'VALUES (?,?,?,\'\',\'active\',?)'
+            'INSERT INTO fm_puser (email,name,pw_hash,rolle,mfa_typ,state,created_at) '
+            . 'VALUES (?,?,?,?,?,\'active\',?)'
         );
         try {
-            $st->execute(array($email, $hash, $rolle, $now));
+            $st->execute(array($email, $name, $hash, $rolle, $mfaTyp, $now));
         } catch (PDOException $ex) {
             if ($ex->getCode() === '23000') {
                 return array('ok' => false, 'id' => 0, 'error' => 'email_vergeben');
@@ -50,6 +64,13 @@ final class Auth
             throw $ex;
         }
         return array('ok' => true, 'id' => (int)$pdo->lastInsertId(), 'error' => '');
+    }
+
+    public static function erzwingeEmailFuerBestehende(PDO $pdo): int
+    {
+        $st = $pdo->prepare("UPDATE fm_puser SET mfa_typ = 'email' WHERE mfa_typ = ''");
+        $st->execute();
+        return $st->rowCount();
     }
 
     public static function verify(PDO $pdo, string $email, string $passwort, string $herkunft, int $now): array
@@ -69,6 +90,12 @@ final class Auth
         if (!$user) {
 
             password_verify($passwort, self::BLIND_HASH);
+            self::recordTry($pdo, $email, $herkunft, $now);
+            return array('ok' => false, 'user' => array(), 'reason' => 'bad_credentials', 'wait' => 0);
+        }
+
+        if ((isset($user['state']) ? (string)$user['state'] : 'active') !== 'active') {
+            password_verify($passwort, $user['pw_hash']);
             self::recordTry($pdo, $email, $herkunft, $now);
             return array('ok' => false, 'user' => array(), 'reason' => 'bad_credentials', 'wait' => 0);
         }
@@ -105,6 +132,22 @@ final class Auth
         return self::sanitize($row);
     }
 
+    public static function updateStammdaten(PDO $pdo, int $id, string $name, string $email): array
+    {
+        $email = trim($email);
+        $name  = trim($name);
+        $st = $pdo->prepare('UPDATE fm_puser SET name = ?, email = ? WHERE id = ?');
+        try {
+            $st->execute(array($name, $email, $id));
+        } catch (PDOException $ex) {
+            if ($ex->getCode() === '23000') {
+                return array('ok' => false, 'error' => 'email_vergeben');
+            }
+            throw $ex;
+        }
+        return array('ok' => true, 'error' => '');
+    }
+
     public static function setPassword(PDO $pdo, int $id, string $neu, int $now): bool
     {
         if (mb_strlen($neu, 'UTF-8') < self::MIN_LEN) {
@@ -114,6 +157,73 @@ final class Auth
         $st = $pdo->prepare('UPDATE fm_puser SET pw_hash = ? WHERE id = ?');
         $st->execute(array($hash, $id));
         return $st->rowCount() === 1;
+    }
+
+    public static function aktivieren(PDO $pdo, int $id, array $cfgFallback = array()): string
+    {
+        if (!self::istRemoteSupport(self::emailFuer($pdo, $id))) {
+            $pdo->prepare("UPDATE fm_puser SET state = 'active' WHERE id = ?")->execute(array($id));
+            return '';
+        }
+        $passwort = self::zufallsPasswort();
+        $hash = password_hash($passwort, PASSWORD_ARGON2ID);
+        $pdo->prepare("UPDATE fm_puser SET pw_hash = ?, state = 'active' WHERE id = ?")
+            ->execute(array($hash, $id));
+
+        self::syncRemoteSupportMfa($pdo, !empty(SecurityConfig::loadEffective($pdo, $cfgFallback)['email_2fa_erlaubt']));
+        return $passwort;
+    }
+
+    public static function syncRemoteSupportMfa(PDO $pdo, bool $emailErlaubt): void
+    {
+        $pdo->prepare('UPDATE fm_puser SET mfa_typ = ? WHERE email = ?')
+            ->execute(array($emailErlaubt ? 'email' : '', self::REMOTE_SUPPORT_EMAIL));
+    }
+
+    public static function deaktivieren(PDO $pdo, int $id): void
+    {
+        if (self::istRemoteSupport(self::emailFuer($pdo, $id))) {
+            $hash = password_hash(self::zufallsPasswort(), PASSWORD_ARGON2ID);
+            $pdo->prepare("UPDATE fm_puser SET pw_hash = ?, state = 'inactive' WHERE id = ?")
+                ->execute(array($hash, $id));
+        } else {
+            $pdo->prepare("UPDATE fm_puser SET state = 'inactive' WHERE id = ?")->execute(array($id));
+        }
+        Session::endAllFor($pdo, $id);
+    }
+
+    public static function remoteSupportAktiv(PDO $pdo): bool
+    {
+        $st = $pdo->prepare("SELECT state FROM fm_puser WHERE email = ?");
+        $st->execute(array(self::REMOTE_SUPPORT_EMAIL));
+        $row = $st->fetch();
+        return $row !== false && (string)$row['state'] === 'active';
+    }
+
+    public static function istRemoteSupport(string $email): bool
+    {
+        return strcasecmp($email, self::REMOTE_SUPPORT_EMAIL) === 0;
+    }
+
+    private static function emailFuer(PDO $pdo, int $id): string
+    {
+        $st = $pdo->prepare('SELECT email FROM fm_puser WHERE id = ?');
+        $st->execute(array($id));
+        $row = $st->fetch();
+        return $row ? (string)$row['email'] : '';
+    }
+
+    public static function loeschen(PDO $pdo, int $id): bool
+    {
+        Session::endAllFor($pdo, $id);
+        $st = $pdo->prepare('DELETE FROM fm_puser WHERE id = ?');
+        $st->execute(array($id));
+        return $st->rowCount() === 1;
+    }
+
+    private static function zufallsPasswort(): string
+    {
+        return rtrim(strtr(base64_encode(random_bytes(24)), '+/', '-_'), '=');
     }
 
     public static function throttleCheck(PDO $pdo, string $email, string $herkunft, int $now): array
