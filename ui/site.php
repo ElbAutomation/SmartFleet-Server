@@ -922,6 +922,11 @@ function site_seite_rendern(
 
     $keepAktuell = (isset($desired['backup']['keep']) && is_int($desired['backup']['keep']))
         ? $desired['backup']['keep'] : 7;
+
+    $scopeAktuell = (isset($desired['backup']['scope']) && is_array($desired['backup']['scope']))
+        ? $desired['backup']['scope'] : array();
+    $statsAktuell = !empty($scopeAktuell['stats']);
+    $logsAktuell  = !empty($scopeAktuell['logs']);
     if (FM\Rollen::darf($user, 'administrator')) {
 
         echo '<form method="post" action="action.php" class="fm-form-row" id="fm-anker-backup-zeitplan">' . "\n";
@@ -954,6 +959,22 @@ function site_seite_rendern(
             . '<span class="fm-form-control"><input type="number" class="fm-input-tage" name="zeitplan_keep" id="fm-zeitplan-keep" min="1" max="100" required value="'
             . (int)$keepAktuell . '"></span></label>' . "\n";
         echo '<span class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('site.zeitplan_keep_hinweis')) . '</span>' . "\n";
+        echo '<label class="fm-form-label" for="fm-zeitplan-stats"><span class="fm-form-label-text">'
+            . FM\Ui\Layout::esc(FM\Lang::t('site.zeitplan_stats_label')) . '</span>'
+            . '<span class="fm-form-control">'
+            . '<label class="fm-switch"><input type="checkbox" name="zeitplan_stats" value="1" id="fm-zeitplan-stats"'
+            . ($statsAktuell ? ' checked' : '') . '>'
+            . '<span class="fm-switch-track"></span></label>'
+            . '</span></label>' . "\n";
+        echo '<span class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('site.zeitplan_stats_hinweis')) . '</span>' . "\n";
+        echo '<label class="fm-form-label" for="fm-zeitplan-logs"><span class="fm-form-label-text">'
+            . FM\Ui\Layout::esc(FM\Lang::t('site.zeitplan_logs_label')) . '</span>'
+            . '<span class="fm-form-control">'
+            . '<label class="fm-switch"><input type="checkbox" name="zeitplan_logs" value="1" id="fm-zeitplan-logs"'
+            . ($logsAktuell ? ' checked' : '') . '>'
+            . '<span class="fm-switch-track"></span></label>'
+            . '</span></label>' . "\n";
+        echo '<span class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('site.zeitplan_logs_hinweis')) . '</span>' . "\n";
         echo '<button type="submit" class="fm-btn">' . FM\Ui\Layout::esc(FM\Lang::t('kopf.speichern')) . '</button>' . "\n";
         echo '</form>' . "\n";
     } else {
@@ -965,6 +986,10 @@ function site_seite_rendern(
         }
         echo '<p class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('site.zeitplan_keep_label')) . '</p>' . "\n";
         echo '<p>' . (int)$keepAktuell . '</p>' . "\n";
+        echo '<p class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('site.zeitplan_stats_label')) . '</p>' . "\n";
+        echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t($statsAktuell ? 'common.ja' : 'common.nein')) . '</p>' . "\n";
+        echo '<p class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('site.zeitplan_logs_label')) . '</p>' . "\n";
+        echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t($logsAktuell ? 'common.ja' : 'common.nein')) . '</p>' . "\n";
         echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('site.retention_keine_berechtigung')) . '</p>' . "\n";
     }
     echo '</div>' . "\n";

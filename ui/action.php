@@ -431,6 +431,8 @@ function backup_zeitplan_entscheiden(
     string $uhrzeit,
     array $wochentage,
     string $keepRoh,
+    bool $stats,
+    bool $logs,
     int $now
 ): array {
     $nein = function (string $code): array {
@@ -471,7 +473,9 @@ function backup_zeitplan_entscheiden(
         $cron = $minute . ' ' . $stunde . ' * * ' . $wFeld;
     }
 
-    FM\Audit::log($pdo, $wer, 'backup_zeitplan', $siteId, ($cron !== '' ? $cron : 'aus') . '|keep=' . $keep, $now);
+    FM\Audit::log($pdo, $wer, 'backup_zeitplan', $siteId,
+        ($cron !== '' ? $cron : 'aus') . '|keep=' . $keep . '|stats=' . ($stats ? 1 : 0) . '|logs=' . ($logs ? 1 : 0),
+        $now);
 
     if (!FM\Rollen::darf($wer, 'administrator')) {
         return $nein('berechtigung');
@@ -485,6 +489,8 @@ function backup_zeitplan_entscheiden(
         $bcfg['cron'] = $cron;
     }
     $bcfg['keep'] = $keep;
+
+    $bcfg['scope'] = array('system' => 1, 'stats' => $stats ? 1 : 0, 'logs' => $logs ? 1 : 0);
     $desired['backup'] = $bcfg;
     $store->setDesired($siteId, $desired, $now);
 
@@ -529,6 +535,9 @@ if (!defined('FM_ACTION_TESTMODUS')) {
     $backupZeitplanWochentage = isset($_POST['zeitplan_wochentag']) && is_array($_POST['zeitplan_wochentag'])
         ? array_values(array_filter($_POST['zeitplan_wochentag'], 'is_string')) : array();
     $backupZeitplanKeep = isset($_POST['zeitplan_keep']) ? (string)$_POST['zeitplan_keep'] : '';
+
+    $backupZeitplanStats = isset($_POST['zeitplan_stats']) && $_POST['zeitplan_stats'] === '1';
+    $backupZeitplanLogs  = isset($_POST['zeitplan_logs']) && $_POST['zeitplan_logs'] === '1';
 
     $meldungListeRaw = isset($_POST['meldung_liste']) ? (string)$_POST['meldung_liste'] : '';
     $meldungListe = array();
@@ -594,7 +603,8 @@ if (!defined('FM_ACTION_TESTMODUS')) {
     } elseif ($backupZeitplanSpeichern) {
         $ergebnis = backup_zeitplan_entscheiden(
             $pdo, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $backupZeitplanAktiv,
-            $backupZeitplanUhrzeit, $backupZeitplanWochentage, $backupZeitplanKeep, $now
+            $backupZeitplanUhrzeit, $backupZeitplanWochentage, $backupZeitplanKeep,
+            $backupZeitplanStats, $backupZeitplanLogs, $now
         );
         $erfolgCode = 'backup_zeitplan_gespeichert';
         $zielTab    = 'einstellungen';

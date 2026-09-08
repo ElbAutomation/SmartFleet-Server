@@ -76,6 +76,9 @@ final class Backup
             $scope = 'system';
         }
 
+        $loxname = self::feld($in, 'loxname',
+            '/\ABackup_[0-9]{1,3}(?:\.[0-9]{1,3}){3}_[0-9]{14}_[0-9]{1,12}\z/');
+
         if ($fp === '' || $sha === '' || $msno < 0 || $msno > 4294967295
             || $size < 1 || $size > self::MAX_SIZE) {
             return array('status' => 400, 'data' => array(
@@ -112,10 +115,11 @@ final class Backup
         $chunks = (int)ceil($size / self::CHUNK);
         $st = $pdo->prepare(
             'INSERT INTO fm_backup_upload '
-            . '(id,site_id,msno,ts,scope,fingerprint,sha256,size,files,chunks,received,tmp_name,created_at,updated_at) '
-            . 'VALUES (?,?,?,?,?,?,?,?,?,?,0,?,?,?)');
+            . '(id,site_id,msno,ts,scope,fingerprint,sha256,size,files,chunks,received,tmp_name,loxname,created_at,updated_at) '
+            . 'VALUES (?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)');
         $st->execute(array($id, $siteId, $msno, $ts, $scope, $fp, $sha,
-                           $size, $files, $chunks, $tmp, $now, $now));
+                           $size, $files, $chunks, $tmp,
+                           ($loxname !== '' ? $loxname : null), $now, $now));
 
         return array('status' => 200, 'data' => array(
             'upload' => $id, 'next' => 0, 'chunk' => self::CHUNK, 'known' => 0));
@@ -220,13 +224,16 @@ final class Backup
         }
 
         $st = $pdo->prepare(
-            'INSERT INTO fm_backup (site_id,msno,ts,scope,fingerprint,sha256,size,files,name,created_at) '
-            . 'VALUES (?,?,?,?,?,?,?,?,?,?) '
+            'INSERT INTO fm_backup (site_id,msno,ts,scope,fingerprint,sha256,size,files,name,loxname,created_at) '
+            . 'VALUES (?,?,?,?,?,?,?,?,?,?,?) '
             . 'ON DUPLICATE KEY UPDATE ts=VALUES(ts), sha256=VALUES(sha256), '
-            . 'size=VALUES(size), files=VALUES(files), name=VALUES(name), created_at=VALUES(created_at)');
+            . 'size=VALUES(size), files=VALUES(files), name=VALUES(name), '
+            . 'loxname=VALUES(loxname), created_at=VALUES(created_at)');
         $st->execute(array($siteId, (int)$u['msno'], (int)$u['ts'], (string)$u['scope'],
                            (string)$u['fingerprint'], (string)$u['sha256'],
-                           (int)$u['size'], (int)$u['files'], $name, $now));
+                           (int)$u['size'], (int)$u['files'], $name,
+                           (isset($u['loxname']) && $u['loxname'] !== null) ? (string)$u['loxname'] : null,
+                           $now));
 
         $pdo->prepare('DELETE FROM fm_backup_upload WHERE id = ?')->execute(array($id));
 

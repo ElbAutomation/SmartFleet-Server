@@ -61,7 +61,8 @@ function download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $w
     }
 
     $st = $pdo->prepare(
-        'SELECT b.site_id AS site_id, b.name AS backup_name, b.ts AS ts, b.sha256 AS sha256, s.name AS site_name '
+        'SELECT b.site_id AS site_id, b.name AS backup_name, b.ts AS ts, b.sha256 AS sha256, '
+        . 'b.loxname AS loxname, s.name AS site_name '
         . 'FROM fm_backup b LEFT JOIN fm_site s ON s.id = b.site_id '
         . 'WHERE b.id = ?'
     );
@@ -91,12 +92,16 @@ function download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $w
 
     FM\Audit::log($pdo, $wer, $pruefsumme ? 'download_pruefsumme' : 'download', $siteId, $backupName, $now);
 
+    $loxname = (isset($row['loxname']) && is_string($row['loxname']) && $row['loxname'] !== '')
+        ? $row['loxname'] : '';
+    $dateiname = ($loxname !== '') ? ($loxname . '.zip') : download_dateiname($siteName, (int)$row['ts']);
+
     return array(
         'ok'          => true,
         'code'        => '',
         'site_id'     => $siteId,
         'backup_name' => $backupName,
-        'dateiname'   => download_dateiname($siteName, (int)$row['ts']),
+        'dateiname'   => $dateiname,
         'pfad'        => $pfad,
         'sha256'      => (string)$row['sha256'],
     );
