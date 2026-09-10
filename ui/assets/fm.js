@@ -580,11 +580,20 @@
             return;
         }
         tabelle.addEventListener('click', function (ev) {
-            var btn = ev.target.closest('.fm-devicebaum-toggle');
+            // Die GANZE Zeile ist klickbar, nicht nur der kleine Pfeil
+            // (Nutzerwunsch: der Baum soll deutlich erkennbar aufklappbar
+            // sein) - data-hat-kinder steht nur auf Zeilen mit Kindern.
+            // Ein Klick auf den Pfeil selbst trifft ueber .closest() dieselbe
+            // Zeile, es gibt also nur EINEN Umschaltpfad, keine doppelte
+            // Handhabung.
+            var zeile = ev.target.closest('tr[data-hat-kinder]');
+            if (!zeile || !tabelle.contains(zeile)) {
+                return;
+            }
+            var btn = zeile.querySelector('.fm-devicebaum-toggle');
             if (!btn) {
                 return;
             }
-            var zeile = btn.closest('tr');
             var tiefe = parseInt(zeile.getAttribute('data-tiefe'), 10);
             var aufklappen = btn.getAttribute('aria-expanded') !== 'true';
             btn.setAttribute('aria-expanded', aufklappen ? 'true' : 'false');

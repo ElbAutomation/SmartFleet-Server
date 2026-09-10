@@ -558,9 +558,9 @@ function ms_devicebaum_rendern(?string $baumJson, ?int $aktualisiertAt): void
     echo '<th></th>' . "\n";
     echo '<th></th>' . "\n";
     echo '<th data-nosort>' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_spalte_name')) . '</th>' . "\n";
-    echo '<th data-nosort>' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_spalte_typ')) . '</th>' . "\n";
-    echo '<th data-nosort>' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_spalte_seriennummer')) . '</th>' . "\n";
-    echo '<th data-nosort>' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_spalte_version')) . '</th>' . "\n";
+    echo '<th data-nosort class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_spalte_typ')) . '</th>' . "\n";
+    echo '<th data-nosort class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_spalte_seriennummer')) . '</th>' . "\n";
+    echo '<th data-nosort class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_spalte_version')) . '</th>' . "\n";
     echo '<th data-nosort>' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_spalte_status')) . '</th>' . "\n";
     echo '</tr></thead>' . "\n<tbody>\n";
 
@@ -576,7 +576,10 @@ function ms_devicebaum_rendern(?string $baumJson, ?int $aktualisiertAt): void
             }
         }
         $versteckt = !$z['aufgeklappt'] ? ' hidden' : '';
-        echo '<tr class="fm-devicebaum-zeile" data-tiefe="' . $z['tiefe'] . '"' . $versteckt . '>' . "\n";
+
+        $klasse = 'fm-devicebaum-zeile' . ($z['tiefe'] <= 2 ? ' fm-devicebaum-haupt' : '');
+        echo '<tr class="' . $klasse . '" data-tiefe="' . $z['tiefe'] . '"'
+            . ($hatKinder ? ' data-hat-kinder="1"' : '') . $versteckt . '>' . "\n";
         echo '<td class="fm-devicebaum-farbe fm-devicebaum-kat-' . FM\Ui\Layout::esc($z['kategorie']) . '"></td>' . "\n";
         echo '<td class="fm-devicebaum-pfeil">';
         if ($hatKinder) {
@@ -584,14 +587,15 @@ function ms_devicebaum_rendern(?string $baumJson, ?int $aktualisiertAt): void
                 . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_aufklappen')) . '">&#9656;</button>';
         }
         echo '</td>' . "\n";
-        $einruecken = 'padding-left:' . (0.6 + $z['tiefe'] * 1.4) . 'rem';
-        echo '<td style="' . $einruecken . '">' . FM\Ui\Layout::esc(
+
+        echo '<td class="fm-devicebaum-name" style="--tiefe:' . $z['tiefe'] . '">' . FM\Ui\Layout::esc(
             isset($z['attrs']['Name']) && $z['attrs']['Name'] !== '' ? (string)$z['attrs']['Name'] : $z['label']
         ) . '</td>' . "\n";
-        echo '<td>' . FM\Ui\Layout::esc($z['label']) . '</td>' . "\n";
-        echo '<td>' . FM\Ui\Layout::esc(isset($z['attrs']['Serial']) ? (string)$z['attrs']['Serial']
+        echo '<td class="fm-devicebaum-typ fm-devicebaum-schmal">' . FM\Ui\Layout::esc($z['label']) . '</td>' . "\n";
+
+        echo '<td class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(isset($z['attrs']['Serial']) ? (string)$z['attrs']['Serial']
             : (isset($z['attrs']['MAC']) ? (string)$z['attrs']['MAC'] : '')) . '</td>' . "\n";
-        echo '<td>' . FM\Ui\Layout::esc(isset($z['attrs']['Version']) ? (string)$z['attrs']['Version'] : '') . '</td>' . "\n";
+        echo '<td class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(isset($z['attrs']['Version']) ? (string)$z['attrs']['Version'] : '') . '</td>' . "\n";
         echo '<td>';
         if ($z['online'] === true) {
             echo '<span class="fm-badge fm-badge-ok">' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_online')) . '</span>';

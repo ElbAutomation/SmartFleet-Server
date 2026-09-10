@@ -2852,6 +2852,30 @@ code + .fm-btn-icon {
   transform: rotate(90deg);
 }
 
+/* Einzug ueber eine CSS-Variable (--tiefe, inline von miniserver.php je
+   Zeile gesetzt) statt eines festen inline padding-left - der mobile
+   Breakpoint unten braucht einen ANDEREN Faktor, und eine feste inline-
+   Angabe liesse sich von dort nicht mehr ueberschreiben. */
+.fm-devicebaum-name {
+  padding-left: calc(0.6rem + var(--tiefe, 0) * 1.4rem);
+}
+
+/* Hauptgeraete (Tiefe 0-2, siehe ms_devicebaum_abflachen()) fett - Nutzerwunsch,
+   damit sie sich von den eingeklappten Detailzeilen darunter abheben. */
+.fm-devicebaum-haupt td {
+  font-weight: 600;
+}
+
+/* Die ganze Zeile ist klickbar, nicht nur der kleine Pfeil (Nutzerwunsch:
+   der Baum soll deutlich erkennbar aufklappbar sein) - initDeviceTree()
+   (fm.js) bindet den Klick auf data-hat-kinder-Zeilen. */
+.fm-devicebaum-zeile[data-hat-kinder] {
+  cursor: pointer;
+}
+.fm-devicebaum-zeile[data-hat-kinder]:hover {
+  background: var(--fm-accent-soft);
+}
+
 /* ---------- Formulare: schmale Bildschirme ----------
    Dieser Block MUSS ganz am Dateiende stehen, nicht direkt hinter der
    Kopfzeile, wo er lange stand. Grund (per Chrome-DevTools an der echten
@@ -2938,5 +2962,17 @@ code + .fm-btn-icon {
   .fm-table-eigenschaften td:first-child {
     font-weight: 600;
     padding-bottom: 4px;
+  }
+
+  /* Gerätestatus-Baum (Nutzerwunsch: "aktuell nicht responsive") - Serien-
+     nummer/Version sind Zusatzinfo und verschwinden, damit Name/Typ/Status
+     auf einem Telefon ohne breites Horizontal-Scrollen lesbar bleiben. Der
+     Einzug je Tiefe schrumpft ebenfalls, sonst frisst er auf schmalen
+     Bildschirmen fast die ganze Breite. */
+  .fm-devicebaum-schmal {
+    display: none;
+  }
+  .fm-devicebaum-name {
+    padding-left: calc(0.4rem + var(--tiefe, 0) * 0.8rem);
   }
 }
