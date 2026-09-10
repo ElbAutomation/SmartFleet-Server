@@ -389,18 +389,6 @@ textarea:focus-visible,
   font-weight: 600;
 }
 
-@media (max-width: 640px) {
-  .fm-main { padding: 16px; }
-  .fm-head { padding: 10px 16px; }
-  .fm-form-row { flex-direction: column; align-items: stretch; gap: 10px; }
-  .fm-form-label { flex-direction: column; align-items: stretch; gap: 4px; flex-basis: auto; }
-  /* Auf schmalen Bildschirmen steht die Beschriftung UEBER dem Feld statt
-     daneben - der 180px-Einzug des Hilfetexts (s.o.) haette dann keine
-     Entsprechung mehr. */
-  .fm-form-label + .fm-form-help { margin-left: 0; }
-  .fm-form-label-text { flex-basis: auto; }
-}
-
 /* ---------- Karten ---------- */
 
 .fm-card {
@@ -482,6 +470,7 @@ textarea:focus-visible,
    (dessen Farbe ist als Textkontrast kalibriert, nicht als Vollflaeche und
    wirkt darin schmutzig-braun statt wie eine Warnung). */
 .fm-systemstatus {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -489,6 +478,38 @@ textarea:focus-visible,
   border-radius: var(--fm-radius);
   padding: 12px 16px;
   text-align: center;
+}
+
+/* Kleine Markierung oben rechts, welches Geraet/welcher Standort das ist -
+   bewusst ohne eigenen Hintergrund (Nutzerwunsch), damit sie nicht wie ein
+   zweites Abzeichen neben dem Zustandssymbol wirkt. position:relative auf
+   .fm-systemstatus (oben) ist die Voraussetzung dafuer. */
+.fm-systemstatus-typicon {
+  position: absolute;
+  top: 4px;
+  right: 10px;
+}
+
+.fm-systemstatus-typicon svg {
+  display: block;
+}
+
+/* Standort-Pin (site.php, Verbindungsstatus) - ein echter Kartenmarker
+   (icons/pin-standort.svg, wie bei Google Maps: Traene mit rundem Loch
+   oben) statt der anfangs versuchten reinen CSS-Traene ohne dieses Loch,
+   die nicht als Map Marker erkennbar war (Nutzer-Rueckmeldung). Neutrale
+   Textfarbe statt einer Zustandsfarbe: der Pin sagt "das hier ist ein
+   Standort", nicht "dieser Standort ist ok/warn/error" - das uebernimmt
+   schon die Box selbst. */
+.fm-systemstatus-pin {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  color: var(--fm-text-muted);
+}
+
+.fm-systemstatus-pin svg {
+  display: block;
 }
 
 .fm-systemstatus-label {
@@ -510,8 +531,18 @@ textarea:focus-visible,
   gap: 4px;
 }
 
+/* Kreis um das Symbol statt reinem Text - die Farbe kommt ueber currentColor
+   von der jeweiligen .fm-systemstatus-ok/-warn/-error/-info-Regel, die die
+   Textfarbe des Icons setzt; der Kreisrand zieht also automatisch mit. */
 .fm-systemstatus-icon {
-  font-size: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  border: 3px solid currentColor;
+  font-size: 40px;
   font-weight: 700;
   line-height: 1;
 }
@@ -563,6 +594,258 @@ textarea:focus-visible,
   font-weight: 600;
   background: var(--fm-tunnel);
   color: var(--fm-tunnel-text);
+}
+
+/* Vierter Zustand neben ok/warn/error (Miniservers::zustand() kennt 'info' -
+   ein Geraet, das noch nie gemeldet hat) - dieselben Token wie .fm-tile-info,
+   damit "noch nie gesehen" ueberall in der Oberflaeche gleich aussieht. */
+.fm-systemstatus-info {
+  background: var(--fm-info-bg);
+  border-color: var(--fm-info);
+}
+
+.fm-systemstatus-info .fm-systemstatus-icon,
+.fm-systemstatus-info .fm-systemstatus-text {
+  color: var(--fm-info);
+}
+
+/* ---------- Geraete-Uebersicht (miniserver.php, Reiter "Uebersicht") ---------- */
+
+/* Status-Box 20% schmaler als die urspruengliche 1/3-Aufteilung, der frei
+   werdende Platz gleichmaessig auf die drei Diagramme verteilt (Nutzerwunsch):
+   3fr * 0,8 = 2,4fr, macht 0,6fr frei, geteilt durch drei macht je +0,2fr -
+   also 2,4fr:2,2fr:2,2fr:2,2fr (Summe weiterhin 9, wie zuvor 3:2:2:2).
+   Feste Anteile statt auto-fit (wie .fm-tile-grid): die Status-Box soll
+   IMMER breiter sein als ein einzelnes Diagramm, nicht nur zufaellig durch
+   die verfuegbare Breite. */
+.fm-geraet-uebersicht-grid {
+  display: grid;
+  grid-template-columns: 2.4fr 2.2fr 2.2fr 2.2fr 2.2fr;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 760px) {
+  .fm-geraet-uebersicht-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.fm-geraet-uebersicht-grid .fm-systemstatus {
+  height: 100%;
+  cursor: default;
+}
+
+/* Firmware/Seriennummer/Zuletzt gesehen - liegt seit Nutzerwunsch
+   ("zentriere diesen block vertikal") INNERHALB von .fm-systemstatus-mitte,
+   wird also zusammen mit Icon+Text als eine Gruppe im verbleibenden Platz
+   vertikal zentriert statt unten an der Box zu kleben. margin-top bleibt
+   fuer den Abstand zum Zustandssymbol - der flex-gap von .fm-systemstatus-mitte
+   (4px) allein waere dafuer zu knapp. */
+.fm-systemstatus-meta {
+  margin-top: 16px;
+  text-align: left;
+  color: var(--fm-text-muted);
+  font-size: 13px;
+}
+
+.fm-systemstatus-meta p {
+  margin: 2px 0;
+}
+
+.fm-chart-box {
+  background: var(--fm-card-bg);
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius);
+  padding: 4px;
+}
+
+/* Groesser als zuvor (Nutzerwunsch: "nutze den vorhandenen Platz
+   bestmoeglich, aber mit etwas Rand") - der kleine Rand kommt aus dem
+   reduzierten Box-Padding oben, das Gauge selbst nutzt in fm-charts.js
+   zusaetzlich radius:'92%' statt der ECharts-Vorgabe von 75%. */
+.fm-chart-box .fm-chart {
+  width: 100%;
+  height: 266px; /* 5% kleiner als zuvor (280px) - Nutzerwunsch */
+}
+
+/* ---------- Verlaufs-Kacheln (Uebersicht-Reiter, unter dem Live-Grid) ----------
+   Bewusst kleiner als .fm-chart-box (Nutzerwunsch: "die Diagramme sollen
+   auch kleiner in einer Box dargestellt werden") - vereinfachte Zeitreihen
+   zum schnellen Blick, das grosse interaktive Diagramm liegt hinter der
+   Lupe in chart.php (neuer Tab). */
+.fm-verlauf-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+
+@media (max-width: 760px) {
+  .fm-verlauf-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.fm-verlauf-tile {
+  /* min-width:0 ist Pflicht, nicht Kosmetik: ein Grid-Kind hat per Vorgabe
+     min-width:auto, also mindestens die Breite seines Inhalts - bei drei
+     Spalten und einer Beschriftung wie "CPU / STM32 TEMPERATUR" reisst das
+     die ganze Zeile (und damit die Seite) breiter als der verfuegbare Platz,
+     ein horizontaler Scrollbalken entsteht. Derselbe Fallstrick wie bei
+     Flexbox-Kindern, siehe .fm-verlauf-kopf/.fm-verlauf-label unten. */
+  position: relative;
+  min-width: 0;
+  background: var(--fm-card-bg);
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius);
+  padding: 10px 12px 8px;
+}
+
+.fm-verlauf-kopf {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-right: 26px; /* Platz fuer die Lupe oben rechts */
+}
+
+.fm-verlauf-label {
+  min-width: 0; /* dasselbe wie bei .fm-verlauf-tile - erlaubt Umbruch statt Ueberlauf */
+  overflow-wrap: break-word;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--fm-text-muted);
+}
+
+.fm-verlauf-wert {
+  font-family: var(--fm-mono);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fm-text);
+}
+
+.fm-verlauf-wert-ok { color: var(--fm-accent); }
+.fm-verlauf-wert-warn { color: var(--fm-warn); }
+.fm-verlauf-wert-err { color: var(--fm-danger); }
+
+.fm-verlauf-tile .fm-chart,
+.fm-verlauf-tile p {
+  margin: 4px 0 0;
+}
+
+.fm-verlauf-chart {
+  width: 100%;
+  height: 108px;
+  margin-top: 4px;
+}
+
+/* Zwei-Reihen-Legende (Temperatur-Kachel) - Farben identisch zu
+   FMCharts.verlaufMini() in fm-charts.js: primaer = --fm-accent (dieselbe
+   Farbe wie CPU/Temperatur-Gauge), sekundaer = --fm-info (der einzige
+   bereits vergebene "blaue" Ton im System, siehe Kommentar bei :root oben -
+   keine neue Farbe fuer eine zweite Datenreihe noetig). */
+.fm-verlauf-legende {
+  display: flex;
+  gap: 14px;
+  font-size: 11px;
+  color: var(--fm-text-muted);
+  margin-top: 4px;
+}
+
+.fm-verlauf-punkt {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 4px;
+}
+
+.fm-verlauf-punkt-primaer { background: var(--fm-accent); }
+.fm-verlauf-punkt-sekundaer { background: var(--fm-info); }
+
+.fm-verlauf-zoom {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--fm-radius-sm);
+  border: 1px solid var(--fm-border);
+  background: var(--fm-card-bg);
+  color: var(--fm-text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color var(--fm-trans), border-color var(--fm-trans);
+}
+
+.fm-verlauf-zoom:hover,
+.fm-verlauf-zoom:focus-visible {
+  color: var(--fm-accent);
+  border-color: var(--fm-accent);
+}
+
+.fm-verlauf-zoom svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ---------- Vollbild-Verlauf (chart.php, neuer Tab) ---------- */
+
+.fm-verlauf-vollbild-kopf {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.fm-verlauf-bereich {
+  display: flex;
+  gap: 6px;
+}
+
+.fm-verlauf-bereich-knopf {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 14px;
+  border-radius: var(--fm-radius-sm);
+  border: 1px solid var(--fm-border);
+  background: var(--fm-card-bg);
+  color: var(--fm-text-muted);
+  cursor: pointer;
+  transition: color var(--fm-trans), border-color var(--fm-trans), background var(--fm-trans);
+}
+
+.fm-verlauf-bereich-knopf:hover {
+  border-color: var(--fm-accent);
+}
+
+.fm-verlauf-bereich-knopf.fm-aktiv {
+  color: var(--fm-accent-strong);
+  border-color: var(--fm-accent);
+  background: var(--fm-accent-soft);
+  font-weight: 500;
+}
+
+.fm-verlauf-vollbild-chart {
+  width: 100%;
+  height: 440px;
+}
+
+.fm-verlauf-vollbild-hinweis {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: var(--fm-text-muted);
+}
+
+@media (max-width: 640px) {
+  .fm-verlauf-vollbild-chart {
+    height: 320px;
+  }
 }
 
 /* ---------- Standortkarte ---------- */
@@ -1260,6 +1543,12 @@ button:not([class]):hover {
 
 .fm-zeitplan-tag {
   display: inline-flex;
+  /* Ohne das erbt dieses <label> die globale Basisregel weiter oben
+     ("label { flex-direction: column }", fuer login.php-Formulare gedacht) -
+     die Checkbox stand dann UEBER statt NEBEN dem Tagesnamen, sichtbar beim
+     Umbruch auf schmalen Bildschirmen (Partner-Rueckmeldung: Kaestchen und
+     "Mo Di Mi ..." rissen in zwei getrennte Zeilen auseinander). */
+  flex-direction: row;
   align-items: center;
   gap: 4px;
   font-weight: normal;
@@ -1439,6 +1728,58 @@ tr:hover .fm-meldung-link {
   }
   .fm-td-meldung {
     max-width: 140px;
+  }
+}
+
+/* ---------- Nutzertabelle: schmale Bildschirme ----------
+   Sechs Spalten (Name, E-Mail, Rolle, Status, Zweiter Faktor, Aktionen) ohne
+   jede Reaktion auf schmale Bildschirme - dasselbe Bild wie #meldungen-
+   tabelle vor deren Spaltenschema (Partner-Rueckmeldung: "die Aktionen-
+   Spalte sehe ich nicht mehr, ich muesste horizontal scrollen"). Rolle,
+   Status und Zweiter Faktor fallen weg (in dieser Reihenfolge am wenigsten
+   entscheidend fuer einen ersten Blick auf schmalem Bildschirm) - Name,
+   E-Mail und vor allem die Aktionen-Spalte bleiben ohne Bildlauf sichtbar. */
+@media (max-width: 640px) {
+  #nutzer-tabelle .fm-col-rolle,
+  #nutzer-tabelle .fm-col-status,
+  #nutzer-tabelle .fm-col-mfa {
+    display: none;
+  }
+  /* Reichte das Ausblenden allein nicht: eine E-Mail-Adresse hat kein
+     Leerzeichen zum Umbrechen (z.B. "RemoteSupport@smartfleetmanager.de")
+     und zwingt ihre Spalte auf ihre volle Zeichenbreite - die Tabelle blieb
+     dadurch selbst mit nur noch drei Spalten breiter als ein Telefon, und
+     "Aktionen" verschwand fast vollstaendig nach rechts (Partner-
+     Rueckmeldung: "die Buttons editieren und loeschen sehe ich immer noch
+     nicht", gemessen: 27px zu breit noch bei 500px Fensterbreite - auf einem
+     iPhone mit rund 390px CSS-Pixeln entsprechend schlimmer). overflow-wrap
+     erlaubt den Umbruch auch mitten im Wort, nur fuer diese eine Spalte. */
+  #nutzer-tabelle .fm-col-email {
+    max-width: 150px;
+    overflow-wrap: anywhere;
+  }
+  /* Dieselbe Ueberbreite wie bei #nutzer-tabelle, nur ohne unumbrechbaren
+     Text als Ursache - hier reichen vier ganz gewoehnliche Spalten allein
+     schon nicht in ein Telefon (gemessen: 411px Tabellenbreite bei nur
+     411px verfuegbarem Platz - jedes zusaetzliche Pixel Inhalt liess die
+     Aktionen-Spalte an ihrem rechten Rand abschneiden, Partner-
+     Rueckmeldung: "sichtbar, aber abgeschnitten"). Status UND Miniserver-
+     Anzahl fallen weg - der Zustand bleibt ueber die Zeilenfarbe
+     (.fm-row-error) ablesbar. */
+  #standort-tabelle .fm-col-status,
+  #standort-tabelle .fm-col-miniserver {
+    display: none;
+  }
+  /* Backup-Tabelle (site.php, Reiter "Backups"): sechs Spalten mit zwei
+     Download-Icons als letzter Spalte - dieselbe Ueberbreite wie bei
+     #standort-tabelle (Partner-Rueckmeldung: "ich sehe die Download-Buttons
+     nicht"). MS-Nummer, Groesse und Dateianzahl fallen weg; Miniserver-Name,
+     Zeitpunkt und die beiden Download-Aktionen bleiben ohne Bildlauf
+     sichtbar. */
+  #backups-tabelle .fm-col-msno,
+  #backups-tabelle .fm-col-groesse,
+  #backups-tabelle .fm-col-dateien {
+    display: none;
   }
 }
 
@@ -1822,6 +2163,56 @@ tr:hover .fm-meldung-link {
    Markup reichte in der Flex-Anordnung von .fm-form-control nicht aus. */
 .fm-switch-label {
   margin-left: 8px;
+}
+
+/* Speicherplatz-Balken (Reiter "Einstellungen", FM\Storage) - Farbe wandert
+   mit dem Belegungsstand (Nutzerwunsch: Warnung/Fehler bei <15%/<5% frei,
+   dieselben Schwellen wie FM\Storage::WARN_FREI_PROZENT/ERROR_FREI_PROZENT),
+   damit die Anzeige nichts anderes sagt als die Meldungen. */
+.fm-meter {
+  background: var(--fm-border);
+  border-radius: var(--fm-radius-sm);
+  height: 10px;
+  overflow: hidden;
+  max-width: 400px;
+  /* Sichtbarer Abstand zum Hilfetext/Wert darueber (Nutzerwunsch) - mehr
+     als das knappe 2px von .fm-form-help, das direkt unter dem
+     Formelement selbst sitzt. */
+  margin-top: 10px;
+}
+
+.fm-meter-bar {
+  height: 100%;
+  background: var(--fm-accent);
+}
+
+.fm-meter-bar.fm-meter-warn {
+  background: var(--fm-warn-solid);
+}
+
+.fm-meter-bar.fm-meter-danger {
+  background: var(--fm-danger);
+}
+
+/* Speicherplatz-Formular: Eingabefeld+Dropdown, Hilfetext, Balken und
+   Belegt-Text stecken ALLE in .fm-storage-spalte (Nutzerwunsch: alles
+   direkt unter dem Formelement, in dieser Reihenfolge, gleiche Breite wie
+   Eingabe+Dropdown). display:inline-flex ohne eigene Breite macht die
+   Spalte so breit wie ihr breitestes Kind (.fm-storage-eingabe) -
+   align-items:stretch (Flex-Spalten-Vorgabe) zieht die uebrigen Kinder
+   (ohne eigenes Breitenmass) exakt auf diese Breite, kein geratener
+   Pixelwert noetig. Die schreibgeschuetzte Anzeige (kein Eingabefeld) nutzt
+   .fm-storage-spalte NICHT - dort behaelt .fm-meter seine max-width von
+   oben. */
+.fm-storage-spalte {
+  display: inline-flex;
+  flex-direction: column;
+}
+
+.fm-storage-eingabe {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 /* ---------- Statusabzeichen ---------- */
@@ -2425,4 +2816,127 @@ code + .fm-btn-icon {
 
 .fm-login-card button:not([class]):hover {
   background: var(--fm-accent-strong);
+}
+
+/* ---------- Gerätestatus-Baum (miniserver.php, Übersicht-Reiter) ---------- */
+
+.fm-devicebaum-farbe {
+  width: 6px;
+  padding: 0 !important;
+}
+.fm-devicebaum-kat-bus        { background: #2563eb; }
+.fm-devicebaum-kat-tree       { background: #16a34a; }
+.fm-devicebaum-kat-air        { background: #9333ea; }
+.fm-devicebaum-kat-network    { background: #0891b2; }
+.fm-devicebaum-kat-tablet     { background: #ea580c; }
+.fm-devicebaum-kat-multimedia { background: #ca8a04; }
+.fm-devicebaum-kat-sonstiges  { background: var(--fm-border); }
+
+.fm-devicebaum-pfeil {
+  width: 28px;
+  text-align: center;
+}
+.fm-devicebaum-toggle {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 2px 5px;
+  color: inherit;
+  line-height: 1;
+}
+/* Rotiert das Dreieck statt es auszutauschen - dieselbe Technik wie die
+   Sortierpfeile in .fm-table (kein zweites Symbol laden/vorhalten). */
+.fm-devicebaum-toggle[aria-expanded="true"] {
+  display: inline-block;
+  transform: rotate(90deg);
+}
+
+/* ---------- Formulare: schmale Bildschirme ----------
+   Dieser Block MUSS ganz am Dateiende stehen, nicht direkt hinter der
+   Kopfzeile, wo er lange stand. Grund (per Chrome-DevTools an der echten
+   Seite nachgewiesen, Partner-Rueckmeldung "sieht auf dem Handy immer noch
+   genauso aus"): jede Regel hier setzt dieselbe Eigenschaft auf denselben
+   Klassenselektor wie die zugehoerige unbedingte Basisregel weiter oben in
+   dieser Datei (z.B. ".fm-form-label { flex-direction: row }" unter
+   "Formularzeilen") - GLEICHE Spezifitaet. Bei gleicher Spezifitaet
+   entscheidet die Reihenfolge im Text, nicht die Media Query: Stand der
+   Block VOR der Basisregel, gewann die Basisregel auf JEDEM Bildschirm,
+   auch wenn "@media (max-width: 640px)" zutraf - window.matchMedia() lieferte
+   ueberall "true", aber getComputedStyle() zeigte trotzdem "row"/"200px",
+   nie die hier gesetzten Werte. Am Ende der Datei kann keine Basisregel mehr
+   folgen, die das erneut ueberschreibt. */
+@media (max-width: 640px) {
+  .fm-main { padding: 16px; }
+  .fm-head { padding: 10px 16px; }
+  .fm-form-row { flex-direction: column; align-items: stretch; gap: 10px; }
+  .fm-form-label { flex-direction: column; align-items: stretch; gap: 4px; flex-basis: auto; }
+  /* Auf schmalen Bildschirmen steht die Beschriftung UEBER dem Feld statt
+     daneben - der 180px-Einzug des Hilfetexts (s.o.) haette dann keine
+     Entsprechung mehr. */
+  .fm-form-label + .fm-form-help { margin: 0; }
+  .fm-form-label-text { flex-basis: auto; }
+  /* "flex: 1 1 200px" auf .fm-form-control (s.u.) ist eine Breiten-Vorgabe
+     fuer die Desktop-Zeile (.fm-form-label als row). Sobald .fm-form-label
+     hier auf "column" kippt, ist die Hauptachse senkrecht - dieselbe 200px-
+     Basis wurde dann zur Mindesthoehe JEDES Feldes, ganz gleich ob darin ein
+     22px-Flipswitch oder ein Dropdown steckt (Partner-Rueckmeldung: "riesiger
+     Abstand vor und nach" genau solchen Feldern). .fm-form-label-text bekam
+     dieselbe Korrektur bereits oben - hier fehlte sie bisher. */
+  .fm-form-control { flex-basis: auto; }
+  /* Speicherplatz-Zeile (site.php, Reiter "Einstellungen"): Eingabe und
+     Dropdown liegen ohne Umbruch nebeneinander (.fm-storage-eingabe) - auf
+     schmalen Bildschirmen reicht die Breite dafuer nicht, das Dropdown lag
+     dann ausserhalb des sichtbaren Bereichs (Partner-Rueckmeldung, Handy).
+     Volle Breite + Umbruch statt der inline-flex-Inhaltsbreite von oben:
+     das Dropdown faellt bei Platzmangel in eine zweite Zeile statt seitlich
+     abgeschnitten zu werden. */
+  .fm-storage-spalte { width: 100%; }
+  .fm-storage-eingabe { flex-wrap: wrap; width: 100%; }
+  /* Dieselbe feste Breite wie .fm-input-tage (120px) reicht auf dem Handy
+     zusammen mit dem Label nicht immer aus - hier darf das Uhrzeitfeld auf
+     volle Breite wachsen (mit Deckel, eine Uhrzeit braucht keine 100%). */
+  .fm-form-control input[type="time"] { width: 100%; max-width: 160px; }
+  /* Derselbe Fehler wie bei .fm-form-control oben, hier bei
+     ".fm-form-row .fm-eingabe-mit-status { flex: 1 1 200px }" (weiter oben,
+     bewusst nur innerhalb von .fm-form-row wirksam - siehe Kommentar dort:
+     "in einem gewoehnlichen <label> ... eine gut 200px HOHE Box"). Genau
+     dieser Fall trat jetzt auch innerhalb von .fm-form-row selbst ein,
+     sobald DESSEN Hauptachse hier auf Mobil senkrecht wird: das rote/gruene
+     Status-Symbol beim Passwortfeld rutschte mit riesigem Abstand unter das
+     Eingabefeld (Partner-Rueckmeldung, "Neuen Nutzer anlegen"). */
+  .fm-form-row .fm-eingabe-mit-status { flex-basis: auto; }
+  /* .fm-table-eigenschaften (Reiter Lizenz/Sicherheit/Mailversand in
+     settings.php) hat table-layout:fixed mit einer FESTEN ersten Spalte von
+     260px (s.o.) - die schrumpft nie, auch nicht auf einem Telefon. Der
+     Lizenzschluessel in der zweiten Spalte blieb dadurch bei 500px
+     Fensterbreite ganze 89px breit, auf einem echten Handy entsprechend
+     schmaler - trotz word-break:break-all (.fm-code) faktisch nur noch ein
+     bis zwei Zeichen je Zeile (Partner-Rueckmeldung: "1 Buchstabe breit,
+     unendlich lang"). Statt die Spaltenbreite anzupassen (jeder Wert bliebe
+     dann trotzdem an eine feste Spaltenbreite gebunden) wird die Tabelle
+     hier zu einer gestapelten Liste - Beschriftung ueber dem Wert, wie bei
+     jedem anderen Formularfeld in diesem Block. */
+  .fm-table-eigenschaften,
+  .fm-table-eigenschaften tbody,
+  .fm-table-eigenschaften tr,
+  .fm-table-eigenschaften td {
+    display: block;
+    width: auto;
+  }
+  .fm-table-eigenschaften tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--fm-border);
+  }
+  .fm-table-eigenschaften tr:last-child {
+    border-bottom: none;
+  }
+  .fm-table-eigenschaften td {
+    border-bottom: none;
+    padding: 0;
+  }
+  .fm-table-eigenschaften td:first-child {
+    font-weight: 600;
+    padding-bottom: 4px;
+  }
 }

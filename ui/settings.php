@@ -1771,16 +1771,16 @@ function settings_seite_rendern(
 
             echo '<table class="fm-table" id="standort-tabelle"><thead><tr>'
                 . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.name')) . '</th>'
-                . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.status')) . '</th>'
-                . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.spalte_miniserver')) . '</th>'
+                . '<th class="fm-col-status">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.status')) . '</th>'
+                . '<th class="fm-col-miniserver">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.spalte_miniserver')) . '</th>'
                 . '<th data-nosort>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.aktionen')) . '</th></tr></thead><tbody>' . "\n";
             foreach ($standorteListe as $s) {
                 $sAktiv = ((string)$s['state'] === 'active');
 
                 echo '<tr class="' . ($sAktiv ? '' : 'fm-row-error') . '" data-status="' . FM\Ui\Layout::esc((string)$s['state']) . '">';
                 echo '<td>' . FM\Ui\Layout::esc((string)$s['name']) . '</td>';
-                echo '<td>' . FM\Ui\Layout::esc($sAktiv ? $aktivWortStandort : $deaktiviertWortStandort) . '</td>';
-                echo '<td>' . (int)$s['miniserver_anzahl'] . '</td>';
+                echo '<td class="fm-col-status">' . FM\Ui\Layout::esc($sAktiv ? $aktivWortStandort : $deaktiviertWortStandort) . '</td>';
+                echo '<td class="fm-col-miniserver">' . (int)$s['miniserver_anzahl'] . '</td>';
                 echo '<td>';
                 echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-standort-bearbeiten'
                     . ' data-standort-id="' . FM\Ui\Layout::esc((string)$s['id']) . '"'
@@ -1940,10 +1940,10 @@ function settings_seite_rendern(
 
         echo '<table class="fm-table" id="nutzer-tabelle"><thead><tr>'
             . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.name')) . '</th>'
-            . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.email')) . '</th>'
-            . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.rolle')) . '</th>'
-            . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.status')) . '</th>'
-            . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.zweiter_faktor_spalte')) . '</th>'
+            . '<th class="fm-col-email">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.email')) . '</th>'
+            . '<th class="fm-col-rolle">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.rolle')) . '</th>'
+            . '<th class="fm-col-status">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.status')) . '</th>'
+            . '<th class="fm-col-mfa">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.zweiter_faktor_spalte')) . '</th>'
             . '<th data-nosort>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.aktionen')) . '</th></tr></thead><tbody>' . "\n";
         foreach ($nutzerListe as $n) {
             $uid = (int)$n['id'];
@@ -1959,10 +1959,10 @@ function settings_seite_rendern(
             echo '<tr class="' . ($nAktiv ? '' : 'fm-row-error') . '" data-rolle="' . FM\Ui\Layout::esc($nRolle)
                 . '" data-status="' . FM\Ui\Layout::esc($nState) . '" data-mfa="' . FM\Ui\Layout::esc($mfaFilterWert) . '">';
             echo '<td>' . FM\Ui\Layout::esc($nName !== '' ? $nName : '-') . '</td>';
-            echo '<td>' . FM\Ui\Layout::esc((string)$n['email']) . '</td>';
-            echo '<td>' . FM\Ui\Layout::esc(isset($rollenLabels[$nRolle]) ? $rollenLabels[$nRolle] : $nRolle) . '</td>';
-            echo '<td>' . FM\Ui\Layout::esc($nAktiv ? $aktivWort : $deaktiviertWort) . '</td>';
-            echo '<td>' . FM\Ui\Layout::esc($mfa !== '' ? $mfa : $ausWort) . '</td>';
+            echo '<td class="fm-col-email">' . FM\Ui\Layout::esc((string)$n['email']) . '</td>';
+            echo '<td class="fm-col-rolle">' . FM\Ui\Layout::esc(isset($rollenLabels[$nRolle]) ? $rollenLabels[$nRolle] : $nRolle) . '</td>';
+            echo '<td class="fm-col-status">' . FM\Ui\Layout::esc($nAktiv ? $aktivWort : $deaktiviertWort) . '</td>';
+            echo '<td class="fm-col-mfa">' . FM\Ui\Layout::esc($mfa !== '' ? $mfa : $ausWort) . '</td>';
 
             echo '<td>';
             if ($istInhaber && $istSelbst) {

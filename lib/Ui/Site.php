@@ -113,6 +113,8 @@ final class Site
             'tunnel_offen'  => Events::tunnelOffen($pdo, $siteId),
 
             'schwere_je_msno' => Events::schwereJeMsno($pdo, $siteId),
+
+            'anzahl_je_msno'  => Events::anzahlJeMsno($pdo, $siteId),
         );
     }
 

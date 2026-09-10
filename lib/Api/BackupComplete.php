@@ -78,6 +78,6 @@ final class BackupComplete
         }
         $bs = new BackupStore($cfg['backup_dir']);
 
-        return Backup::complete($pdo, $bs, $siteId, $in, $now);
+        return Backup::complete($pdo, $bs, $siteId, $in, $now, $store->config($siteId), $cfg);
     }
 }

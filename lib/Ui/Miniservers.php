@@ -16,7 +16,7 @@ final class Miniservers
 {
 
     const SORT_SPALTEN = array(
-        'site_name', 'msno', 'name', 'serial', 'mstype', 'project',
+        'site_name', 'msno', 'name', 'serial', 'mstype', 'firmware', 'project',
         'last_seen', 'alter_s', 'zustand',
     );
 
@@ -33,7 +33,7 @@ final class Miniservers
     {
         $ms = $pdo->query(
             'SELECT m.site_id, s.name AS site_name, m.msno, m.name, m.serial, '
-            . 'm.mstype, m.project, m.reachable, m.last_seen, m.latitude, m.longitude '
+            . 'm.mstype, m.firmware, m.project, m.reachable, m.last_seen, m.latitude, m.longitude '
             . 'FROM fm_miniserver m JOIN fm_site s ON s.id = m.site_id '
             . 'ORDER BY s.name, m.msno'
         )->fetchAll();
@@ -51,6 +51,7 @@ final class Miniservers
                 'name'      => (string)$r['name'],
                 'serial'    => (string)$r['serial'],
                 'mstype'    => (string)$r['mstype'],
+                'firmware'  => (string)$r['firmware'],
                 'project'   => (string)$r['project'],
                 'reachable' => $reachable,
                 'last_seen' => $lastSeen,
@@ -83,6 +84,11 @@ final class Miniservers
         $ra = isset(self::$zustandsRang[$a]) ? self::$zustandsRang[$a] : 99;
         $rb = isset(self::$zustandsRang[$b]) ? self::$zustandsRang[$b] : 99;
         return ($ra <= $rb) ? $a : $b;
+    }
+
+    public static function geraetUrl(string $siteId, int $msno): string
+    {
+        return 'miniserver.php?' . http_build_query(array('site' => $siteId, 'msno' => $msno));
     }
 
     public static function filtern(array $rows, string $zustand): array

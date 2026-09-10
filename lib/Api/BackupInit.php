@@ -79,6 +79,6 @@ final class BackupInit
         $bs = new BackupStore($cfg['backup_dir']);
         $bs->ensure();
 
-        return Backup::init($pdo, $bs, $siteId, $in, $now);
+        return Backup::init($pdo, $bs, $siteId, $in, $now, $store->config($siteId), $cfg);
     }
 }

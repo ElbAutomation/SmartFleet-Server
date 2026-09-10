@@ -124,6 +124,24 @@ final class BackupStore
         return !is_dir($dir);
     }
 
+    public function sizeOf(string $siteId): int
+    {
+        $dir = $this->siteRoot($siteId);
+        if ($dir === '' || !is_dir($dir)) {
+            return 0;
+        }
+        $it = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)
+        );
+        $summe = 0;
+        foreach ($it as $datei) {
+            if ($datei->isFile()) {
+                $summe += $datei->getSize();
+            }
+        }
+        return $summe;
+    }
+
     public function stream(string $name): bool
     {
         $p = $this->path($name);

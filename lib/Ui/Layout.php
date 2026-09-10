@@ -61,6 +61,29 @@ final class Layout
         return '<span data-utc-ts="' . $ts . '"' . $fmtAttr . '>' . self::esc($text) . '</span>';
     }
 
+    public static function dezimal(float $wert, int $nachkommastellen = 1, ?string $sprache = null): string
+    {
+        $sprache = $sprache ?? Lang::aktuell();
+        $dezimalpunkt   = $sprache === 'de' ? ',' : '.';
+        $tausenderpunkt = $sprache === 'de' ? '.' : ',';
+        return number_format($wert, $nachkommastellen, $dezimalpunkt, $tausenderpunkt);
+    }
+
+    public static function groesse(int $bytes, int $nachkommastellen = 1, ?string $sprache = null): string
+    {
+        if ($bytes < 1024) {
+            return $bytes . ' B';
+        }
+        $einheiten = array('KB', 'MB', 'GB', 'TB');
+        $wert = (float)$bytes;
+        $i = -1;
+        do {
+            $wert /= 1024;
+            $i++;
+        } while ($wert >= 1024 && $i < count($einheiten) - 1);
+        return self::dezimal($wert, $nachkommastellen, $sprache) . ' ' . $einheiten[$i];
+    }
+
     public static function assetVersion(string $datei): string
     {
         $pfad = __DIR__ . '/../../ui/assets/' . $datei;
@@ -503,6 +526,28 @@ final class Layout
         );
 
         $inhalt = str_replace('#08120B', $farbe, $inhalt);
+        $cache[$schluessel] = $inhalt;
+        return $cache[$schluessel];
+    }
+
+    public static function deviceIconSvg(string $datei, int $groesse = 20): string
+    {
+        static $cache = array();
+        $schluessel = $datei . ':' . $groesse;
+        if (isset($cache[$schluessel])) {
+            return $cache[$schluessel];
+        }
+        $inhalt = @file_get_contents(__DIR__ . '/../../icons/' . $datei . '.svg');
+        if ($inhalt === false) {
+            $cache[$schluessel] = '';
+            return $cache[$schluessel];
+        }
+        $inhalt = preg_replace('/^<\?xml[^>]*\?>\s*/', '', $inhalt);
+        $inhalt = str_replace(
+            '<svg ',
+            '<svg width="' . $groesse . '" height="' . $groesse . '" style="display:block" ',
+            $inhalt
+        );
         $cache[$schluessel] = $inhalt;
         return $cache[$schluessel];
     }

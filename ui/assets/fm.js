@@ -122,6 +122,16 @@
                 aktualisiereBreadcrumbReiter(ziel, tab.textContent);
                 aktualisiereReiterInUrl(ziel);
                 planeAutoReload();
+
+                // Ein Diagramm (z.B. ECharts), das in einem zuvor
+                // unsichtbaren Reiter (display:none) initialisiert wurde,
+                // haelt eine Groesse von 0x0 - erst ein "richtiges"
+                // resize-Ereignis, NACHDEM der Reiter sichtbar ist, laesst
+                // es sich neu einpassen. Generisch statt spezifisch fuer
+                // ein Diagramm: jede Seite, die auf resize reagiert,
+                // profitiert davon, wenn ihr Reiter gerade erst sichtbar
+                // wurde.
+                window.dispatchEvent(new Event('resize'));
             });
         });
     }
@@ -340,6 +350,62 @@
         initNutzerModal();
         initStandortModal();
         initModalOeffner();
+        initCharts();
+        initDeviceTree();
+    }
+
+    /**
+     * Gauge-Diagramme (miniserver.php, Reiter "Uebersicht", fm-charts.js) -
+     * anders als die Karte (window.FMKarte.init(), einmalig) MUSS das bei
+     * JEDEM initInhalt()-Lauf erneut passieren: die Werte sind live, ein
+     * Auto-Reload liefert frische Zahlen im ausgetauschten <main>, aber
+     * darin enthaltene <script>-Tags fuehren sich selbst nicht erneut aus
+     * (weder inline noch mit src) - ohne diesen aktiven Re-Read blieben die
+     * Diagramme nach dem ersten Neuladen auf dem allerersten Wert stehen.
+     * Ohne den Datenblock (jede andere Seite) tut die Funktion nichts.
+     */
+    function initCharts() {
+        if (typeof window.FMCharts === 'undefined') {
+            return;
+        }
+
+        var el = document.getElementById('fm-uebersicht-gauges');
+        if (el) {
+            var daten = null;
+            try {
+                daten = JSON.parse(el.textContent);
+            } catch (e) { /* siehe unten - leer bleibt leer */ }
+            if (Array.isArray(daten)) {
+                daten.forEach(function (g) {
+                    if (g.typ === 'prozent') {
+                        window.FMCharts.prozentGauge(g.dom, g.wert, g.warn, g.fehler, g.einheit);
+                    } else if (g.typ === 'temperatur') {
+                        window.FMCharts.temperaturGauge(g.dom, g.wert, g.min, g.max, g.warn, g.fehler);
+                    } else if (g.typ === 'ring') {
+                        window.FMCharts.temperaturGauge(g.dom, g.wert, g.min, g.max, g.warn, g.fehler, g.einheit);
+                    } else if (g.typ === 'buspolar') {
+                        window.FMCharts.busPolar(g.dom, g.werte, g.kategorien, g.warn, g.fehler);
+                    }
+                });
+            }
+        }
+
+        // Verlaufs-Kacheln (miniserver.php, unter dem Live-Grid) - eigener
+        // Block, weil die Datenform eine andere ist als bei den Gauges oben
+        // (Zeitreihen statt ein einzelner Momentanwert) - dieselbe
+        // "muss bei jedem Auto-Reload neu gelesen werden"-Begruendung.
+        var elVerlauf = document.getElementById('fm-uebersicht-verlauf');
+        if (elVerlauf) {
+            var verlauf = null;
+            try {
+                verlauf = JSON.parse(elVerlauf.textContent);
+            } catch (e) { /* leer bleibt leer */ }
+            if (Array.isArray(verlauf)) {
+                verlauf.forEach(function (k) {
+                    window.FMCharts.verlaufMini(k.dom, k.serien);
+                });
+            }
+        }
     }
 
     /**
@@ -491,6 +557,55 @@
                     fallback(text);
                 }
             });
+        });
+    }
+
+    /**
+     * Klick auf den Aufklapp-Pfeil einer Gerätebaum-Zeile (miniserver.php,
+     * Uebersicht-Reiter): schaltet alle DIREKTEN Kinder sichtbar/unsichtbar
+     * (naechste Zeilen mit data-tiefe = eigene Tiefe + 1, bis eine Zeile mit
+     * data-tiefe <= eigener Tiefe kommt). Ein zugeklapptes Kind reisst seine
+     * eigenen Enkel mit (eigener Pfeil wird wieder auf "zu" gesetzt) - sonst
+     * blieben Enkel sichtbar, obwohl ihr direkter Elternknoten gerade
+     * verschwunden ist.
+     *
+     * Event-Delegation auf die Tabelle, nicht auf jeden Button einzeln - die
+     * Tabelle wird bei jedem initInhalt()-Lauf komplett neu aus dem HTML
+     * uebernommen (siehe dessen Kopfkommentar), doppeltes Binden ist damit
+     * ausgeschlossen.
+     */
+    function initDeviceTree() {
+        var tabelle = document.getElementById('fm-devicebaum');
+        if (!tabelle) {
+            return;
+        }
+        tabelle.addEventListener('click', function (ev) {
+            var btn = ev.target.closest('.fm-devicebaum-toggle');
+            if (!btn) {
+                return;
+            }
+            var zeile = btn.closest('tr');
+            var tiefe = parseInt(zeile.getAttribute('data-tiefe'), 10);
+            var aufklappen = btn.getAttribute('aria-expanded') !== 'true';
+            btn.setAttribute('aria-expanded', aufklappen ? 'true' : 'false');
+
+            var node = zeile.nextElementSibling;
+            while (node) {
+                var nodeTiefe = parseInt(node.getAttribute('data-tiefe'), 10);
+                if (isNaN(nodeTiefe) || nodeTiefe <= tiefe) {
+                    break;
+                }
+                if (nodeTiefe === tiefe + 1) {
+                    node.hidden = !aufklappen;
+                    if (!aufklappen) {
+                        var kindBtn = node.querySelector('.fm-devicebaum-toggle');
+                        if (kindBtn) {
+                            kindBtn.setAttribute('aria-expanded', 'false');
+                        }
+                    }
+                }
+                node = node.nextElementSibling;
+            }
         });
     }
 

@@ -50,7 +50,7 @@ final class Backup
         return preg_match($muster, $in[$k]) === 1 ? $in[$k] : '';
     }
 
-    public static function init(PDO $pdo, BackupStore $bs, string $siteId, array $in, int $now): array
+    public static function init(PDO $pdo, BackupStore $bs, string $siteId, array $in, int $now, array $config = array(), array $cfgFallback = array()): array
     {
         $g = self::guard($pdo);
         if (!$g['ok']) {
@@ -104,6 +104,12 @@ final class Backup
                 'upload' => (string)$l['id'],
                 'next'   => (int)$l['received'],
                 'known'  => 0));
+        }
+
+        if (!Storage::hatPlatz($bs, $siteId, $size, $config, $cfgFallback)) {
+            Storage::meldeAbgelehnt($pdo, $siteId, 'Sicherung abgelehnt', $now);
+            return array('status' => 507, 'data' => array(
+                'error' => 'quota_exceeded', 'message' => 'Speicherlimit erreicht.'));
         }
 
         self::sweep($pdo, $bs, $now);
@@ -186,7 +192,7 @@ final class Backup
         return array('status' => 200, 'data' => array('next' => $received + 1));
     }
 
-    public static function complete(PDO $pdo, BackupStore $bs, string $siteId, array $in, int $now): array
+    public static function complete(PDO $pdo, BackupStore $bs, string $siteId, array $in, int $now, array $config = array(), array $cfgFallback = array()): array
     {
         $id = self::feld($in, 'upload', '/\A[a-f0-9]{32}\z/');
         if ($id === '') {
@@ -238,6 +244,8 @@ final class Backup
         $pdo->prepare('DELETE FROM fm_backup_upload WHERE id = ?')->execute(array($id));
 
         $weg = self::prune($pdo, $bs, $siteId, (int)$u['msno'], self::keepFor($pdo, $siteId));
+
+        Storage::pruefeSchwellen($pdo, $bs, $siteId, $config, $cfgFallback, $now);
 
         return array('status' => 200, 'data' => array(
             'ok' => 1, 'name' => $name, 'pruned' => $weg));

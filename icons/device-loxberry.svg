@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="LoxBerry">
+<title>LoxBerry</title>
+<!--
+  Vereinfachtes LoxBerry-Symbol, keine Kopie von main_loxberry_logo.svg
+  (Nutzerentscheidung 2026-09-09): das Original hat einen einzelnen Pfad mit
+  rund 45.000 Zeichen - zu viel fuer ein 20px-Eck-Icon, das wegen des
+  404-Verhaltens dieses Webhosters bei .svg-Dateien inline in jede Seite
+  eingebettet werden muss. Bei 20px ist die Pfadfeinheit des Originals
+  ohnehin nicht mehr wahrnehmbar - eine Beerentraube aus Kreisen plus
+  angedeutetem Blattstiel in derselben Gruenfarbe wie das Original
+  (#6dac20) reicht als Wiedererkennungszeichen.
+-->
+<path d="M32 5c3 0 5 2 6 5-3-1-6-1-8 1 3 1 5 3 5 6-4-2-8-1-10 2 4 0 7 2 8 5-4-1-7 1-8 4"
+      fill="none" stroke="#6dac20" stroke-width="3" stroke-linecap="round"/>
+<g fill="#6dac20">
+<circle cx="24" cy="30" r="8"/>
+<circle cx="34" cy="26" r="8"/>
+<circle cx="42" cy="32" r="7.5"/>
+<circle cx="28" cy="40" r="8"/>
+<circle cx="38" cy="42" r="7.5"/>
+<circle cx="20" cy="42" r="6.5"/>
+<circle cx="46" cy="44" r="6"/>
+</g>
+</svg>

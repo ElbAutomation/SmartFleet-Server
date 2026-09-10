@@ -301,14 +301,20 @@ final class Store
             $controls = self::INT_UNSIGNED_MAX;
         }
 
+        $devicetree = (isset($info['devicetree']) && is_string($info['devicetree']) && $info['devicetree'] !== '')
+            ? $info['devicetree'] : null;
+        $devicetreeAt = ($devicetree !== null) ? $now : null;
+
         $st = $this->pdo->prepare(
             'INSERT INTO fm_miniserver '
-            . '(site_id,msno,name,serial,mstype,project,location,latitude,longitude,controls,reachable,last_seen) '
-            . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?) '
+            . '(site_id,msno,name,serial,mstype,firmware,project,location,latitude,longitude,controls,reachable,last_seen,devicetree,devicetree_at) '
+            . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) '
             . 'ON DUPLICATE KEY UPDATE name=VALUES(name), serial=VALUES(serial), '
-            . 'mstype=VALUES(mstype), project=VALUES(project), location=VALUES(location), '
+            . 'mstype=VALUES(mstype), firmware=VALUES(firmware), project=VALUES(project), location=VALUES(location), '
             . 'latitude=VALUES(latitude), longitude=VALUES(longitude), controls=VALUES(controls), '
-            . 'reachable=VALUES(reachable), last_seen=VALUES(last_seen)'
+            . 'reachable=VALUES(reachable), last_seen=VALUES(last_seen), '
+            . 'devicetree=COALESCE(VALUES(devicetree), devicetree), '
+            . 'devicetree_at=COALESCE(VALUES(devicetree_at), devicetree_at)'
         );
         $st->execute(array(
             $siteId,
@@ -316,6 +322,7 @@ final class Store
             self::strField($info['name'] ?? '', 190),
             self::strField($info['serial'] ?? '', 64),
             self::strField($info['mstype'] ?? '', 16),
+            self::strField($info['firmware'] ?? '', 32),
             self::strField($info['project'] ?? '', 190),
             self::strField($info['location'] ?? '', 190),
             self::coordField($info['latitude'] ?? null, -90, 90),
@@ -323,6 +330,8 @@ final class Store
             (int)$controls,
             !empty($info['reachable']) ? 1 : 0,
             $now,
+            $devicetree,
+            $devicetreeAt,
         ));
     }
 

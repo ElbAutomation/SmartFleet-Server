@@ -125,6 +125,10 @@ final class Sync
                     }
                     $info = (isset($m['ident']) && is_array($m['ident'])) ? $m['ident'] : array();
                     $info['reachable'] = !empty($m['reachable']) ? 1 : 0;
+
+                    if (isset($m['devtree']) && is_array($m['devtree'])) {
+                        $info['devicetree'] = json_encode($m['devtree']);
+                    }
                     $store->upsertMiniserver($siteId, (int)$msnoNum, $info, $now);
                 }
             }

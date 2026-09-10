@@ -34,6 +34,8 @@ final class Events
     const TUNNEL_URL_SRC    = 'tunnel_url';
     const TUNNEL_CLOSED_SRC = 'tunnel_closed';
 
+    const MSNO_SERVER = 9999;
+
     public static function bucket(int $ts): int
     {
         return $ts - ($ts % self::BUCKET_STEP);
@@ -138,17 +140,17 @@ final class Events
         return array('stored' => $stored, 'skipped' => $skipped);
     }
 
-    public static function note(PDO $pdo, string $siteId, string $sev, string $src, string $msg, int $now): void
+    public static function note(PDO $pdo, string $siteId, string $sev, string $src, string $msg, int $now, int $msno = 0): void
     {
         $src = mb_substr($src, 0, self::SRC_MAX, 'UTF-8');
         $msg = mb_substr($msg, 0, self::MSG_MAX, 'UTF-8');
         $bucket = self::bucket($now);
         $up = $pdo->prepare(
             'INSERT INTO fm_event (site_id,ts,last_ts,bucket,sev,src,msno,msg,n,created_at) '
-            . 'VALUES (?,?,?,?,?,?,0,?,1,?) '
+            . 'VALUES (?,?,?,?,?,?,?,?,1,?) '
             . 'ON DUPLICATE KEY UPDATE n = n + 1, last_ts = GREATEST(last_ts, VALUES(last_ts)), quittiert = 0'
         );
-        $up->execute(array($siteId, $now, $now, $bucket, $sev, $src, $msg, $now));
+        $up->execute(array($siteId, $now, $now, $bucket, $sev, $src, $msno, $msg, $now));
     }
 
     public static function tunnelOffen(PDO $pdo, string $siteId): bool
@@ -175,6 +177,25 @@ final class Events
         $out = array();
         foreach ($st->fetchAll() as $row) {
             $out[(int)$row['msno']] = ((int)$row['rang'] === 0) ? 'error' : 'warn';
+        }
+        return $out;
+    }
+
+    public static function anzahlJeMsno(PDO $pdo, string $siteId): array
+    {
+        $st = $pdo->prepare(
+            "SELECT msno, sev, COUNT(*) AS n FROM fm_event "
+            . "WHERE site_id = ? AND sev IN ('error','warn') AND quittiert = 0 "
+            . "GROUP BY msno, sev"
+        );
+        $st->execute(array($siteId));
+        $out = array();
+        foreach ($st->fetchAll() as $row) {
+            $msno = (int)$row['msno'];
+            if (!isset($out[$msno])) {
+                $out[$msno] = array('error' => 0, 'warn' => 0);
+            }
+            $out[$msno][(string)$row['sev']] = (int)$row['n'];
         }
         return $out;
     }

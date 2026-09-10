@@ -8,7 +8,7 @@ require_once __DIR__ . '/../../lib/ErrorHandler.php';
 FM\ErrorHandler::install();
 date_default_timezone_set('UTC');
 
-foreach (array('B64','Ed','Cert','Roots','Sig','Config','Request','Reply','Db','Store','BackupStore','Backup') as $m) {
+foreach (array('B64','Ed','Cert','Roots','Sig','Config','Request','Reply','Db','Store','BackupStore','Events','Storage','Backup') as $m) {
     require_once __DIR__ . '/../../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../../lib/Api/BackupComplete.php';

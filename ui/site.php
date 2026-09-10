@@ -11,7 +11,7 @@ FM\ErrorHandler::install('html');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Metrics', 'Events', 'Rollen') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Metrics', 'Events', 'Rollen', 'BackupStore', 'Storage') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -96,24 +96,49 @@ function site_zeitplan_parse(?string $cron): array
     );
 }
 
+function site_storage_vorbelegung(?int $limitBytes): array
+{
+    if ($limitBytes === null || $limitBytes <= 0) {
+        return array('', 'GB');
+    }
+    $gb = 1024 * 1024 * 1024;
+    $mb = 1024 * 1024;
+    if ($limitBytes % $gb === 0) {
+        return array((string)((int)($limitBytes / $gb)), 'GB');
+    }
+    return array((string)round($limitBytes / $mb, 3), 'MB');
+}
+
+function site_storage_unterhalb_html(int $belegt, ?int $limitBytes, bool $mitLeerHinweis): string
+{
+    $html = '';
+    if ($mitLeerHinweis) {
+        $html .= '<span class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('site.speicher_leer_hinweis')) . '</span>' . "\n";
+    }
+    if ($limitBytes === null || $limitBytes <= 0) {
+        $html .= '<span class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t(
+            'site.speicher_belegt_unbegrenzt', FM\Ui\Layout::groesse($belegt)
+        )) . '</span>' . "\n";
+        return $html;
+    }
+    $prozent = min(100.0, max(0.0, ($belegt / $limitBytes) * 100.0));
+    $klasse = 'fm-meter-bar';
+    if ($prozent >= (100.0 - FM\Storage::ERROR_FREI_PROZENT)) {
+        $klasse .= ' fm-meter-danger';
+    } elseif ($prozent >= (100.0 - FM\Storage::WARN_FREI_PROZENT)) {
+        $klasse .= ' fm-meter-warn';
+    }
+    $html .= '<div class="fm-meter"><div class="' . $klasse . '" style="width:'
+        . FM\Ui\Layout::esc(sprintf('%.1f', $prozent)) . '%"></div></div>' . "\n";
+    $html .= '<span class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t(
+        'site.speicher_balken_text', FM\Ui\Layout::groesse($belegt), FM\Ui\Layout::groesse($limitBytes)
+    )) . '</span>' . "\n";
+    return $html;
+}
+
 function site_geraet_name(int $msno, array $namen): string
 {
     return isset($namen[$msno]) ? $namen[$msno] : FM\Lang::t('site.geraet_unbekannt', $msno);
-}
-
-function site_groesse_menschlich(int $bytes): string
-{
-    if ($bytes < 1024) {
-        return $bytes . ' B';
-    }
-    $einheiten = array('KB', 'MB', 'GB', 'TB');
-    $wert = (float)$bytes;
-    $i = -1;
-    do {
-        $wert /= 1024;
-        $i++;
-    } while ($wert >= 1024 && $i < count($einheiten) - 1);
-    return sprintf('%.1f %s', $wert, $einheiten[$i]);
 }
 
 function site_quelle_label(string $src): string
@@ -125,6 +150,10 @@ function site_quelle_label(string $src): string
         'tunnel_url'     => 'site.quelle_tunnel',
         'tunnel_closed'  => 'site.quelle_tunnel',
         'healthcheck'    => 'site.quelle_healthcheck',
+        'storage'        => 'site.quelle_storage',
+        FM\Metrics::EVENT_SRC_CPU      => 'site.quelle_ms_cpu',
+        FM\Metrics::EVENT_SRC_SPEICHER => 'site.quelle_ms_speicher',
+        FM\Metrics::EVENT_SRC_TEMP     => 'site.quelle_ms_temp',
     );
     return isset($kanal[$src]) ? FM\Lang::t($kanal[$src]) : $src;
 }
@@ -209,6 +238,29 @@ function site_ms_tile_icon(string $zustand): string
     }
 }
 
+function site_ms_gruende_tooltip(string $zustand, ?int $alterS, bool $reachable, int $fehlerN, int $warnN): string
+{
+    if ($zustand === 'ok') {
+        return '';
+    }
+    if ($zustand === 'info') {
+        return FM\Lang::t('site.grund_info');
+    }
+    $texte = array();
+    if ($alterS !== null && $alterS > FM\Ui\Fleet::STALE_S) {
+        $texte[] = FM\Lang::t('site.grund_heartbeat');
+    } elseif (!$reachable) {
+        $texte[] = FM\Lang::t('site.grund_nicht_erreichbar');
+    }
+    if ($fehlerN > 0) {
+        $texte[] = FM\Lang::t('fleet.grund_fehler', $fehlerN);
+    }
+    if ($warnN > 0) {
+        $texte[] = FM\Lang::t('fleet.grund_warn_meldung', $warnN);
+    }
+    return implode("\n", $texte);
+}
+
 function site_verbindung_zustand(?int $alterS): array
 {
 
@@ -286,6 +338,10 @@ function site_msg_banner(string $code, int $anzahl = 0): array
             return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_meldungen_retention_gespeichert'));
         case 'retention_ungueltig':
             return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_retention_ungueltig'));
+        case 'storage_gespeichert':
+            return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_storage_gespeichert'));
+        case 'storage_ungueltig':
+            return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_storage_ungueltig'));
         case 'gesperrt':
             return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_gesperrt'));
         case 'backup_zeitplan_gespeichert':
@@ -429,6 +485,8 @@ function site_seite_rendern(
 
     $schwereJeMsno = $daten['schwere_je_msno'];
 
+    $anzahlJeMsno = $daten['anzahl_je_msno'];
+
     $msZeilen = array();
     foreach ($daten['inventar'] as $m) {
         $lastSeen  = ($m['last_seen'] !== null) ? (int)$m['last_seen'] : null;
@@ -440,14 +498,16 @@ function site_seite_rendern(
             $zustand = FM\Ui\Miniservers::schlechterer($zustand, $schwereJeMsno[$msno]);
         }
         $msZeilen[] = array(
-            'msno'    => $msno,
-            'name'    => (string)$m['name'],
-            'serial'  => (string)$m['serial'],
-            'project' => (string)$m['project'],
-            'alter_s' => $alterS,
-            'zustand' => $zustand,
-            'lat'     => ($m['latitude']  !== null) ? (float)$m['latitude']  : null,
-            'lon'     => ($m['longitude'] !== null) ? (float)$m['longitude'] : null,
+            'msno'      => $msno,
+            'name'      => (string)$m['name'],
+            'serial'    => (string)$m['serial'],
+            'firmware'  => (string)$m['firmware'],
+            'project'   => (string)$m['project'],
+            'alter_s'   => $alterS,
+            'reachable' => $reachable,
+            'zustand'   => $zustand,
+            'lat'       => ($m['latitude']  !== null) ? (float)$m['latitude']  : null,
+            'lon'       => ($m['longitude'] !== null) ? (float)$m['longitude'] : null,
         );
     }
 
@@ -459,7 +519,7 @@ function site_seite_rendern(
     $lbName = ($site['loxberry_name'] !== null && $site['loxberry_name'] !== '')
         ? $site['loxberry_name'] : 'LoxBerry';
 
-    $geraeteNamen = array(0 => $lbName);
+    $geraeteNamen = array(0 => $lbName, FM\Events::MSNO_SERVER => FM\Lang::t('site.geraet_server'));
     foreach ($msZeilen as $msZeile) {
         $geraeteNamen[$msZeile['msno']] = $msZeile['name'];
     }
@@ -494,6 +554,8 @@ function site_seite_rendern(
     echo '<div class="fm-uebersicht-grid">' . "\n";
 
     echo '<div class="fm-systemstatus fm-systemstatus-' . $verbindung['klasse'] . '">' . "\n";
+    echo '<span class="fm-systemstatus-pin" title="' . FM\Ui\Layout::esc(FM\Lang::t('common.standort')) . '">'
+        . FM\Ui\Layout::deviceIconSvg('pin-standort', 31) . '</span>' . "\n";
     echo '<div class="fm-systemstatus-label">' . FM\Ui\Layout::esc(FM\Lang::t('site.systemstatus_label')) . '</div>' . "\n";
     echo '<div class="fm-systemstatus-mitte">' . "\n";
     echo '<span class="fm-systemstatus-icon" aria-hidden="true">' . site_verbindung_icon($verbindung['klasse']) . '</span>' . "\n";
@@ -531,27 +593,43 @@ function site_seite_rendern(
     echo '<table class="fm-table"><thead><tr>'
         . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('common.label_zustand')) . '</th>'
         . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_geraet')) . '</th>'
+
+        . '<th class="fm-num" data-sort-dir="asc">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_ms_nummer')) . '</th>'
         . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_seriennummer')) . '</th>'
+        . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_firmware')) . '</th>'
         . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_projekt')) . '</th>'
         . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('common.zuletzt_gesehen')) . '</th>'
         . '</tr></thead><tbody>' . "\n";
 
+    $lbAnzahl = isset($anzahlJeMsno[0]) ? $anzahlJeMsno[0] : array('error' => 0, 'warn' => 0);
+    $lbTooltip = site_ms_gruende_tooltip($lbZustand, $site['alter_s'], true, $lbAnzahl['error'], $lbAnzahl['warn']);
+    $lbTooltipAttr = ($lbTooltip !== '') ? ' title="' . FM\Ui\Layout::esc($lbTooltip) . '"' : '';
     echo '<tr>';
-    echo '<td><span class="fm-badge ' . site_ms_badge_klasse($lbZustand) . '">'
+    echo '<td><span class="fm-badge ' . site_ms_badge_klasse($lbZustand) . '"' . $lbTooltipAttr . '>'
         . FM\Ui\Layout::esc(site_ms_zustand_label($lbZustand)) . '</span></td>';
-    echo '<td>' . FM\Ui\Layout::esc($lbName) . '</td><td>-</td><td>-</td>';
+
+    echo '<td><a href="' . FM\Ui\Layout::esc(FM\Ui\Miniservers::geraetUrl($site['id'], 0)) . '">'
+        . FM\Ui\Layout::esc($lbName) . '</a></td><td class="fm-num">-</td><td>-</td><td>-</td><td>-</td>';
     echo '<td>' . FM\Ui\Layout::esc(site_alter_text($site['alter_s'])) . '</td>';
     echo '</tr>' . "\n";
 
     if (empty($msZeilen)) {
-        echo '<tr><td colspan="5">' . FM\Ui\Layout::esc(FM\Lang::t('site.kein_miniserver_angemeldet')) . '</td></tr>' . "\n";
+        echo '<tr><td colspan="7">' . FM\Ui\Layout::esc(FM\Lang::t('site.kein_miniserver_angemeldet')) . '</td></tr>' . "\n";
     } else {
         foreach ($msZeilen as $msZeile) {
+            $msAnzahl = isset($anzahlJeMsno[$msZeile['msno']]) ? $anzahlJeMsno[$msZeile['msno']] : array('error' => 0, 'warn' => 0);
+            $msTooltip = site_ms_gruende_tooltip(
+                $msZeile['zustand'], $msZeile['alter_s'], $msZeile['reachable'], $msAnzahl['error'], $msAnzahl['warn']
+            );
+            $msTooltipAttr = ($msTooltip !== '') ? ' title="' . FM\Ui\Layout::esc($msTooltip) . '"' : '';
             echo '<tr>';
-            echo '<td><span class="fm-badge ' . site_ms_badge_klasse($msZeile['zustand']) . '">'
+            echo '<td><span class="fm-badge ' . site_ms_badge_klasse($msZeile['zustand']) . '"' . $msTooltipAttr . '>'
                 . FM\Ui\Layout::esc(site_ms_zustand_label($msZeile['zustand'])) . '</span></td>';
-            echo '<td>' . FM\Ui\Layout::esc($msZeile['name']) . '</td>';
+            echo '<td><a href="' . FM\Ui\Layout::esc(FM\Ui\Miniservers::geraetUrl($site['id'], (int)$msZeile['msno'])) . '">'
+                . FM\Ui\Layout::esc($msZeile['name']) . '</a></td>';
+            echo '<td class="fm-num">' . (int)$msZeile['msno'] . '</td>';
             echo '<td>' . FM\Ui\Layout::esc($msZeile['serial']) . '</td>';
+            echo '<td>' . FM\Ui\Layout::esc($msZeile['firmware']) . '</td>';
             echo '<td>' . FM\Ui\Layout::esc($msZeile['project']) . '</td>';
             echo '<td>' . FM\Ui\Layout::esc(site_alter_text($msZeile['alter_s'])) . '</td>';
             echo '</tr>' . "\n";
@@ -749,19 +827,21 @@ function site_seite_rendern(
             echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('site.keine_backups')) . '</p>' . "\n";
         } else {
 
-            echo '<table class="fm-table"><thead><tr>'
+            echo '<table class="fm-table" id="backups-tabelle"><thead><tr>'
                 . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_miniserver')) . '</th>'
+                . '<th class="fm-col-msno fm-num">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_ms_nummer')) . '</th>'
                 . '<th data-sort-dir="desc">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_zeitpunkt')) . '</th>'
-                . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_groesse')) . '</th>'
-                . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_dateien')) . '</th>'
+                . '<th class="fm-col-groesse">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_groesse')) . '</th>'
+                . '<th class="fm-col-dateien">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_dateien')) . '</th>'
                 . '<th data-nosort>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_aktionen')) . '</th></tr></thead><tbody>' . "\n";
             foreach ($daten['backups'] as $b) {
                 $downloadHref = 'download.php?' . http_build_query(array('id' => (int)$b['id']));
                 echo '<tr>';
                 echo '<td>' . FM\Ui\Layout::esc(site_geraet_name((int)$b['msno'], $geraeteNamen)) . '</td>';
+                echo '<td class="fm-col-msno fm-num">' . (int)$b['msno'] . '</td>';
                 echo '<td>' . FM\Ui\Layout::zeit((int)$b['ts']) . '</td>';
-                echo '<td class="fm-num">' . FM\Ui\Layout::esc(site_groesse_menschlich((int)$b['size'])) . '</td>';
-                echo '<td class="fm-num">' . (int)$b['files'] . '</td>';
+                echo '<td class="fm-col-groesse fm-num">' . FM\Ui\Layout::esc(FM\Ui\Layout::groesse((int)$b['size'])) . '</td>';
+                echo '<td class="fm-col-dateien fm-num">' . (int)$b['files'] . '</td>';
 
                 echo '<td>';
                 echo '<a class="fm-btn-icon-aktion fm-btn-sekundaer" href="' . FM\Ui\Layout::esc($downloadHref) . '" '
@@ -992,6 +1072,45 @@ function site_seite_rendern(
         echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t($logsAktuell ? 'common.ja' : 'common.nein')) . '</p>' . "\n";
         echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('site.retention_keine_berechtigung')) . '</p>' . "\n";
     }
+
+    echo '<hr>' . "\n";
+    echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('site.h3_speicher')) . '</h3>' . "\n";
+    echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('site.speicher_hinweis')) . '</p>' . "\n";
+    $storageGesperrt = FM\Storage::locked($cfgFallback);
+    $storageLimit    = FM\Storage::limitFor($config, $cfgFallback);
+    $storageBelegt   = isset($daten['einstellungen']['belegt']) ? (int)$daten['einstellungen']['belegt'] : 0;
+
+    if ($storageGesperrt) {
+        echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('site.retention_gesperrt_hinweis')) . '</p>' . "\n";
+    }
+    if ($storageGesperrt || !FM\Rollen::darf($user, 'administrator')) {
+        echo '<p class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('site.speicher_label')) . '</p>' . "\n";
+        echo '<p>' . FM\Ui\Layout::esc($storageLimit !== null
+            ? FM\Ui\Layout::groesse($storageLimit) : FM\Lang::t('site.speicher_unbegrenzt')) . '</p>' . "\n";
+        echo site_storage_unterhalb_html($storageBelegt, $storageLimit, false);
+        if (!$storageGesperrt) {
+            echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('site.retention_keine_berechtigung')) . '</p>' . "\n";
+        }
+    } else {
+        list($storageVorWert, $storageVorEinheit) = site_storage_vorbelegung($storageLimit);
+        echo '<form method="post" action="action.php" class="fm-form-row">' . "\n";
+        echo '<input type="hidden" name="aktion" value="storage_speichern">' . "\n";
+        echo '<input type="hidden" name="site" value="' . FM\Ui\Layout::esc($site['id']) . '">' . "\n";
+        echo '<input type="hidden" name="csrf" value="' . FM\Ui\Layout::esc($csrf) . '">' . "\n";
+        echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('site.speicher_label')) . '</span>'
+            . '<span class="fm-form-control"><span class="fm-storage-spalte">'
+            . '<span class="fm-storage-eingabe"><input type="number" class="fm-input-tage" name="storage_wert" min="0" step="0.001" value="'
+            . FM\Ui\Layout::esc($storageVorWert) . '">'
+            . '<select name="storage_einheit">'
+            . '<option value="MB"' . ($storageVorEinheit === 'MB' ? ' selected' : '') . '>' . FM\Ui\Layout::esc(FM\Lang::t('site.einheit_mb')) . '</option>'
+            . '<option value="GB"' . ($storageVorEinheit === 'GB' ? ' selected' : '') . '>' . FM\Ui\Layout::esc(FM\Lang::t('site.einheit_gb')) . '</option>'
+            . '</select></span>'
+            . site_storage_unterhalb_html($storageBelegt, $storageLimit, true)
+            . '</span></span></label>' . "\n";
+        echo '<button type="submit" class="fm-btn">' . FM\Ui\Layout::esc(FM\Lang::t('kopf.speichern')) . '</button>' . "\n";
+        echo '</form>' . "\n";
+    }
+
     echo '</div>' . "\n";
 
     echo '</div>' . "\n";
@@ -1017,6 +1136,11 @@ if (!defined('FM_UI_TESTMODUS')) {
 
     $now   = time();
     $daten = FM\Ui\Site::daten($pdo, $siteId, $now);
+
+    if (!empty($daten['site'])) {
+        $bsGroesse = new FM\BackupStore(isset($cfg['backup_dir']) && is_string($cfg['backup_dir']) ? $cfg['backup_dir'] : '');
+        $daten['einstellungen']['belegt'] = $bsGroesse->sizeOf($siteId);
+    }
 
     if (empty($daten['site'])) {
         http_response_code(404);

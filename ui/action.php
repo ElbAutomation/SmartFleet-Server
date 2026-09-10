@@ -12,7 +12,7 @@ FM\ErrorHandler::install('html');
 date_default_timezone_set('UTC');
 
 foreach (array('Config', 'Db', 'Auth', 'Session', 'Store', 'Audit', 'Rollen', 'Challenge',
-               'Alarm', 'Events', 'Metrics') as $m) {
+               'Alarm', 'Events', 'Metrics', 'BackupStore', 'Storage') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -256,6 +256,73 @@ function meldungen_retention_entscheiden(
     $config = $store->config($siteId);
     $config['event_retention_days'] = (int)$tage;
     $store->setConfig($siteId, $config, $now);
+
+    return array('ok' => true, 'code' => '');
+}
+
+function storage_entscheiden(
+    PDO $pdo,
+    array $chk,
+    string $csrfSoll,
+    string $csrfIst,
+    array $wer,
+    string $siteId,
+    string $wert,
+    string $einheit,
+    array $cfgFallback,
+    int $now
+): array {
+    $nein = function (string $code): array {
+        return array('ok' => false, 'code' => $code);
+    };
+
+    if (!FM\Ui\Layout::sessionOk($chk)) {
+        return $nein('sitzung');
+    }
+    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+        return $nein('csrf');
+    }
+
+    $store = new FM\Store($pdo);
+    $site  = $store->siteById($siteId);
+    if (empty($site)) {
+        return $nein('standort');
+    }
+
+    if (FM\Storage::locked($cfgFallback)) {
+        return $nein('gesperrt');
+    }
+
+    $bytes = null;
+    if ($wert !== '') {
+        if (!is_numeric($wert) || ($einheit !== 'MB' && $einheit !== 'GB')) {
+            return $nein('storage_ungueltig');
+        }
+        $faktor = ($einheit === 'GB') ? (1024 * 1024 * 1024) : (1024 * 1024);
+        $bytes = (int)round((float)$wert * $faktor);
+        if ($bytes <= 0) {
+            return $nein('storage_ungueltig');
+        }
+    }
+
+    FM\Audit::log($pdo, $wer, 'storage_config', $siteId, ($bytes !== null ? (string)$bytes : 'unbegrenzt'), $now);
+
+    if (!FM\Rollen::darf($wer, 'administrator')) {
+        return $nein('berechtigung');
+    }
+
+    $config = $store->config($siteId);
+    if ($bytes === null) {
+        unset($config[FM\Storage::CONFIG_KEY]);
+    } else {
+        $config[FM\Storage::CONFIG_KEY] = $bytes;
+    }
+    $store->setConfig($siteId, $config, $now);
+
+    $bsStorage = new FM\BackupStore(
+        isset($cfgFallback['backup_dir']) && is_string($cfgFallback['backup_dir']) ? $cfgFallback['backup_dir'] : ''
+    );
+    FM\Storage::pruefeSchwellen($pdo, $bsStorage, $siteId, $config, $cfgFallback, $now);
 
     return array('ok' => true, 'code' => '');
 }
@@ -529,6 +596,10 @@ if (!defined('FM_ACTION_TESTMODUS')) {
     $meldungenRetentionSpeichern = isset($_POST['aktion']) && $_POST['aktion'] === 'meldungen_retention_speichern';
     $meldungenRetentionTage      = isset($_POST['meldungen_retention_tage']) ? (string)$_POST['meldungen_retention_tage'] : '';
 
+    $storageSpeichern = isset($_POST['aktion']) && $_POST['aktion'] === 'storage_speichern';
+    $storageWert       = isset($_POST['storage_wert']) ? (string)$_POST['storage_wert'] : '';
+    $storageEinheit    = isset($_POST['storage_einheit']) ? (string)$_POST['storage_einheit'] : '';
+
     $backupZeitplanSpeichern = isset($_POST['aktion']) && $_POST['aktion'] === 'backup_zeitplan_speichern';
     $backupZeitplanAktiv     = isset($_POST['zeitplan_aktiv']) && $_POST['zeitplan_aktiv'] === '1';
     $backupZeitplanUhrzeit   = isset($_POST['zeitplan_uhrzeit']) ? (string)$_POST['zeitplan_uhrzeit'] : '';
@@ -599,6 +670,13 @@ if (!defined('FM_ACTION_TESTMODUS')) {
             $meldungenRetentionTage, $cfg, $now
         );
         $erfolgCode = 'meldungen_retention_gespeichert';
+        $zielTab    = 'einstellungen';
+    } elseif ($storageSpeichern) {
+        $ergebnis = storage_entscheiden(
+            $pdo, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId,
+            $storageWert, $storageEinheit, $cfg, $now
+        );
+        $erfolgCode = 'storage_gespeichert';
         $zielTab    = 'einstellungen';
     } elseif ($backupZeitplanSpeichern) {
         $ergebnis = backup_zeitplan_entscheiden(

@@ -11,11 +11,12 @@ namespace FM;
 use PDO;
 
 require_once __DIR__ . '/Store.php';
+require_once __DIR__ . '/Events.php';
 
 final class Metrics
 {
     const HIST_KEYS = array(
-        'sys_cpu' => 1, 'sys_heap_free' => 1,
+        'sys_cpu' => 1, 'sys_heap_used' => 1,
 
         'sys_temperature' => 1, 'sys_temperature_stm32' => 1,
         'bus_receiveerrors' => 1, 'bus_frameerrors' => 1,
@@ -251,6 +252,8 @@ final class Metrics
                         $r = self::one($upLive, $upHist, $siteId, 'ms', $msno, $k, $v, $ts, $b, $count, $histKeys);
                         $live += $r[0]; $hist += $r[1]; $skipped += $r[2];
                     }
+
+                    self::pruefeGeraeteSchwellen($pdo, $siteId, $msno, self::miniserverWerte($m['v']), $now);
                 }
             } elseif (isset($s['ms'])) {
                 $skipped++;
@@ -259,6 +262,106 @@ final class Metrics
 
         return array('live' => $live, 'hist' => $hist, 'skipped' => $skipped,
                      'records' => $records);
+    }
+
+    const GERAETE_GRENZEN = array(
+        'cpu'      => array('warn' => 60, 'fehler' => 80),
+        'speicher' => array('warn' => 80, 'fehler' => 95),
+        'temp'     => array('min' => 0, 'max' => 100, 'warn' => 65, 'fehler' => 80),
+        'bus'      => array('warn' => 5, 'fehler' => 20),
+    );
+
+    const EVENT_SRC_CPU          = 'ms_cpu';
+    const EVENT_SRC_SPEICHER     = 'ms_speicher';
+    const EVENT_SRC_TEMP         = 'ms_temp';
+    const EVENT_SRC_BUS_RECEIVE  = 'ms_bus_receive';
+    const EVENT_SRC_BUS_FRAME    = 'ms_bus_frame';
+    const EVENT_SRC_BUS_OVERRUN  = 'ms_bus_overrun';
+    const EVENT_SRC_BUS_PARITY   = 'ms_bus_parity';
+
+    public static function miniserverWerte(array $v): array
+    {
+        $cpu = isset($v['sys_cpu']) && is_numeric($v['sys_cpu']) ? (float)$v['sys_cpu'] : null;
+
+        $genutzt = isset($v['sys_heap_used'])  && is_numeric($v['sys_heap_used'])  ? (float)$v['sys_heap_used']  : null;
+        $gesamt  = isset($v['sys_heap_total']) && is_numeric($v['sys_heap_total']) ? (float)$v['sys_heap_total'] : null;
+
+        $speicher = ($genutzt !== null && $gesamt !== null && $gesamt > 0)
+            ? round(($genutzt / $gesamt) * 100, 1) : null;
+
+        $speicherMb = ($genutzt !== null) ? round($genutzt / 1024, 1) : null;
+
+        $temp = null;
+        $tempQuelle = null;
+        if (isset($v['sys_temperature']) && is_numeric($v['sys_temperature'])) {
+            $temp = (float)$v['sys_temperature'];
+            $tempQuelle = 'sys_temperature';
+        } elseif (isset($v['sys_temperature_stm32']) && is_numeric($v['sys_temperature_stm32'])) {
+            $temp = (float)$v['sys_temperature_stm32'];
+            $tempQuelle = 'sys_temperature_stm32';
+        }
+
+        $busReceive = isset($v['bus_receiveerrors']) && is_numeric($v['bus_receiveerrors']) ? (float)$v['bus_receiveerrors'] : null;
+        $busFrame   = isset($v['bus_frameerrors'])   && is_numeric($v['bus_frameerrors'])   ? (float)$v['bus_frameerrors']   : null;
+        $busOverrun = isset($v['bus_overruns'])      && is_numeric($v['bus_overruns'])      ? (float)$v['bus_overruns']      : null;
+        $busParity  = isset($v['bus_parityerrors'])  && is_numeric($v['bus_parityerrors'])  ? (float)$v['bus_parityerrors']  : null;
+
+        return array(
+            'cpu' => $cpu, 'speicher_pct' => $speicher, 'speicher_mb' => $speicherMb, 'temp' => $temp, 'temp_quelle' => $tempQuelle,
+            'bus_receive' => $busReceive, 'bus_frame' => $busFrame, 'bus_overrun' => $busOverrun, 'bus_parity' => $busParity,
+        );
+    }
+
+    public static function pruefeGeraeteSchwellen(PDO $pdo, string $siteId, int $msno, array $werte, int $now): void
+    {
+        if ($werte['cpu'] !== null) {
+            self::pruefeEinzelneSchwelle(
+                $pdo, $siteId, $msno, self::EVENT_SRC_CPU, $werte['cpu'], self::GERAETE_GRENZEN['cpu'], 'CPU-Auslastung', '%', $now
+            );
+        }
+        if ($werte['speicher_pct'] !== null) {
+            self::pruefeEinzelneSchwelle(
+                $pdo, $siteId, $msno, self::EVENT_SRC_SPEICHER, $werte['speicher_pct'], self::GERAETE_GRENZEN['speicher'], 'Speicherbelegung', '%', $now
+            );
+        }
+        if ($werte['temp'] !== null) {
+            self::pruefeEinzelneSchwelle(
+                $pdo, $siteId, $msno, self::EVENT_SRC_TEMP, $werte['temp'], self::GERAETE_GRENZEN['temp'], 'CPU-Temperatur', ' °C', $now
+            );
+        }
+
+        if ($werte['bus_receive'] !== null) {
+            self::pruefeEinzelneSchwelle(
+                $pdo, $siteId, $msno, self::EVENT_SRC_BUS_RECEIVE, $werte['bus_receive'], self::GERAETE_GRENZEN['bus'], 'Receive Errors', '', $now
+            );
+        }
+        if ($werte['bus_frame'] !== null) {
+            self::pruefeEinzelneSchwelle(
+                $pdo, $siteId, $msno, self::EVENT_SRC_BUS_FRAME, $werte['bus_frame'], self::GERAETE_GRENZEN['bus'], 'Frame Errors', '', $now
+            );
+        }
+        if ($werte['bus_overrun'] !== null) {
+            self::pruefeEinzelneSchwelle(
+                $pdo, $siteId, $msno, self::EVENT_SRC_BUS_OVERRUN, $werte['bus_overrun'], self::GERAETE_GRENZEN['bus'], 'Overrun Errors', '', $now
+            );
+        }
+        if ($werte['bus_parity'] !== null) {
+            self::pruefeEinzelneSchwelle(
+                $pdo, $siteId, $msno, self::EVENT_SRC_BUS_PARITY, $werte['bus_parity'], self::GERAETE_GRENZEN['bus'], 'Parity Errors', '', $now
+            );
+        }
+    }
+
+    private static function pruefeEinzelneSchwelle(
+        PDO $pdo, string $siteId, int $msno, string $src, float $wert, array $grenzen, string $bezeichnung, string $einheit, int $now
+    ): void {
+        if ($wert >= $grenzen['fehler']) {
+            $text = $bezeichnung . ' mindestens ' . $grenzen['fehler'] . $einheit . ' erreicht.';
+            Events::note($pdo, $siteId, 'error', $src, $text, $now, $msno);
+        } elseif ($wert >= $grenzen['warn']) {
+            $text = $bezeichnung . ' mindestens ' . $grenzen['warn'] . $einheit . ' erreicht.';
+            Events::note($pdo, $siteId, 'warn', $src, $text, $now, $msno);
+        }
     }
 
     private static function countValues($s): int
@@ -329,6 +432,25 @@ final class Metrics
         return $out;
     }
 
+    public static function historie(PDO $pdo, string $siteId, int $msno, string $mkey, int $step, int $von, int $bis): array
+    {
+        $st = $pdo->prepare(
+            'SELECT bucket, vsum, n FROM fm_metric_hist '
+            . 'WHERE site_id = ? AND scope = ? AND msno = ? AND mkey = ? AND step = ? AND bucket BETWEEN ? AND ? '
+            . 'ORDER BY bucket ASC'
+        );
+        $st->execute(array($siteId, 'ms', $msno, $mkey, $step, $von, $bis));
+        $out = array();
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $n = (int)$row['n'];
+            if ($n <= 0) {
+                continue;
+            }
+            $out[] = array('bucket' => (int)$row['bucket'], 'wert' => (float)$row['vsum'] / $n);
+        }
+        return $out;
+    }
+
     public static function rollup(PDO $pdo, int $now, float $deadline): array
     {
         $lock = self::bgLockName($pdo);
@@ -347,7 +469,7 @@ final class Metrics
 
                 $sel = $pdo->prepare(
                     'SELECT site_id, scope, msno, mkey, bucket, vmin, vmax, vsum, n '
-                    . 'FROM fm_metric_hist WHERE step = ? AND bucket < ? '
+                    . 'FROM fm_metric_hist WHERE step = ? AND bucket < ? AND verdichtet = 0 '
                     . 'ORDER BY bucket ASC LIMIT ' . (int)self::ROLLUP_BATCH
                 );
                 $sel->execute(array($from, $grenze));
@@ -363,8 +485,8 @@ final class Metrics
                     . 'vmin = LEAST(vmin, VALUES(vmin)), vmax = GREATEST(vmax, VALUES(vmax)), '
                     . 'vsum = vsum + VALUES(vsum), n = n + VALUES(n)'
                 );
-                $del = $pdo->prepare(
-                    'DELETE FROM fm_metric_hist WHERE site_id=? AND scope=? AND msno=? '
+                $markiere = $pdo->prepare(
+                    'UPDATE fm_metric_hist SET verdichtet = 1 WHERE site_id=? AND scope=? AND msno=? '
                     . 'AND mkey=? AND step=? AND bucket=?'
                 );
 
@@ -374,7 +496,7 @@ final class Metrics
                     try {
                         $ins->execute(array($row['site_id'], $row['scope'], (int)$row['msno'], $row['mkey'],
                                             $to, $ziel, $row['vmin'], $row['vmax'], $row['vsum'], (int)$row['n']));
-                        $del->execute(array($row['site_id'], $row['scope'], (int)$row['msno'], $row['mkey'],
+                        $markiere->execute(array($row['site_id'], $row['scope'], (int)$row['msno'], $row['mkey'],
                                             $from, (int)$row['bucket']));
                         $pdo->commit();
                     } catch (\Throwable $e) {

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" role="img" aria-label="Standort">
+<title>Standort</title>
+<!--
+  Klassischer Kartenmarker (Traene mit rundem Loch oben, wie bei Google
+  Maps) statt der bisherigen reinen CSS-Traene (Quadrat mit drei runden
+  Ecken, 45 Grad gedreht) - Nutzer-Rueckmeldung: "sieht nicht aus wie ein
+  typischer Map Marker". fill="currentColor", damit die Farbe ueber CSS
+  (color: var(--fm-text-muted) auf .fm-systemstatus-pin) gesetzt wird.
+-->
+<path fill="currentColor" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/>
+</svg>
