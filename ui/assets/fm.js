@@ -267,9 +267,11 @@
         var neuesMain = document.importNode(fremdesMain, true);
         uebernehmeStatischeBloecke(altesMain, neuesMain);
         var filterZustand = sichereFilterZustand();
+        var devicebaumZustand = sichereDevicebaumZustand();
         altesMain.replaceWith(neuesMain);
         initInhalt();
         stelleFilterZustandWiederHer(filterZustand);
+        stelleDevicebaumZustandWiederHer(devicebaumZustand);
         return true;
     }
 
@@ -298,6 +300,51 @@
             feld.value = zustand[name];
             feld.dispatchEvent(new Event(feld.tagName === 'SELECT' ? 'change' : 'input'));
         });
+    }
+
+    /**
+     * Haelt den Aufklapp-Zustand der Geraetestatus-Tabelle (miniserver.php,
+     * initDeviceTree()) ueber das automatische Neuladen hinweg am Leben -
+     * ohne das faellt jeder aufgeklappte Ast beim naechsten 15s-Tick wieder
+     * auf die Server-Vorgabe (Tiefe 0-2 offen) zurueck, obwohl sich an den
+     * Geraeten selbst nichts geaendert hat (Nutzerwunsch 2026-09-10:
+     * "bei jeden refresh ... verliert die tabelle ihren collapse status").
+     *
+     * Bewusst NICHT ueber [data-static-block] (wie die Karte) geloest: die
+     * Tabelle traegt echte Live-Werte (Online/Offline, "Stand: vor X Min"),
+     * die weiterhin alle 15s aktualisiert werden sollen - nur die Interaktion
+     * (welcher Ast offen ist) ist reines Client-Wissen und muss ueberleben.
+     *
+     * Gemerkt wird per POSITION (der wievielte Aufklapp-Knopf), nicht per
+     * Geraetename: die Reihenfolge ist serverseitig deterministisch, solange
+     * sich der Geraetebaum selbst nicht aendert - und genau dann, wenn er
+     * sich doch aendert, ist ein Zurueckfallen auf die Vorgabe ohnehin
+     * richtig (die alte Position zeigt dann auf ein anderes Geraet).
+     */
+    function sichereDevicebaumZustand() {
+        var knoepfe = document.querySelectorAll('#fm-devicebaum .fm-devicebaum-toggle');
+        return Array.prototype.map.call(knoepfe, function (btn) {
+            return btn.getAttribute('aria-expanded') === 'true';
+        });
+    }
+
+    /**
+     * Klickt jeden vorher aufgeklappten Knopf erneut an - dieselbe Logik wie
+     * ein echter Nutzerklick (initDeviceTree()), keine eigene Kopie der
+     * Auf-/Zuklapp-Regeln. Die Reihenfolge ist unerheblich: jeder Klick
+     * wirkt nur auf die EIGENEN direkten Kinder, unabhaengig davon, ob die
+     * eigene Zeile gerade selbst sichtbar ist.
+     */
+    function stelleDevicebaumZustandWiederHer(zustand) {
+        if (!zustand || !zustand.length) {
+            return;
+        }
+        var knoepfe = document.querySelectorAll('#fm-devicebaum .fm-devicebaum-toggle');
+        for (var i = 0; i < zustand.length && i < knoepfe.length; i++) {
+            if (zustand[i] && knoepfe[i].getAttribute('aria-expanded') !== 'true') {
+                knoepfe[i].click();
+            }
+        }
     }
 
     /**
