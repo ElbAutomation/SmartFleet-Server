@@ -169,7 +169,7 @@ function ms_werte_aus_live(array $v): array
 function ms_uebersicht_daten(PDO $pdo, array $geraet, int $now): array
 {
     if ($geraet['ist_loxberry']) {
-        return array('status' => null, 'werte' => null, 'verlauf' => null, 'devicetree' => null, 'devicetree_at' => null);
+        return array('status' => null, 'werte' => null, 'verlauf' => null, 'devicetree' => null, 'devicetree_at' => null, 'reachable' => null);
     }
 
     $siteId = $geraet['site_id'];
@@ -201,6 +201,8 @@ function ms_uebersicht_daten(PDO $pdo, array $geraet, int $now): array
         'verlauf'       => ms_verlauf_daten($pdo, $siteId, $msno, $now),
         'devicetree'    => $geraet['devicetree'],
         'devicetree_at' => $geraet['devicetree_at'],
+
+        'reachable'     => $reachable,
     );
 }
 
@@ -396,7 +398,7 @@ function ms_uebersicht_miniserver_rendern(array $geraet, array $uebersicht): voi
     echo '<script type="application/json" id="fm-uebersicht-verlauf">'
         . json_encode(ms_uebersicht_verlauf_json($uebersicht['verlauf']), JSON_HEX_TAG | JSON_HEX_AMP) . '</script>' . "\n";
 
-    ms_devicebaum_rendern($uebersicht['devicetree'], $uebersicht['devicetree_at']);
+    ms_devicebaum_rendern($uebersicht['devicetree'], $uebersicht['devicetree_at'], $uebersicht['reachable']);
 }
 
 function ms_uebersicht_rendern(array $geraet, array $uebersicht): void
@@ -476,12 +478,17 @@ function ms_devicebaum_kategorie(string $tag): string
     }
 }
 
-function ms_devicebaum_online(array $attrs): ?bool
+const MS_ONEWIRE_OFFLINE_NACH_S = 3600;
+
+function ms_devicebaum_online(string $tag, array $attrs): ?bool
 {
     $serial  = isset($attrs['Serial']) ? (string)$attrs['Serial'] : '';
     $version = isset($attrs['Version']) ? (string)$attrs['Version'] : '';
     if ($serial === '00000000' && $version === '0.0.0.0') {
         return null;
+    }
+    if ($tag === 'OneWireDevice' && isset($attrs['TimeDiff']) && is_numeric($attrs['TimeDiff'])) {
+        return ((float)$attrs['TimeDiff']) <= MS_ONEWIRE_OFFLINE_NACH_S;
     }
     if (!isset($attrs['Online']) || $attrs['Online'] === '') {
         return null;
@@ -506,16 +513,24 @@ function ms_devicebaum_top_knoten(array $baum): array
     return array_values(array_filter($kinder, 'is_array'));
 }
 
-function ms_devicebaum_abflachen(array $baum, int $tiefe = 0): array
+function ms_devicebaum_abflachen(array $baum, int $tiefe = 0, ?bool $erreichbar = null): array
 {
     $attrs = (isset($baum['attrs']) && is_array($baum['attrs'])) ? $baum['attrs'] : array();
     $tag   = (string)($baum['tag'] ?? '');
+    if ($tag === 'Miniserver' && $erreichbar !== null) {
+        $online = $erreichbar;
+    } else {
+        $online = ms_devicebaum_online($tag, $attrs);
+        if ($erreichbar === false && $online !== null) {
+            $online = false;
+        }
+    }
     $zeile = array(
         'tiefe'       => $tiefe,
         'tag'         => $tag,
         'attrs'       => $attrs,
         'kategorie'   => ms_devicebaum_kategorie($tag),
-        'online'      => ms_devicebaum_online($attrs),
+        'online'      => $online,
         'label'       => ms_devicebaum_label($tag, $attrs),
         'aufgeklappt' => $tiefe <= 2,
     );
@@ -525,12 +540,12 @@ function ms_devicebaum_abflachen(array $baum, int $tiefe = 0): array
         if (!is_array($kind)) {
             continue;
         }
-        $out = array_merge($out, ms_devicebaum_abflachen($kind, $tiefe + 1));
+        $out = array_merge($out, ms_devicebaum_abflachen($kind, $tiefe + 1, $erreichbar));
     }
     return $out;
 }
 
-function ms_devicebaum_rendern(?string $baumJson, ?int $aktualisiertAt): void
+function ms_devicebaum_rendern(?string $baumJson, ?int $aktualisiertAt, ?bool $erreichbar = null): void
 {
 
     echo '<hr>' . "\n";
@@ -540,7 +555,7 @@ function ms_devicebaum_rendern(?string $baumJson, ?int $aktualisiertAt): void
     $zeilen = array();
     if (is_array($baum)) {
         foreach (ms_devicebaum_top_knoten($baum) as $top) {
-            $zeilen = array_merge($zeilen, ms_devicebaum_abflachen($top));
+            $zeilen = array_merge($zeilen, ms_devicebaum_abflachen($top, 0, $erreichbar));
         }
     }
     if (!$zeilen) {
