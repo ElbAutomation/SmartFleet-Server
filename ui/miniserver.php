@@ -487,8 +487,14 @@ function ms_devicebaum_online(string $tag, array $attrs): ?bool
     if ($serial === '00000000' && $version === '0.0.0.0') {
         return null;
     }
-    if ($tag === 'OneWireDevice' && isset($attrs['TimeDiff']) && is_numeric($attrs['TimeDiff'])) {
-        return ((float)$attrs['TimeDiff']) <= MS_ONEWIRE_OFFLINE_NACH_S;
+    if ($tag === 'OneWireDevice') {
+
+        if (strpos($serial, '01.') === 0) {
+            return null;
+        }
+        if (isset($attrs['TimeDiff']) && is_numeric($attrs['TimeDiff'])) {
+            return ((float)$attrs['TimeDiff']) <= MS_ONEWIRE_OFFLINE_NACH_S;
+        }
     }
     if (!isset($attrs['Online']) || $attrs['Online'] === '') {
         return null;
@@ -513,7 +519,7 @@ function ms_devicebaum_top_knoten(array $baum): array
     return array_values(array_filter($kinder, 'is_array'));
 }
 
-function ms_devicebaum_abflachen(array $baum, int $tiefe = 0, ?bool $erreichbar = null): array
+function ms_devicebaum_abflachen(array $baum, int $tiefe = 0, ?bool $erreichbar = null, ?int $aktualisiertAt = null): array
 {
     $attrs = (isset($baum['attrs']) && is_array($baum['attrs'])) ? $baum['attrs'] : array();
     $tag   = (string)($baum['tag'] ?? '');
@@ -525,14 +531,19 @@ function ms_devicebaum_abflachen(array $baum, int $tiefe = 0, ?bool $erreichbar 
             $online = false;
         }
     }
+    $zuletztGesehen = null;
+    if ($aktualisiertAt !== null && isset($attrs['TimeDiff']) && is_numeric($attrs['TimeDiff'])) {
+        $zuletztGesehen = $aktualisiertAt - (int)round((float)$attrs['TimeDiff']);
+    }
     $zeile = array(
-        'tiefe'       => $tiefe,
-        'tag'         => $tag,
-        'attrs'       => $attrs,
-        'kategorie'   => ms_devicebaum_kategorie($tag),
-        'online'      => $online,
-        'label'       => ms_devicebaum_label($tag, $attrs),
-        'aufgeklappt' => $tiefe <= 2,
+        'tiefe'           => $tiefe,
+        'tag'             => $tag,
+        'attrs'           => $attrs,
+        'kategorie'       => ms_devicebaum_kategorie($tag),
+        'online'          => $online,
+        'zuletzt_gesehen' => $zuletztGesehen,
+        'label'           => ms_devicebaum_label($tag, $attrs),
+        'aufgeklappt'     => $tiefe <= 2,
     );
     $out = array($zeile);
     $kinder = (isset($baum['children']) && is_array($baum['children'])) ? $baum['children'] : array();
@@ -540,7 +551,7 @@ function ms_devicebaum_abflachen(array $baum, int $tiefe = 0, ?bool $erreichbar 
         if (!is_array($kind)) {
             continue;
         }
-        $out = array_merge($out, ms_devicebaum_abflachen($kind, $tiefe + 1, $erreichbar));
+        $out = array_merge($out, ms_devicebaum_abflachen($kind, $tiefe + 1, $erreichbar, $aktualisiertAt));
     }
     return $out;
 }
@@ -555,7 +566,7 @@ function ms_devicebaum_rendern(?string $baumJson, ?int $aktualisiertAt, ?bool $e
     $zeilen = array();
     if (is_array($baum)) {
         foreach (ms_devicebaum_top_knoten($baum) as $top) {
-            $zeilen = array_merge($zeilen, ms_devicebaum_abflachen($top, 0, $erreichbar));
+            $zeilen = array_merge($zeilen, ms_devicebaum_abflachen($top, 0, $erreichbar, $aktualisiertAt));
         }
     }
     if (!$zeilen) {
@@ -576,6 +587,7 @@ function ms_devicebaum_rendern(?string $baumJson, ?int $aktualisiertAt, ?bool $e
     echo '<th data-nosort class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_spalte_typ')) . '</th>' . "\n";
     echo '<th data-nosort class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_spalte_seriennummer')) . '</th>' . "\n";
     echo '<th data-nosort class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_spalte_version')) . '</th>' . "\n";
+    echo '<th data-nosort class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(FM\Lang::t('common.zuletzt_gesehen')) . '</th>' . "\n";
     echo '<th data-nosort>' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_spalte_status')) . '</th>' . "\n";
     echo '</tr></thead>' . "\n<tbody>\n";
 
@@ -613,6 +625,8 @@ function ms_devicebaum_rendern(?string $baumJson, ?int $aktualisiertAt, ?bool $e
         echo '<td class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(isset($z['attrs']['Serial']) ? (string)$z['attrs']['Serial']
             : (isset($z['attrs']['MAC']) ? (string)$z['attrs']['MAC'] : '')) . '</td>' . "\n";
         echo '<td class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(isset($z['attrs']['Version']) ? (string)$z['attrs']['Version'] : '') . '</td>' . "\n";
+
+        echo '<td class="fm-devicebaum-schmal">' . ($z['zuletzt_gesehen'] !== null ? FM\Ui\Layout::zeit($z['zuletzt_gesehen']) : '') . '</td>' . "\n";
         echo '<td>';
         if ($z['online'] === true) {
             echo '<span class="fm-badge fm-badge-ok">' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_online')) . '</span>';
