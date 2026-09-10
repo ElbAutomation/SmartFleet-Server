@@ -340,8 +340,13 @@
             return;
         }
         var knoepfe = document.querySelectorAll('#fm-devicebaum .fm-devicebaum-toggle');
+        // Symmetrisch: Tiefe 0/1 ("Hauptgeraete") sind von Haus aus schon
+        // aufgeklappt (miniserver.php) - hat der Nutzer einen davon bewusst
+        // ZUGEKLAPPT, muss der Reload das ebenso wiederherstellen wie ein
+        // AUFgeklapptes tieferes Geraet, nicht nur eine Richtung.
         for (var i = 0; i < zustand.length && i < knoepfe.length; i++) {
-            if (zustand[i] && knoepfe[i].getAttribute('aria-expanded') !== 'true') {
+            var istOffen = knoepfe[i].getAttribute('aria-expanded') === 'true';
+            if (zustand[i] !== istOffen) {
                 knoepfe[i].click();
             }
         }
@@ -645,19 +650,31 @@
             var aufklappen = btn.getAttribute('aria-expanded') !== 'true';
             btn.setAttribute('aria-expanded', aufklappen ? 'true' : 'false');
 
+            // Aufklappen zeigt NUR die direkten Kinder (tiefe+1) - tiefer
+            // Verschachteltes bleibt, wie es war (typischerweise eingeklappt,
+            // siehe unten). Zuklappen dagegen muss ALLES darunter verstecken,
+            // nicht nur die direkten Kinder: "Hauptgeraete" (Tiefe 0-2) sind
+            // mehrere Ebenen gleichzeitig von Haus aus offen (miniserver.php,
+            // aufgeklappt = tiefe<=2) - ein Klick auf Tiefe 0 traf sonst nur
+            // Tiefe 1 und liess bereits sichtbare Tiefe-2-Zeilen (z.B.
+            // Extension-Module unter "Link") verwaist sichtbar stehen, obwohl
+            // ihr eigener Elternknoten gerade verschwand (Nutzerkorrektur
+            // 2026-09-10, live beobachtet).
             var node = zeile.nextElementSibling;
             while (node) {
                 var nodeTiefe = parseInt(node.getAttribute('data-tiefe'), 10);
                 if (isNaN(nodeTiefe) || nodeTiefe <= tiefe) {
                     break;
                 }
-                if (nodeTiefe === tiefe + 1) {
-                    node.hidden = !aufklappen;
-                    if (!aufklappen) {
-                        var kindBtn = node.querySelector('.fm-devicebaum-toggle');
-                        if (kindBtn) {
-                            kindBtn.setAttribute('aria-expanded', 'false');
-                        }
+                if (aufklappen) {
+                    if (nodeTiefe === tiefe + 1) {
+                        node.hidden = false;
+                    }
+                } else {
+                    node.hidden = true;
+                    var kindBtn = node.querySelector('.fm-devicebaum-toggle');
+                    if (kindBtn) {
+                        kindBtn.setAttribute('aria-expanded', 'false');
                     }
                 }
                 node = node.nextElementSibling;

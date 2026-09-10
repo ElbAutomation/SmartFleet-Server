@@ -2855,9 +2855,14 @@ code + .fm-btn-icon {
 /* Einzug ueber eine CSS-Variable (--tiefe, inline von miniserver.php je
    Zeile gesetzt) statt eines festen inline padding-left - der mobile
    Breakpoint unten braucht einen ANDEREN Faktor, und eine feste inline-
-   Angabe liesse sich von dort nicht mehr ueberschreiben. */
+   Angabe liesse sich von dort nicht mehr ueberschreiben.
+   !important noetig: ".fm-table td { padding: 8px 10px }" hat als
+   Klasse+Element (0,1,1) hoehere Spezifitaet als diese einzelne Klasse
+   (0,1,0) und gewinnt sonst unabhaengig von der Reihenfolge im Stylesheet -
+   live gemessen (2026-09-10): jede Zeile zeigte 10px padding-left, egal
+   welche Tiefe. Derselbe Fallstrick wie bei .fm-devicebaum-farbe oben. */
 .fm-devicebaum-name {
-  padding-left: calc(0.6rem + var(--tiefe, 0) * 1.4rem);
+  padding-left: calc(0.6rem + var(--tiefe, 0) * 1.4rem) !important;
 }
 
 /* Hauptgeraete (Tiefe 0-2, siehe ms_devicebaum_abflachen()) fett - Nutzerwunsch,
@@ -2973,6 +2978,6 @@ code + .fm-btn-icon {
     display: none;
   }
   .fm-devicebaum-name {
-    padding-left: calc(0.4rem + var(--tiefe, 0) * 0.8rem);
+    padding-left: calc(0.4rem + var(--tiefe, 0) * 0.8rem) !important;
   }
 }

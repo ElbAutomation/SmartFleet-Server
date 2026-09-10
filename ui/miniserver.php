@@ -583,7 +583,9 @@ function ms_devicebaum_rendern(?string $baumJson, ?int $aktualisiertAt): void
         echo '<td class="fm-devicebaum-farbe fm-devicebaum-kat-' . FM\Ui\Layout::esc($z['kategorie']) . '"></td>' . "\n";
         echo '<td class="fm-devicebaum-pfeil">';
         if ($hatKinder) {
-            echo '<button type="button" class="fm-devicebaum-toggle" aria-expanded="false" '
+
+            $kinderOffen = ($z['tiefe'] + 1) <= 2;
+            echo '<button type="button" class="fm-devicebaum-toggle" aria-expanded="' . ($kinderOffen ? 'true' : 'false') . '" '
                 . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_aufklappen')) . '">&#9656;</button>';
         }
         echo '</td>' . "\n";
