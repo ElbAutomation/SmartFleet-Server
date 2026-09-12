@@ -320,7 +320,7 @@ function storage_entscheiden(
     $store->setConfig($siteId, $config, $now);
 
     $bsStorage = new FM\BackupStore(
-        isset($cfgFallback['backup_dir']) && is_string($cfgFallback['backup_dir']) ? $cfgFallback['backup_dir'] : ''
+        isset($cfgFallback['storage_dir']) && is_string($cfgFallback['storage_dir']) ? $cfgFallback['storage_dir'] : ''
     );
     FM\Storage::pruefeSchwellen($pdo, $bsStorage, $siteId, $config, $cfgFallback, $now);
 
@@ -589,6 +589,9 @@ if (!defined('FM_ACTION_TESTMODUS')) {
     $meldungMsno   = isset($_POST['meldung_msno']) && is_numeric($_POST['meldung_msno']) ? (int)$_POST['meldung_msno'] : 0;
     $meldungMsg    = isset($_POST['meldung_msg']) ? (string)$_POST['meldung_msg'] : '';
 
+    $rueckseite    = isset($_POST['rueckseite']) ? (string)$_POST['rueckseite'] : '';
+    $rueckMsno     = isset($_POST['msno']) && is_numeric($_POST['msno']) ? (int)$_POST['msno'] : 0;
+
     $retentionSpeichern = isset($_POST['aktion']) && $_POST['aktion'] === 'retention_speichern';
     $retentionTageFein  = isset($_POST['retention_tage_fein']) ? (string)$_POST['retention_tage_fein'] : '';
     $retentionTageGrob  = isset($_POST['retention_tage_grob']) ? (string)$_POST['retention_tage_grob'] : '';
@@ -691,9 +694,25 @@ if (!defined('FM_ACTION_TESTMODUS')) {
         $erfolgCode = 'ok';
     }
 
+    $msgCode = ($ergebnis['code'] !== '' ? $ergebnis['code'] : $erfolgCode);
+
+    if ($meldungAktion !== '' && $rueckseite === 'miniserver') {
+        $redirect = array(
+            'site' => $siteId,
+            'msno' => $rueckMsno,
+            'tab'  => 'systemstatus',
+            'msg'  => $msgCode,
+        );
+        if ($anzahl > 0 && $ergebnis['code'] === '') {
+            $redirect['n'] = $anzahl;
+        }
+        header('Location: miniserver.php?' . http_build_query($redirect));
+        exit;
+    }
+
     $redirect = array(
         'id'  => $siteId,
-        'msg' => ($ergebnis['code'] !== '' ? $ergebnis['code'] : $erfolgCode),
+        'msg' => $msgCode,
     );
     if ($zielTab !== '') {
         $redirect['tab'] = $zielTab;

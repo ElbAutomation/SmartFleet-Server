@@ -18,6 +18,8 @@ require_once __DIR__ . '/../lib/Ui/Layout.php';
 require_once __DIR__ . '/../lib/Ui/Site.php';
 require_once __DIR__ . '/../lib/Ui/Fleet.php';
 require_once __DIR__ . '/../lib/Ui/Miniservers.php';
+require_once __DIR__ . '/../lib/Ui/Meldungen.php';
+require_once __DIR__ . '/../lib/Ui/Backups.php';
 require_once __DIR__ . '/../lib/Lang.php';
 
 function site_alter_text(?int $sekunden): string
@@ -46,18 +48,6 @@ function site_zeitpunkt_text(?int $ts): string
         return '-';
     }
     return FM\Ui\Layout::zeit($ts);
-}
-
-function site_meldung_titel_teile(string $msg): array
-{
-    $pos = strpos($msg, ':');
-    if ($pos === false) {
-        return array('titel' => $msg, 'untertitel' => '');
-    }
-    return array(
-        'titel'      => trim(substr($msg, 0, $pos)),
-        'untertitel' => trim(substr($msg, $pos + 1)),
-    );
 }
 
 function site_zeitplan_parse(?string $cron): array
@@ -134,66 +124,6 @@ function site_storage_unterhalb_html(int $belegt, ?int $limitBytes, bool $mitLee
         'site.speicher_balken_text', FM\Ui\Layout::groesse($belegt), FM\Ui\Layout::groesse($limitBytes)
     )) . '</span>' . "\n";
     return $html;
-}
-
-function site_geraet_name(int $msno, array $namen): string
-{
-    return isset($namen[$msno]) ? $namen[$msno] : FM\Lang::t('site.geraet_unbekannt', $msno);
-}
-
-function site_quelle_label(string $src): string
-{
-    static $kanal = array(
-        'ms_message'     => 'site.quelle_ms_message',
-        'backup'         => 'site.quelle_backup',
-        'enroll_rebind'  => 'site.quelle_enroll_rebind',
-        'tunnel_url'     => 'site.quelle_tunnel',
-        'tunnel_closed'  => 'site.quelle_tunnel',
-        'healthcheck'    => 'site.quelle_healthcheck',
-        'storage'        => 'site.quelle_storage',
-        FM\Metrics::EVENT_SRC_CPU      => 'site.quelle_ms_cpu',
-        FM\Metrics::EVENT_SRC_SPEICHER => 'site.quelle_ms_speicher',
-        FM\Metrics::EVENT_SRC_TEMP     => 'site.quelle_ms_temp',
-    );
-    return isset($kanal[$src]) ? FM\Lang::t($kanal[$src]) : $src;
-}
-
-function site_sev_badge_klasse(string $sev): string
-{
-    switch ($sev) {
-        case 'error':
-            return 'fm-badge-error';
-        case 'warn':
-            return 'fm-badge-warn';
-        case 'info':
-            return 'fm-badge-info';
-        default:
-            return 'fm-badge-off';
-    }
-}
-
-function site_sev_label(string $sev): string
-{
-    static $schluessel = array(
-        'error' => 'common.zustand_error',
-        'warn'  => 'common.zustand_warn',
-        'info'  => 'common.zustand_info',
-    );
-    return isset($schluessel[$sev]) ? FM\Lang::t($schluessel[$sev]) : $sev;
-}
-
-function site_sev_row_klasse(string $sev): string
-{
-    switch ($sev) {
-        case 'error':
-            return 'fm-row-error';
-        case 'warn':
-            return 'fm-row-warn';
-        case 'info':
-            return 'fm-row-info';
-        default:
-            return '';
-    }
 }
 
 function site_ms_badge_klasse(string $zustand): string
@@ -287,13 +217,13 @@ function site_verbindung_icon(string $klasse): string
 
 function site_msg_banner(string $code, int $anzahl = 0): array
 {
+    $banner = FM\Ui\Meldungen::banner($code, $anzahl);
+    if ($banner['text'] !== '') {
+        return $banner;
+    }
     switch ($code) {
         case 'ok':
             return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_ok'));
-        case 'csrf':
-            return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_csrf'));
-        case 'standort':
-            return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_standort'));
         case 'typ':
             return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_typ'));
         case 'geplant':
@@ -305,32 +235,8 @@ function site_msg_banner(string $code, int $anzahl = 0): array
             return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_stumm_aus'));
         case 'dauer':
             return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_dauer'));
-
-        case 'berechtigung':
-            return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_berechtigung'));
-        case 'sitzung':
-            return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_sitzung'));
-        case 'unvollstaendig':
-            return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_unvollstaendig'));
         case 'challenge':
             return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_challenge'));
-
-        case 'meldung_aktion':
-            return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_meldung_aktion'));
-        case 'meldung_sev':
-            return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_meldung_sev'));
-        case 'meldung_quittieren':
-            return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_meldung_quittiert'));
-        case 'meldung_quittierung_aufheben':
-            return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_meldung_quittierung_aufgehoben'));
-        case 'meldung_loeschen':
-            return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_meldung_geloescht'));
-        case 'meldung_leer':
-            return array('klasse' => 'fm-banner-warn', 'text' => FM\Lang::t('site.msg_meldung_leer'));
-        case 'meldung_quittieren_alle':
-            return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_meldung_quittieren_alle', $anzahl));
-        case 'meldung_loeschen_alle':
-            return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_meldung_loeschen_alle', $anzahl));
 
         case 'retention_gespeichert':
             return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_retention_gespeichert'));
@@ -351,58 +257,6 @@ function site_msg_banner(string $code, int $anzahl = 0): array
         default:
             return array('klasse' => '', 'text' => '');
     }
-}
-
-function site_filter_auswahl(string $feld, string $label, array $optionen, string $alleLabel): string
-{
-    $html = '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc($label) . '</span>' . "\n";
-    $html .= '<span class="fm-form-control"><select data-filter="' . FM\Ui\Layout::esc($feld) . '">' . "\n";
-    $html .= '<option value="">' . FM\Ui\Layout::esc($alleLabel) . '</option>' . "\n";
-    foreach ($optionen as $wert => $beschriftung) {
-        $html .= '<option value="' . FM\Ui\Layout::esc((string)$wert) . '">'
-            . FM\Ui\Layout::esc((string)$beschriftung) . '</option>' . "\n";
-    }
-    $html .= '</select></span></label>' . "\n";
-    return $html;
-}
-
-function site_meldung_aktion_icon(string $aktion): string
-{
-    switch ($aktion) {
-        case 'quittieren':
-            return '&#10003;';
-        case 'quittierung_aufheben':
-            return '&#8634;';
-        default:
-            return '&#10005;';
-    }
-}
-
-function site_meldung_aktion_formular(
-    string $siteId,
-    array $e,
-    string $aktion,
-    string $label,
-    string $csrf,
-    string $klasse,
-    string $confirmText = ''
-): string {
-    $html = '<form method="post" action="action.php" class="fm-meldung-aktion-form">' . "\n";
-    $html .= '<input type="hidden" name="site" value="' . FM\Ui\Layout::esc($siteId) . '">' . "\n";
-    $html .= '<input type="hidden" name="meldung_aktion" value="' . FM\Ui\Layout::esc($aktion) . '">' . "\n";
-    $html .= '<input type="hidden" name="meldung_sev" value="' . FM\Ui\Layout::esc((string)$e['sev']) . '">' . "\n";
-    $html .= '<input type="hidden" name="meldung_src" value="' . FM\Ui\Layout::esc((string)$e['src']) . '">' . "\n";
-    $html .= '<input type="hidden" name="meldung_msno" value="' . (int)$e['msno'] . '">' . "\n";
-    $html .= '<input type="hidden" name="meldung_msg" value="' . FM\Ui\Layout::esc((string)$e['msg']) . '">' . "\n";
-    $html .= '<input type="hidden" name="csrf" value="' . FM\Ui\Layout::esc($csrf) . '">' . "\n";
-    $onclick = ($confirmText !== '')
-        ? ' onclick="return confirm(' . htmlspecialchars(json_encode($confirmText), ENT_QUOTES, 'UTF-8') . ')"'
-        : '';
-    $html .= '<button type="submit" class="fm-btn-icon-aktion ' . $klasse . '"' . $onclick
-        . ' aria-label="' . FM\Ui\Layout::esc($label) . '" title="' . FM\Ui\Layout::esc($label) . '">'
-        . site_meldung_aktion_icon($aktion) . '</button>' . "\n";
-    $html .= '</form>' . "\n";
-    return $html;
 }
 
 function site_aktion_formular(string $siteId, string $typ, string $label, string $csrf, bool $geplant): string
@@ -590,27 +444,31 @@ function site_seite_rendern(
 
     echo '</div>' . "\n";
 
-    echo '<table class="fm-table"><thead><tr>'
-        . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('common.label_zustand')) . '</th>'
-        . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_geraet')) . '</th>'
+    echo '<table class="fm-table" id="inventar-tabelle"><thead><tr>'
+        . '<th class="fm-col-zustand">' . FM\Ui\Layout::esc(FM\Lang::t('common.label_zustand')) . '</th>'
+        . '<th class="fm-col-geraet">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_geraet')) . '</th>'
 
-        . '<th class="fm-num" data-sort-dir="asc">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_ms_nummer')) . '</th>'
-        . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_seriennummer')) . '</th>'
-        . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_firmware')) . '</th>'
-        . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_projekt')) . '</th>'
-        . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('common.zuletzt_gesehen')) . '</th>'
+        . '<th class="fm-col-msnr fm-num" data-sort-dir="asc">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_ms_nummer')) . '</th>'
+        . '<th class="fm-col-serial">' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_seriennummer')) . '</th>'
+        . '<th class="fm-col-firmware">' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_firmware')) . '</th>'
+        . '<th class="fm-col-projekt">' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_projekt')) . '</th>'
+        . '<th class="fm-col-zuletzt">' . FM\Ui\Layout::esc(FM\Lang::t('common.zuletzt_gesehen')) . '</th>'
         . '</tr></thead><tbody>' . "\n";
 
     $lbAnzahl = isset($anzahlJeMsno[0]) ? $anzahlJeMsno[0] : array('error' => 0, 'warn' => 0);
     $lbTooltip = site_ms_gruende_tooltip($lbZustand, $site['alter_s'], true, $lbAnzahl['error'], $lbAnzahl['warn']);
     $lbTooltipAttr = ($lbTooltip !== '') ? ' title="' . FM\Ui\Layout::esc($lbTooltip) . '"' : '';
     echo '<tr>';
-    echo '<td><span class="fm-badge ' . site_ms_badge_klasse($lbZustand) . '"' . $lbTooltipAttr . '>'
+    echo '<td class="fm-col-zustand"><span class="fm-badge ' . site_ms_badge_klasse($lbZustand) . '"' . $lbTooltipAttr . '>'
         . FM\Ui\Layout::esc(site_ms_zustand_label($lbZustand)) . '</span></td>';
 
-    echo '<td><a href="' . FM\Ui\Layout::esc(FM\Ui\Miniservers::geraetUrl($site['id'], 0)) . '">'
-        . FM\Ui\Layout::esc($lbName) . '</a></td><td class="fm-num">-</td><td>-</td><td>-</td><td>-</td>';
-    echo '<td>' . FM\Ui\Layout::esc(site_alter_text($site['alter_s'])) . '</td>';
+    echo '<td class="fm-col-geraet"><a href="' . FM\Ui\Layout::esc(FM\Ui\Miniservers::geraetUrl($site['id'], 0)) . '">'
+        . FM\Ui\Layout::esc($lbName) . '</a></td>'
+        . '<td class="fm-col-msnr fm-num">-</td>'
+        . '<td class="fm-col-serial">-</td>'
+        . '<td class="fm-col-firmware">-</td>'
+        . '<td class="fm-col-projekt">-</td>';
+    echo '<td class="fm-col-zuletzt">' . FM\Ui\Layout::esc(site_alter_text($site['alter_s'])) . '</td>';
     echo '</tr>' . "\n";
 
     if (empty($msZeilen)) {
@@ -623,15 +481,15 @@ function site_seite_rendern(
             );
             $msTooltipAttr = ($msTooltip !== '') ? ' title="' . FM\Ui\Layout::esc($msTooltip) . '"' : '';
             echo '<tr>';
-            echo '<td><span class="fm-badge ' . site_ms_badge_klasse($msZeile['zustand']) . '"' . $msTooltipAttr . '>'
+            echo '<td class="fm-col-zustand"><span class="fm-badge ' . site_ms_badge_klasse($msZeile['zustand']) . '"' . $msTooltipAttr . '>'
                 . FM\Ui\Layout::esc(site_ms_zustand_label($msZeile['zustand'])) . '</span></td>';
-            echo '<td><a href="' . FM\Ui\Layout::esc(FM\Ui\Miniservers::geraetUrl($site['id'], (int)$msZeile['msno'])) . '">'
+            echo '<td class="fm-col-geraet"><a href="' . FM\Ui\Layout::esc(FM\Ui\Miniservers::geraetUrl($site['id'], (int)$msZeile['msno'])) . '">'
                 . FM\Ui\Layout::esc($msZeile['name']) . '</a></td>';
-            echo '<td class="fm-num">' . (int)$msZeile['msno'] . '</td>';
-            echo '<td>' . FM\Ui\Layout::esc($msZeile['serial']) . '</td>';
-            echo '<td>' . FM\Ui\Layout::esc($msZeile['firmware']) . '</td>';
-            echo '<td>' . FM\Ui\Layout::esc($msZeile['project']) . '</td>';
-            echo '<td>' . FM\Ui\Layout::esc(site_alter_text($msZeile['alter_s'])) . '</td>';
+            echo '<td class="fm-col-msnr fm-num">' . (int)$msZeile['msno'] . '</td>';
+            echo '<td class="fm-col-serial">' . FM\Ui\Layout::esc($msZeile['serial']) . '</td>';
+            echo '<td class="fm-col-firmware">' . FM\Ui\Layout::esc($msZeile['firmware']) . '</td>';
+            echo '<td class="fm-col-projekt">' . FM\Ui\Layout::esc($msZeile['project']) . '</td>';
+            echo '<td class="fm-col-zuletzt">' . FM\Ui\Layout::esc(site_alter_text($msZeile['alter_s'])) . '</td>';
             echo '</tr>' . "\n";
         }
     }
@@ -671,190 +529,12 @@ function site_seite_rendern(
     echo '</div>' . "\n";
 
     echo '<div class="fm-tabpanel' . ($tab === 'meldungen' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="meldungen" data-auto-reload="15">' . "\n";
-    if (empty($daten['meldungen'])) {
-        echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('site.keine_meldungen')) . '</p>' . "\n";
-    } else {
-
-        $meldungenAktionErlaubt = FM\Rollen::darf($user, 'administrator');
-
-        $sevOptionen = array();
-        $quelleOptionen = array();
-        $geraetOptionen = array();
-        $raumOptionen = array();
-        foreach ($daten['meldungen'] as $e) {
-            $sevOptionen[(string)$e['sev']] = site_sev_label((string)$e['sev']);
-            $quelleOptionen[(string)$e['src']] = site_quelle_label((string)$e['src']);
-            $geraetOptionen[(int)$e['msno']] = site_geraet_name((int)$e['msno'], $geraeteNamen);
-            $raum = (isset($e['room']) && $e['room'] !== null && $e['room'] !== '') ? (string)$e['room'] : '-';
-            $raumOptionen[$raum] = $raum;
-        }
-
-        echo '<div class="fm-filter-block" data-filter-target="meldungen-tabelle">' . "\n";
-        echo '<div class="fm-form-row fm-filter-zeile">' . "\n";
-        echo site_filter_auswahl('sev', FM\Lang::t('site.spalte_schwere'), $sevOptionen, FM\Lang::t('common.alle'));
-        echo site_filter_auswahl('quelle', FM\Lang::t('site.spalte_quelle'), $quelleOptionen, FM\Lang::t('common.alle'));
-        echo site_filter_auswahl('geraet', FM\Lang::t('site.spalte_geraet'), $geraetOptionen, FM\Lang::t('common.alle'));
-        echo site_filter_auswahl('raum', FM\Lang::t('site.spalte_raum'), $raumOptionen, FM\Lang::t('common.alle'));
-        echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="auswahl" '
-            . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('site.filter_zuruecksetzen')) . '" '
-            . 'title="' . FM\Ui\Layout::esc(FM\Lang::t('site.filter_zuruecksetzen')) . '">&#8634;</button>' . "\n";
-        echo '</div>' . "\n";
-        echo '<div class="fm-form-row fm-filter-suche-zeile">' . "\n";
-        echo '<label class="fm-form-label fm-filter-suche-feld"><span class="fm-form-label-text">'
-            . FM\Ui\Layout::esc(FM\Lang::t('site.filter_suche')) . '</span>' . "\n";
-        echo '<span class="fm-form-control"><input type="search" data-filter="suche" '
-            . 'placeholder="' . FM\Ui\Layout::esc(FM\Lang::t('site.filter_suche_platzhalter')) . '"></span></label>' . "\n";
-        echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="suche" '
-            . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('site.filter_suche_zuruecksetzen')) . '" '
-            . 'title="' . FM\Ui\Layout::esc(FM\Lang::t('site.filter_suche_zuruecksetzen')) . '">&#8634;</button>' . "\n";
-        echo '</div>' . "\n";
-        echo '</div>' . "\n";
-
-        if ($meldungenAktionErlaubt) {
-            echo '<div class="fm-meldung-sammel-zeile">' . "\n";
-            echo '<form method="post" action="action.php" id="fm-meldung-sammel-form">' . "\n";
-            echo '<input type="hidden" name="site" value="' . FM\Ui\Layout::esc($site['id']) . '">' . "\n";
-            echo '<input type="hidden" name="csrf" value="' . FM\Ui\Layout::esc($csrf) . '">' . "\n";
-            echo '<input type="hidden" name="meldung_aktion" value="">' . "\n";
-            echo '<input type="hidden" name="meldung_liste" value="">' . "\n";
-            echo '<button type="button" class="fm-btn fm-btn-erfolg" data-meldung-sammel="quittieren_alle">'
-                . FM\Ui\Layout::esc(FM\Lang::t('site.meldung_alle_quittieren')) . '</button>' . "\n";
-            echo '<button type="button" class="fm-btn fm-btn-loeschen" data-meldung-sammel="loeschen_alle" '
-                . 'data-confirm="' . FM\Ui\Layout::esc(FM\Lang::t('site.meldung_alle_loeschen_sicher')) . '">'
-                . FM\Ui\Layout::esc(FM\Lang::t('site.meldung_alle_loeschen')) . '</button>' . "\n";
-            echo '</form>' . "\n";
-            echo '</div>' . "\n";
-        }
-
-        echo '<table class="fm-table" id="meldungen-tabelle"><thead><tr>'
-            . '<th class="fm-col-zeitpunkt">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_zeitpunkt')) . '</th>'
-            . '<th class="fm-col-zuletzt">' . FM\Ui\Layout::esc(FM\Lang::t('common.zuletzt_gesehen')) . '</th>'
-            . '<th class="fm-col-schwere">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_schwere')) . '</th>'
-            . '<th class="fm-col-quelle">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_quelle')) . '</th>'
-            . '<th class="fm-col-geraet">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_geraet')) . '</th>'
-            . '<th class="fm-col-raum">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_raum')) . '</th>'
-            . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_meldung')) . '</th>'
-            . '<th class="fm-col-anzahl">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_anzahl')) . '</th>'
-            . '<th data-nosort>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_aktionen')) . '</th></tr></thead><tbody>' . "\n";
-        foreach ($daten['meldungen'] as $e) {
-
-            $letzteSeen = ($e['last_ts'] !== null) ? (int)$e['last_ts'] : (int)$e['ts'];
-
-            $tooltipText = (isset($e['detail']) && $e['detail'] !== null && $e['detail'] !== '')
-                ? (string)$e['detail'] : (string)$e['msg'];
-            $detailAttr = ' title="' . FM\Ui\Layout::esc($tooltipText) . '"';
-            $geraetName = site_geraet_name((int)$e['msno'], $geraeteNamen);
-            $raum = (isset($e['room']) && $e['room'] !== null && $e['room'] !== '') ? (string)$e['room'] : '-';
-            $istQuittiert = !empty($e['quittiert']);
-            $titelTeile = site_meldung_titel_teile((string)$e['msg']);
-
-            echo '<tr class="' . site_sev_row_klasse((string)$e['sev']) . '"'
-                . ' data-sev="' . FM\Ui\Layout::esc((string)$e['sev']) . '"'
-                . ' data-quelle="' . FM\Ui\Layout::esc((string)$e['src']) . '"'
-                . ' data-geraet="' . FM\Ui\Layout::esc((string)(int)$e['msno']) . '"'
-                . ' data-raum="' . FM\Ui\Layout::esc($raum) . '"'
-                . ' data-msg-titel="' . FM\Ui\Layout::esc($titelTeile['titel']) . '"'
-                . ' data-msg-untertitel="' . FM\Ui\Layout::esc($titelTeile['untertitel']) . '"'
-                . ' data-beschreibung="' . FM\Ui\Layout::esc($tooltipText) . '">';
-            echo '<td class="fm-col-zeitpunkt">' . site_zeitpunkt_text((int)$e['ts']) . '</td>';
-            echo '<td class="fm-col-zuletzt">' . site_zeitpunkt_text($letzteSeen) . '</td>';
-            echo '<td class="fm-col-schwere"><span class="fm-badge ' . site_sev_badge_klasse((string)$e['sev']) . '">'
-                . FM\Ui\Layout::esc(site_sev_label((string)$e['sev'])) . '</span></td>';
-            echo '<td class="fm-col-quelle">' . FM\Ui\Layout::esc(site_quelle_label((string)$e['src'])) . '</td>';
-            echo '<td class="fm-col-geraet">' . FM\Ui\Layout::esc($geraetName) . '</td>';
-            echo '<td class="fm-col-raum">' . FM\Ui\Layout::esc($raum) . '</td>';
-
-            echo '<td class="fm-td-meldung"' . $detailAttr . '>'
-                . '<span class="fm-meldung-link">' . FM\Ui\Layout::esc((string)$e['msg']) . '</span></td>';
-            echo '<td class="fm-num fm-col-anzahl">' . (int)$e['n'] . '</td>';
-            echo '<td class="fm-meldung-aktionen">';
-            if ($meldungenAktionErlaubt) {
-                if ($istQuittiert) {
-                    echo site_meldung_aktion_formular(
-                        $site['id'], $e, 'quittierung_aufheben',
-                        FM\Lang::t('site.meldung_quittierung_aufheben'), $csrf, 'fm-btn-sekundaer'
-                    );
-                } else {
-                    echo site_meldung_aktion_formular(
-                        $site['id'], $e, 'quittieren',
-                        FM\Lang::t('site.meldung_quittieren'), $csrf, 'fm-btn-erfolg'
-                    );
-                }
-                echo site_meldung_aktion_formular(
-                    $site['id'], $e, 'loeschen',
-                    FM\Lang::t('site.meldung_loeschen'), $csrf, 'fm-btn-loeschen',
-                    FM\Lang::t('site.meldung_loeschen_sicher')
-                );
-            } else {
-                echo '-';
-            }
-            echo '</td>';
-            echo '</tr>' . "\n";
-        }
-        echo '</tbody></table>' . "\n";
-
-        echo '<div class="fm-modal-overlay" id="fm-meldung-modal" hidden'
-            . ' data-label-aufgetreten="' . FM\Ui\Layout::esc(FM\Lang::t('site.modal_aufgetreten')) . '">' . "\n";
-        echo '<div class="fm-modal-karte" role="dialog" aria-modal="true">' . "\n";
-
-        echo '<button type="button" class="fm-modal-schliessen" data-modal-schliessen '
-            . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('site.modal_schliessen')) . '"></button>' . "\n";
-        echo '<div class="fm-modal-icon" data-modal-icon></div>' . "\n";
-        echo '<h3 class="fm-modal-titel" data-modal-titel></h3>' . "\n";
-        echo '<p class="fm-modal-untertitel" data-modal-untertitel></p>' . "\n";
-        echo '<div class="fm-modal-meta">' . "\n";
-        echo '<p data-modal-aufgetreten></p>' . "\n";
-        echo '<p data-modal-geraet></p>' . "\n";
-        echo '<p data-modal-raum></p>' . "\n";
-        echo '</div>' . "\n";
-        echo '<p class="fm-modal-beschreibung" data-modal-beschreibung></p>' . "\n";
-        if ($meldungenAktionErlaubt) {
-            echo '<div class="fm-modal-aktionen">' . "\n";
-            echo '<button type="button" class="fm-modal-aktion-zeile fm-modal-aktion-erfolg" data-modal-aktion="erfolg"></button>' . "\n";
-            echo '<button type="button" class="fm-modal-aktion-zeile fm-modal-aktion-loeschen" data-modal-aktion="loeschen">'
-                . FM\Ui\Layout::esc(FM\Lang::t('site.meldung_loeschen')) . '</button>' . "\n";
-            echo '</div>' . "\n";
-        }
-        echo '</div>' . "\n";
-        echo '</div>' . "\n";
-    }
+    FM\Ui\Meldungen::rendern($daten['meldungen'], $site['id'], $geraeteNamen, $user, $csrf);
     echo '</div>' . "\n";
 
     if (isset($reiter['backups'])) {
         echo '<div class="fm-tabpanel' . ($tab === 'backups' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="backups">' . "\n";
-        echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('site.backups_hinweis')) . '</p>' . "\n";
-        if (empty($daten['backups'])) {
-            echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('site.keine_backups')) . '</p>' . "\n";
-        } else {
-
-            echo '<table class="fm-table" id="backups-tabelle"><thead><tr>'
-                . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_miniserver')) . '</th>'
-                . '<th class="fm-col-msno fm-num">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_ms_nummer')) . '</th>'
-                . '<th data-sort-dir="desc">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_zeitpunkt')) . '</th>'
-                . '<th class="fm-col-groesse">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_groesse')) . '</th>'
-                . '<th class="fm-col-dateien">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_dateien')) . '</th>'
-                . '<th data-nosort>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_aktionen')) . '</th></tr></thead><tbody>' . "\n";
-            foreach ($daten['backups'] as $b) {
-                $downloadHref = 'download.php?' . http_build_query(array('id' => (int)$b['id']));
-                echo '<tr>';
-                echo '<td>' . FM\Ui\Layout::esc(site_geraet_name((int)$b['msno'], $geraeteNamen)) . '</td>';
-                echo '<td class="fm-col-msno fm-num">' . (int)$b['msno'] . '</td>';
-                echo '<td>' . FM\Ui\Layout::zeit((int)$b['ts']) . '</td>';
-                echo '<td class="fm-col-groesse fm-num">' . FM\Ui\Layout::esc(FM\Ui\Layout::groesse((int)$b['size'])) . '</td>';
-                echo '<td class="fm-col-dateien fm-num">' . (int)$b['files'] . '</td>';
-
-                echo '<td>';
-                echo '<a class="fm-btn-icon-aktion fm-btn-sekundaer" href="' . FM\Ui\Layout::esc($downloadHref) . '" '
-                    . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('site.backup_herunterladen')) . '" '
-                    . 'title="' . FM\Ui\Layout::esc(FM\Lang::t('site.backup_herunterladen')) . '">&#11015;</a> ';
-                echo '<a class="fm-btn-icon-aktion fm-btn-sekundaer" href="' . FM\Ui\Layout::esc($downloadHref . '&sha256=1') . '" '
-                    . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('site.backup_pruefsumme_herunterladen')) . '" '
-                    . 'title="' . FM\Ui\Layout::esc(FM\Lang::t('site.backup_pruefsumme_herunterladen')) . '">#</a>';
-                echo '</td>';
-                echo '</tr>' . "\n";
-            }
-            echo '</tbody></table>' . "\n";
-        }
+        FM\Ui\Backups::rendern($daten['backups'], $geraeteNamen);
         echo '</div>' . "\n";
     }
 
@@ -1138,7 +818,7 @@ if (!defined('FM_UI_TESTMODUS')) {
     $daten = FM\Ui\Site::daten($pdo, $siteId, $now);
 
     if (!empty($daten['site'])) {
-        $bsGroesse = new FM\BackupStore(isset($cfg['backup_dir']) && is_string($cfg['backup_dir']) ? $cfg['backup_dir'] : '');
+        $bsGroesse = new FM\BackupStore(isset($cfg['storage_dir']) && is_string($cfg['storage_dir']) ? $cfg['storage_dir'] : '');
         $daten['einstellungen']['belegt'] = $bsGroesse->sizeOf($siteId);
     }
 

@@ -2,13 +2,14 @@
 # schuetzt also vor liegengebliebenen Dateien hier im Ordner (eine
 # vergessene probe.php, ein Editor-Backup), nicht mehr und nicht weniger.
 #
-# Gilt fuer den ganzen Unterbaum, also auch fuer backup/ - Apache wendet
-# eine .htaccess auf ihr eigenes Verzeichnis UND dessen Unterverzeichnisse
-# an. Deshalb stehen chunk.php/complete.php/init.php mit in der Liste,
-# obwohl sie in backup/ liegen: Ohne sie waere jeder Backup-Upload mit 403
-# gescheitert, sobald diese Sperre tatsaechlich greift (auf einem Apache mit
-# AllowOverride) - ein Fehlschlag, den kein Test mit PHPs eingebautem
-# Webserver zeigt, weil der .htaccess gar nicht erst liest.
+# Gilt fuer den ganzen Unterbaum, also auch fuer backup/ UND projekt/ -
+# Apache wendet eine .htaccess auf ihr eigenes Verzeichnis UND dessen
+# Unterverzeichnisse an. Deshalb stehen chunk.php/complete.php/init.php mit
+# in der Liste, obwohl sie in backup/ und projekt/ liegen: Ohne sie waere
+# jeder Backup- oder Programm-Upload mit 403 gescheitert, sobald diese
+# Sperre tatsaechlich greift (auf einem Apache mit AllowOverride) - ein
+# Fehlschlag, den kein Test mit PHPs eingebautem Webserver zeigt, weil der
+# .htaccess gar nicht erst liest.
 Require all denied
 Options -Indexes
 

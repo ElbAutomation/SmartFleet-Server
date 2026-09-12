@@ -138,11 +138,11 @@ if (!defined('FM_DOWNLOAD_TESTMODUS')) {
         'rolle'    => isset($user['rolle']) ? (string)$user['rolle'] : '',
     );
 
-    if (!isset($cfg['backup_dir']) || !is_string($cfg['backup_dir']) || $cfg['backup_dir'] === '') {
+    if (!isset($cfg['storage_dir']) || !is_string($cfg['storage_dir']) || $cfg['storage_dir'] === '') {
         http_response_code(500);
         exit;
     }
-    $bs = new FM\BackupStore($cfg['backup_dir']);
+    $bs = new FM\BackupStore($cfg['storage_dir']);
 
     $ergebnis = download_entscheiden($pdo, $bs, $chk, $wer, $id, $now, $pruefsumme);
     if (!$ergebnis['ok']) {

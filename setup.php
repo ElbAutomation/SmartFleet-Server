@@ -113,18 +113,18 @@ function config_inhalt(array $e, array $partnerDaten, array $srv): string
         . "        'pass'         => " . $z($e['db_pass']) . ",\n"
         . "        'table_prefix' => " . $z($e['table_prefix']) . ",\n"
         . "    ),\n"
-        . "    'partner_id' => " . $z($partnerDaten['partner_id']) . ",\n"
-        . "    'srv_chain'  => " . $z($srv['srv_chain']) . ",\n"
-        . "    'srv_seed'   => " . $z($srv['srv_seed']) . ",\n"
-        . "    'ca_seed'    => " . $z($partnerDaten['ca_seed']) . ",\n"
-        . "    'ca_cert'    => " . $z($partnerDaten['ca_cert']) . ",\n"
-        . "    'admin_mail' => " . $z($e['admin_mail']) . ",\n"
-        . "    'base_url'   => " . $z($e['base_url']) . ",\n"
-        . "    'data_dir'   => __DIR__ . '/fmdata',\n"
-        . "    'backup_dir' => __DIR__ . '/fmdata/backups',\n"
+        . "    'partner_id'  => " . $z($partnerDaten['partner_id']) . ",\n"
+        . "    'srv_chain'   => " . $z($srv['srv_chain']) . ",\n"
+        . "    'srv_seed'    => " . $z($srv['srv_seed']) . ",\n"
+        . "    'ca_seed'     => " . $z($partnerDaten['ca_seed']) . ",\n"
+        . "    'ca_cert'     => " . $z($partnerDaten['ca_cert']) . ",\n"
+        . "    'admin_mail'  => " . $z($e['admin_mail']) . ",\n"
+        . "    'base_url'    => " . $z($e['base_url']) . ",\n"
+        . "    'data_dir'    => __DIR__ . '/fmdata',\n"
+        . "    'storage_dir' => __DIR__ . '/fmdata/storage',\n"
         . "    // Notzugang: siehe Handbuch. Auf true gesetzt und diese Datei\n"
         . "    // gespeichert, schaltet er sich ein; auf false wieder aus.\n"
-        . "    'notzugang'  => false,\n"
+        . "    'notzugang'   => false,\n"
         . ");\n";
 }
 
@@ -403,7 +403,7 @@ if (!$schonInstalliert && $bereit && $_SERVER['REQUEST_METHOD'] === 'POST') {
         );
 
         if (!verzeichnis_anlegen(WURZEL . '/fmdata')
-            || !verzeichnis_anlegen(WURZEL . '/fmdata/backups')) {
+            || !verzeichnis_anlegen(WURZEL . '/fmdata/storage')) {
             $fehler[] = FM\Lang::t('setup.ablauf.fmdata_fehlgeschlagen');
         }
 

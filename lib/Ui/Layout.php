@@ -148,7 +148,16 @@ final class Layout
         $html .= self::spracheSwitch($sprache);
         $html .= '<button type="button" id="fm-theme-toggle" class="fm-btn-ghost" '
             . 'aria-label="' . self::esc(Lang::t('kopf.hell_dunkel')) . '">&#9788;</button>' . "\n";
-        $html .= '<a class="fm-btn-ghost" href="logout.php">' . self::esc(Lang::t('kopf.abmelden')) . '</a>' . "\n";
+
+        $html .= '<a class="fm-btn-ghost fm-icon-btn" id="fm-logout-btn" href="logout.php" '
+            . 'aria-label="' . self::esc(Lang::t('kopf.abmelden')) . '" '
+            . 'title="' . self::esc(Lang::t('kopf.abmelden')) . '">'
+            . '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+            . 'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+            . '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>'
+            . '<polyline points="16 17 21 12 16 7"></polyline>'
+            . '<line x1="21" y1="12" x2="9" y2="12"></line>'
+            . '</svg></a>' . "\n";
         $html .= '</div>' . "\n";
         $html .= '</header>' . "\n";
 
@@ -550,6 +559,23 @@ final class Layout
         );
         $cache[$schluessel] = $inhalt;
         return $cache[$schluessel];
+    }
+
+    public static function aktionIconSvg(string $pfade): string
+    {
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
+            . 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+            . $pfade . '</svg>';
+    }
+
+    public static function iconDownload(): string
+    {
+        return self::aktionIconSvg('<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/>');
+    }
+
+    public static function iconHash(): string
+    {
+        return self::aktionIconSvg('<path d="M9 3 7 21"/><path d="M17 3l-2 18"/><path d="M4 9h16"/><path d="M3 15h16"/>');
     }
 
     private static function nav(string $aktiv, array $user): string

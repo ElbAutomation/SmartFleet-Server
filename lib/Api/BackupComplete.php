@@ -72,11 +72,11 @@ final class BackupComplete
             return array('status' => 400, 'data' => array('error' => 'bad_json'));
         }
 
-        if (!isset($cfg['backup_dir']) || !is_string($cfg['backup_dir']) || $cfg['backup_dir'] === '') {
+        if (!isset($cfg['storage_dir']) || !is_string($cfg['storage_dir']) || $cfg['storage_dir'] === '') {
             return array('status' => 500, 'data' => array(
                 'error' => 'not_configured', 'message' => 'Keine Backup-Ablage konfiguriert.'));
         }
-        $bs = new BackupStore($cfg['backup_dir']);
+        $bs = new BackupStore($cfg['storage_dir']);
 
         return Backup::complete($pdo, $bs, $siteId, $in, $now, $store->config($siteId), $cfg);
     }

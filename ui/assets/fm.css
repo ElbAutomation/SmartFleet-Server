@@ -178,6 +178,49 @@ textarea:focus-visible,
   font-variant-numeric: tabular-nums;
 }
 
+/* Reine Anzeige-Spalten (Backup-Tabelle: System/Statistiken/Logs/
+   Verschluesselung) - zentriert statt am linken Zellenrand, sonst wirkt
+   ein einzelnes Haekchen verloren. */
+.fm-col-check {
+  text-align: center;
+}
+
+/* Haekchen-Anzeige derselben Spalten - bewusst KEIN <input type="checkbox"
+   disabled>: Chrome daempft eine deaktivierte Checkbox unabhaengig von
+   accent-color auf Grau (Partner-Rueckmeldung: "werden alle grau
+   dargestellt, selbst wenn sie angehakt sind") und zeigt beim Ueberfahren
+   einen "nicht erlaubt"-Cursor - hier gibt es nichts zu bedienen, nur einen
+   Zustand zu zeigen (Partner-Rueckmeldung: "kein Unbedienbarsymbol beim
+   Hovern, das ist hier explizit nicht notwendig"). Ein reines <span> ohne
+   Formularsemantik umgeht beides. */
+.fm-check-anzeige {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--fm-border);
+  border-radius: 3px;
+  background: var(--fm-off-bg);
+  vertical-align: middle;
+}
+
+.fm-check-anzeige.fm-check-an {
+  position: relative;
+  background: var(--fm-accent);
+  border-color: var(--fm-accent);
+}
+
+.fm-check-anzeige.fm-check-an::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  width: 4px;
+  height: 8px;
+  border: solid var(--fm-accent-text);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
 /* ---------- Kopf und Navigation ---------- */
 
 .fm-head {
@@ -321,6 +364,15 @@ textarea:focus-visible,
   text-decoration: none;
 }
 
+/* Ghost-Knopf mit einem SVG statt Text (Kopfzeile: Abmelden) - .fm-btn-ghost
+   ist ein <a>, also inline; ohne inline-flex haengt das SVG an der
+   Textgrundlinie und sitzt sichtbar zu tief. */
+.fm-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 /* Sprachumschalter: ein Kuerzel je unterstuetzter Sprache, die aktuelle nur
    Text (kein Link auf sich selbst). Dieselbe Kuerzel-Groesse fuer beide
    Zustaende, sonst springt die Kopfzeile beim Umschalten sichtbar. */
@@ -405,6 +457,42 @@ textarea:focus-visible,
   font-weight: 700;
   font-size: 19px;
   margin: 0 0 12px 0;
+}
+
+/* Kopfzeile der Geraete-Detailseite (miniserver.php): Name links, die
+   Loxone-Deeplinks rechts auf gleicher Hoehe - fm-wrap statt einer eigenen
+   Media-Query, damit die Knoepfe auf schmalen Bildschirmen einfach unter den
+   Namen rutschen. */
+.fm-card-titelzeile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.fm-card-titelzeile .fm-card-title {
+  margin: 0;
+}
+
+.fm-geraet-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Symbol ("oeffnet ein externes Programm") vor der Beschriftung der beiden
+   Loxone-Deeplink-Knoepfe. */
+.fm-geraet-links .fm-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fm-geraet-links .fm-btn svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
 }
 
 /* ---------- Standort-Uebersicht (site.php, Reiter "Uebersicht") ---------- */
@@ -625,7 +713,21 @@ textarea:focus-visible,
   margin-bottom: 16px;
 }
 
-@media (max-width: 760px) {
+/* 1400px statt der sonst ueblichen 760px (Nutzerfund: auf einem iPad Air 4,
+   820px im Hochformat/1180px im Querformat, sahen die Gauges "furchtbar"
+   aus). Grund: axisLabel/detail in fm-charts.js stehen in FESTEN Pixeln
+   (11/22/30px), radius/center dagegen prozentual - schrumpft die Box, bleibt
+   der Text gleich gross und wird vom Canvas an den Raendern abgeschnitten
+   (aus "50 °C" wird "0 °C", "33.7 %" wird "3.7 %"). Gemessen statt geraten:
+   ab einer Box-Breite von rund 240px (Gesamtbreite der Kachelreihe rund
+   1400px, bei fuenf Spalten 2.4fr:2.2fr:2.2fr:2.2fr:2.2fr) verschwindet das
+   Abschneiden; bei 225px (rund 1320px Gesamtbreite) ist "Overrun" im
+   BUS-FEHLER-Diagramm bereits wieder "verrun". Ein zweistufiger
+   Zwischenschritt (z.B. zwei Spalten) haette dasselbe Problem nur bei einer
+   anderen Breite - die einzige tragfaehige Loesung ohne Anpassung von
+   fm-charts.js ist, unterhalb der gemessenen Schwelle ganz auf eine Spalte
+   zu wechseln, wie es fuer Handys ohnehin schon gilt. */
+@media (max-width: 1400px) {
   .fm-geraet-uebersicht-grid {
     grid-template-columns: 1fr;
   }
@@ -1035,6 +1137,13 @@ textarea:focus-visible,
 .fm-table {
   width: 100%;
   border-collapse: collapse;
+}
+
+/* Bildlauf-Container fuer eine Tabelle ausserhalb eines Tabpanels
+   (index.php, Flottentabelle) - dieselbe Absicherung wie .fm-tabpanel-active
+   weiter oben, nur direkt um die Tabelle statt um einen ganzen Reiter. */
+.fm-tabelle-wrap {
+  overflow-x: auto;
 }
 
 /* Zwei-Spalten "Eigenschaft: Wert"-Tabellen (die schreibgeschuetzten
@@ -1481,6 +1590,15 @@ button:not([class]):hover {
   margin-top: 2px;
 }
 
+/* Ein Link innerhalb eines Hilfetexts (z.B. der 7-Zip-Verweis im Backup-
+   Reiter, Nutzerwunsch) faellt in der gedaempften Textfarbe und bei 12px
+   sonst kaum auf - Partner-Rueckmeldung: "man sieht ihn so nicht". Staendig
+   unterstrichen statt nur bei Hover macht ihn unabhaengig vom
+   Farbkontrast als Link erkennbar. */
+.fm-form-help a {
+  text-decoration: underline;
+}
+
 .fm-form-control {
   display: inline-flex;
   /* Ohne align-items streckte sich ein reiner Text-<span> (z.B. "aktiv
@@ -1708,6 +1826,12 @@ tr:hover .fm-meldung-link {
     width: auto;
     min-width: 100%;
   }
+  /* Dieselbe Ueberlegung fuer die Flottentabelle (index.php) - ihr eigener
+     Bildlauf kommt von .fm-tabelle-wrap statt von .fm-tabpanel-active. */
+  #fleet-tabelle {
+    width: auto;
+    min-width: 100%;
+  }
   /* Raum UND Quelle zusammen, nicht erst Quelle ab 760px: ein iPad Air
      (820px, hochkant) blieb mit nur Raum verborgen immer noch zu breit
      fuer den Bildschirm und schnitt die Aktionen-Spalte an - ein iPad Pro
@@ -1770,15 +1894,34 @@ tr:hover .fm-meldung-link {
   #standort-tabelle .fm-col-miniserver {
     display: none;
   }
-  /* Backup-Tabelle (site.php, Reiter "Backups"): sechs Spalten mit zwei
+  /* Backup-Tabelle (site.php, Reiter "Backups"): zehn Spalten mit zwei
      Download-Icons als letzter Spalte - dieselbe Ueberbreite wie bei
      #standort-tabelle (Partner-Rueckmeldung: "ich sehe die Download-Buttons
-     nicht"). MS-Nummer, Groesse und Dateianzahl fallen weg; Miniserver-Name,
-     Zeitpunkt und die beiden Download-Aktionen bleiben ohne Bildlauf
-     sichtbar. */
+     nicht"). MS-Nummer, Groesse, Dateianzahl und die vier Umfangs-Spalten
+     (System/Statistiken/Logs/Verschluesselung, Nutzerwunsch) fallen weg;
+     Miniserver-Name, Zeitpunkt und die beiden Download-Aktionen bleiben
+     ohne Bildlauf sichtbar. */
   #backups-tabelle .fm-col-msno,
   #backups-tabelle .fm-col-groesse,
-  #backups-tabelle .fm-col-dateien {
+  #backups-tabelle .fm-col-dateien,
+  #backups-tabelle .fm-col-check {
+    display: none;
+  }
+  /* Flottentabelle (index.php): sechs Spalten, Zustand/Standort/Meldungen
+     sind der Kern der Zwei-Sekunden-Uebersicht (Spec 7.1) und bleiben immer
+     sichtbar. Zuletzt gesehen und Letztes Backup fallen zuerst weg -
+     unterstuetzende Zeitangaben, keine Erstinformation. */
+  #fleet-tabelle .fm-col-zuletzt,
+  #fleet-tabelle .fm-col-backup {
+    display: none;
+  }
+  /* Inventartabelle (site.php, Reiter "Live"): sieben Spalten, davon drei
+     technische Details (Seriennummer, Firmware, Projekt), die auf einem
+     Telefon nicht zum ersten Blick gehoeren - Zustand, Geraet, MS-Nr. und
+     Zuletzt gesehen bleiben ohne Bildlauf sichtbar. */
+  #inventar-tabelle .fm-col-serial,
+  #inventar-tabelle .fm-col-firmware,
+  #inventar-tabelle .fm-col-projekt {
     display: none;
   }
 }
@@ -1809,6 +1952,11 @@ tr:hover .fm-meldung-link {
   #meldungen-tabelle .fm-col-zuletzt {
     max-width: 72px;
     white-space: normal;
+  }
+  /* Letzte Stufe der Flottentabelle: nur noch Zustand, Standort und
+     Meldungen - genau die drei Spalten der Zwei-Sekunden-Uebersicht. */
+  #fleet-tabelle .fm-col-miniserver {
+    display: none;
   }
 }
 
@@ -2565,6 +2713,19 @@ code + .fm-btn-icon {
   background: var(--fm-off-bg);
 }
 
+/* Die beiden Loxone-Deeplink-Knoepfe hellgruen hinterlegt (Nutzerwunsch).
+   Steht bewusst NACH .fm-btn-sekundaer: bei gleicher Spezifitaet (je eine
+   Klasse) entscheidet die Reihenfolge im Stylesheet, und .fm-btn-sekundaers
+   background:transparent haette sonst gewonnen. */
+.fm-btn-geraet-link {
+  background: #EDF4F0;
+  border-color: #EDF4F0;
+}
+
+.fm-btn-geraet-link:hover {
+  background: #dcebe2;
+}
+
 .fm-btn-danger {
   background: var(--fm-danger);
   color: var(--fm-accent-text);
@@ -2626,6 +2787,15 @@ code + .fm-btn-icon {
   transition: background var(--fm-trans), opacity var(--fm-trans);
 }
 
+/* SVG-Icons (site_icon_svg() in site.php) statt Schriftzeichen - die Groesse
+   haengt am Knopf, nicht an einer Schriftgroesse, deshalb hier statt ueber
+   font-size gesteuert. stroke="currentColor" im SVG selbst uebernimmt Farbe
+   und Hover-/Variantenregeln automatisch. */
+.fm-btn-icon-aktion svg {
+  width: 14px;
+  height: 14px;
+}
+
 .fm-btn-icon-aktion:hover {
   background: var(--fm-off-bg);
 }
@@ -2660,6 +2830,24 @@ code + .fm-btn-icon {
 
 .fm-btn-icon-aktion.fm-btn-erfolg:hover {
   opacity: 0.8;
+}
+
+/* Download/Pruefsumme in der Backup- UND der Projekt-Tabelle duerfen etwas
+   groesser sein als die kompakte 24px-Fassung anderer Tabellen
+   (Nutzerwunsch, 2026-09-13 auf den Projekt-Reiter ausgeweitet: "auch die
+   Download Buttons sind dort groesser als im Projekt Reiter") - nur hier
+   ueberschrieben, damit Meldungen/Nutzerverwaltung/... bei der bisherigen
+   Groesse bleiben. */
+#backups-tabelle .fm-btn-icon-aktion,
+#projekt-tabelle .fm-btn-icon-aktion {
+  width: 30px;
+  height: 30px;
+}
+
+#backups-tabelle .fm-btn-icon-aktion svg,
+#projekt-tabelle .fm-btn-icon-aktion svg {
+  width: 18px;
+  height: 18px;
 }
 
 /* Quittieren/Loeschen nebeneinander, senkrecht mittig zur Zeile - ohne das

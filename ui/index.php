@@ -214,13 +214,14 @@ if (!defined('FM_UI_TESTMODUS')) {
     echo '<input type="hidden" name="dir" value="' . FM\Ui\Layout::esc($sortRichtung) . '">' . "\n";
     echo '</form>' . "\n";
 
-    echo '<table class="fm-table">' . "\n<thead><tr>\n";
-    echo '<th>' . fleet_sort_link('zustand', FM\Lang::t('common.label_zustand'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
-    echo '<th>' . fleet_sort_link('name', FM\Lang::t('fleet.spalte_standort'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
-    echo '<th>' . fleet_sort_link('last_seen', FM\Lang::t('common.zuletzt_gesehen'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
-    echo '<th>' . fleet_sort_link('ms_erreichbar', FM\Lang::t('fleet.spalte_ms_erreichbar'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
-    echo '<th>' . fleet_sort_link('backup_alter_s', FM\Lang::t('fleet.spalte_letztes_backup'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
-    echo '<th>' . fleet_sort_link('fehler', FM\Lang::t('common.meldungen'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
+    echo '<div class="fm-tabelle-wrap">' . "\n";
+    echo '<table class="fm-table" id="fleet-tabelle">' . "\n<thead><tr>\n";
+    echo '<th class="fm-col-zustand">' . fleet_sort_link('zustand', FM\Lang::t('common.label_zustand'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
+    echo '<th class="fm-col-standort">' . fleet_sort_link('name', FM\Lang::t('fleet.spalte_standort'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
+    echo '<th class="fm-col-zuletzt">' . fleet_sort_link('last_seen', FM\Lang::t('common.zuletzt_gesehen'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
+    echo '<th class="fm-col-miniserver">' . fleet_sort_link('ms_erreichbar', FM\Lang::t('fleet.spalte_ms_erreichbar'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
+    echo '<th class="fm-col-backup">' . fleet_sort_link('backup_alter_s', FM\Lang::t('fleet.spalte_letztes_backup'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
+    echo '<th class="fm-col-meldungen">' . fleet_sort_link('fehler', FM\Lang::t('common.meldungen'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
     echo '</tr></thead>' . "\n<tbody>\n";
 
     if (empty($rows)) {
@@ -234,20 +235,21 @@ if (!defined('FM_UI_TESTMODUS')) {
         echo '<tr data-row-href="' . FM\Ui\Layout::esc($ziel) . '">' . "\n";
         $gruendeTooltip = fleet_gruende_tooltip($r);
         $tooltipAttr = ($gruendeTooltip !== '') ? ' title="' . FM\Ui\Layout::esc($gruendeTooltip) . '"' : '';
-        echo '<td><span class="fm-badge ' . fleet_badge_klasse($r['zustand']) . '"' . $tooltipAttr . '>'
+        echo '<td class="fm-col-zustand"><span class="fm-badge ' . fleet_badge_klasse($r['zustand']) . '"' . $tooltipAttr . '>'
             . FM\Ui\Layout::esc(fleet_zustand_label($r['zustand'])) . '</span></td>' . "\n";
 
-        echo '<td><a href="' . FM\Ui\Layout::esc($ziel) . '">'
+        echo '<td class="fm-col-standort"><a href="' . FM\Ui\Layout::esc($ziel) . '">'
             . FM\Ui\Layout::esc($r['name']) . '</a></td>' . "\n";
-        echo '<td>' . FM\Ui\Layout::esc(fleet_alter_text($r['alter_s'])) . '</td>' . "\n";
+        echo '<td class="fm-col-zuletzt">' . FM\Ui\Layout::esc(fleet_alter_text($r['alter_s'])) . '</td>' . "\n";
 
-        echo '<td class="fm-num">' . FM\Ui\Layout::esc(FM\Lang::t('common.x_von_y', (int)$r['ms_erreichbar'], (int)$r['ms_gesamt'])) . '</td>' . "\n";
-        echo '<td>' . FM\Ui\Layout::esc(fleet_alter_text($r['backup_alter_s'])) . '</td>' . "\n";
-        echo '<td class="fm-num">' . (int)$r['fehler'] . '</td>' . "\n";
+        echo '<td class="fm-col-miniserver fm-num">' . FM\Ui\Layout::esc(FM\Lang::t('common.x_von_y', (int)$r['ms_erreichbar'], (int)$r['ms_gesamt'])) . '</td>' . "\n";
+        echo '<td class="fm-col-backup">' . FM\Ui\Layout::esc(fleet_alter_text($r['backup_alter_s'])) . '</td>' . "\n";
+        echo '<td class="fm-col-meldungen fm-num">' . (int)$r['fehler'] . '</td>' . "\n";
         echo '</tr>' . "\n";
     }
 
     echo '</tbody></table>' . "\n";
+    echo '</div>' . "\n";
     echo '</div>' . "\n";
 
     echo '<script src="assets/leaflet-1.9.4.js"></script>' . "\n";

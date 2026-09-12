@@ -17,6 +17,10 @@ foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Ro
 require_once __DIR__ . '/../lib/Ui/Layout.php';
 require_once __DIR__ . '/../lib/Ui/Miniservers.php';
 require_once __DIR__ . '/../lib/Ui/Fleet.php';
+require_once __DIR__ . '/../lib/Ui/Site.php';
+require_once __DIR__ . '/../lib/Ui/Meldungen.php';
+require_once __DIR__ . '/../lib/Ui/Backups.php';
+require_once __DIR__ . '/../lib/Ui/Projekt.php';
 require_once __DIR__ . '/../lib/Lang.php';
 
 function ms_alter_text(?int $sekunden): string
@@ -37,6 +41,21 @@ function ms_alter_text(?int $sekunden): string
         return FM\Lang::t('common.vor_std', (int)round($sekunden / 3600));
     }
     return FM\Lang::t('common.vor_tg', (int)round($sekunden / 86400));
+}
+
+function ms_deep_link_mac(string $serial): string
+{
+    $hex = strtoupper((string)preg_replace('/[^0-9A-Fa-f]/', '', $serial));
+    return (strlen($hex) === 12) ? $hex : '';
+}
+
+function ms_extern_icon_svg(): string
+{
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
+        . 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+        . '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>'
+        . '<polyline points="15 3 21 3 21 9"></polyline>'
+        . '<line x1="10" y1="14" x2="21" y2="3"></line></svg>';
 }
 
 function ms_sort_link(string $spalte, string $label, string $aktSpalte, string $aktRichtung, string $zustandFilter): string
@@ -587,6 +606,9 @@ function ms_devicebaum_rendern(?string $baumJson, ?int $aktualisiertAt, ?bool $e
     echo '<th data-nosort class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_spalte_typ')) . '</th>' . "\n";
     echo '<th data-nosort class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_spalte_seriennummer')) . '</th>' . "\n";
     echo '<th data-nosort class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_spalte_version')) . '</th>' . "\n";
+
+    echo '<th data-nosort class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_spalte_akku')) . '</th>' . "\n";
+    echo '<th data-nosort class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_spalte_akku_schwach')) . '</th>' . "\n";
     echo '<th data-nosort class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(FM\Lang::t('common.zuletzt_gesehen')) . '</th>' . "\n";
     echo '<th data-nosort>' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_spalte_status')) . '</th>' . "\n";
     echo '</tr></thead>' . "\n<tbody>\n";
@@ -624,7 +646,19 @@ function ms_devicebaum_rendern(?string $baumJson, ?int $aktualisiertAt, ?bool $e
 
         echo '<td class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(isset($z['attrs']['Serial']) ? (string)$z['attrs']['Serial']
             : (isset($z['attrs']['MAC']) ? (string)$z['attrs']['MAC'] : '')) . '</td>' . "\n";
-        echo '<td class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(isset($z['attrs']['Version']) ? (string)$z['attrs']['Version'] : '') . '</td>' . "\n";
+
+        echo '<td class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(
+            isset($z['attrs']['AppVersion']) && $z['attrs']['AppVersion'] !== '' ? (string)$z['attrs']['AppVersion']
+                : (isset($z['attrs']['Version']) ? (string)$z['attrs']['Version'] : '')
+        ) . '</td>' . "\n";
+        echo '<td class="fm-devicebaum-schmal">' . FM\Ui\Layout::esc(
+            isset($z['attrs']['Battery']) && $z['attrs']['Battery'] !== '' ? (string)$z['attrs']['Battery'] . '%' : ''
+        ) . '</td>' . "\n";
+        echo '<td class="fm-devicebaum-schmal">';
+        if (isset($z['attrs']['BatteryWeak']) && ((string)$z['attrs']['BatteryWeak']) === 'true') {
+            echo '<span class="fm-badge fm-badge-warn">' . FM\Ui\Layout::esc(FM\Lang::t('ms.geraetestatus_akku_schwach')) . '</span>';
+        }
+        echo '</td>' . "\n";
 
         echo '<td class="fm-devicebaum-schmal">' . ($z['zuletzt_gesehen'] !== null ? FM\Ui\Layout::zeit($z['zuletzt_gesehen']) : '') . '</td>' . "\n";
         echo '<td>';
@@ -645,9 +679,16 @@ function ms_geraet_seite_rendern(
     array $uebersicht,
     string $tab,
     array $user,
+    array $meldungen,
+    array $geraeteNamen,
+    string $csrf,
+    string $msg = '',
+    int $msgAnzahl = 0,
     ?array $kontoFlash = null,
     bool $remoteSupportAktiv = false,
-    ?array $securityCfg = null
+    ?array $securityCfg = null,
+    array $backups = array(),
+    ?array $projekt = null
 ): void {
 
     $reiter = array(
@@ -660,23 +701,50 @@ function ms_geraet_seite_rendern(
     if (!FM\Rollen::darf($user, 'betrachter_backup')) {
         unset($reiter['backup']);
     }
+    if (!FM\Rollen::darf($user, 'administrator')) {
+        unset($reiter['projekt']);
+    }
     if (!isset($reiter[$tab])) {
         $tab = 'uebersicht';
     }
 
+    $geraetHref = 'miniserver.php?' . http_build_query(array('site' => $geraet['site_id'], 'msno' => $geraet['msno']));
     $breadcrumb = array(
         array('label' => FM\Lang::t('nav.standorte'), 'href' => 'index.php'),
         array('label' => $geraet['site_name'], 'href' => 'site.php?' . http_build_query(array('id' => $geraet['site_id']))),
-        array('label' => $geraet['name']),
+        array('label' => $geraet['name'], 'href' => $geraetHref),
     );
+    if ($tab !== 'uebersicht') {
+        $breadcrumb[] = array('label' => $reiter[$tab]);
+    }
     echo FM\Ui\Layout::head(
         FM\Lang::t('ms.geraet_seite_titel', $geraet['name']), 'miniserver', $user, '', $breadcrumb, false,
         $kontoFlash, $remoteSupportAktiv, $securityCfg
     );
 
     echo '<div class="fm-card">' . "\n";
+    echo '<div class="fm-card-titelzeile">' . "\n";
     echo '<div class="fm-card-title">' . FM\Ui\Layout::esc($geraet['name']) . '</div>' . "\n";
+
+    if (!$geraet['ist_loxberry']) {
+        $mac = ms_deep_link_mac($geraet['serial']);
+        if ($mac !== '') {
+            $externIcon = ms_extern_icon_svg();
+            echo '<div class="fm-geraet-links">' . "\n";
+            echo '<a class="fm-btn fm-btn-sekundaer fm-btn-geraet-link" href="' . FM\Ui\Layout::esc('loxone://ms?mac=' . $mac) . '">'
+                . $externIcon . FM\Ui\Layout::esc(FM\Lang::t('ms.link_loxoneapp')) . '</a>' . "\n";
+            echo '<a class="fm-btn fm-btn-sekundaer fm-btn-geraet-link" href="' . FM\Ui\Layout::esc('loxoneconfig.document://connect/' . $mac) . '">'
+                . $externIcon . FM\Ui\Layout::esc(FM\Lang::t('ms.link_loxoneconfig')) . '</a>' . "\n";
+            echo '</div>' . "\n";
+        }
+    }
+    echo '</div>' . "\n";
     echo '<p>' . FM\Lang::t('common.zuletzt_gesehen') . ': ' . FM\Ui\Layout::esc(ms_alter_text($geraet['alter_s'])) . '</p>' . "\n";
+
+    $banner = FM\Ui\Meldungen::banner($msg, $msgAnzahl);
+    if ($banner['text'] !== '') {
+        echo '<div class="fm-banner ' . $banner['klasse'] . '">' . FM\Ui\Layout::esc($banner['text']) . '</div>' . "\n";
+    }
 
     echo '<div class="fm-tabs">' . "\n";
     foreach ($reiter as $key => $label) {
@@ -688,11 +756,22 @@ function ms_geraet_seite_rendern(
 
     foreach (array_keys($reiter) as $key) {
 
-        $autoReloadAttr = ($key === 'uebersicht') ? ' data-auto-reload="15"' : '';
+        $autoReloadAttr = ($key === 'uebersicht' || $key === 'systemstatus') ? ' data-auto-reload="15"' : '';
         echo '<div class="fm-tabpanel' . ($tab === $key ? ' fm-tabpanel-active' : '') . '" data-tabpanel="'
             . FM\Ui\Layout::esc($key) . '"' . $autoReloadAttr . '>';
         if ($key === 'uebersicht') {
             ms_uebersicht_rendern($geraet, $uebersicht);
+        } elseif ($key === 'systemstatus') {
+
+            FM\Ui\Meldungen::rendern(
+                $meldungen, $geraet['site_id'], $geraeteNamen, $user, $csrf,
+                array('seite' => 'miniserver', 'msno' => $geraet['msno'])
+            );
+        } elseif ($key === 'backup') {
+
+            FM\Ui\Backups::rendern($backups, $geraeteNamen);
+        } elseif ($key === 'projekt') {
+            FM\Ui\Projekt::rendern($projekt, $geraet['site_id'], $geraet['msno']);
         }
         echo '</div>' . "\n";
     }
@@ -732,9 +811,23 @@ if (!defined('FM_UI_TESTMODUS')) {
         }
 
         $uebersicht = ms_uebersicht_daten($pdo, $geraet, $jetzt);
+
+        $meldungen = FM\Events::recentForMsno($pdo, $geraet['site_id'], $geraet['msno'], FM\Ui\Site::MELDUNGEN_LIMIT);
+        $geraeteNamen = array($geraet['msno'] => $geraet['name']);
+
+        $backups = FM\Ui\Site::backupsForMsno($pdo, $geraet['site_id'], $geraet['msno']);
+        $projekt = FM\Ui\Site::projektForMsno($pdo, $geraet['site_id'], $geraet['msno']);
+
+        $sid  = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
+        $csrf = FM\Ui\Layout::csrfToken($sid);
+        $msg  = isset($_GET['msg']) ? (string)$_GET['msg'] : '';
+
+        $msgAnzahl = isset($_GET['n']) && is_numeric($_GET['n']) ? (int)$_GET['n'] : 0;
+
         ms_geraet_seite_rendern(
-            $geraet, $uebersicht, $tab, $user, FM\Ui\Layout::kontoFlashLesen($pdo),
-            FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg)
+            $geraet, $uebersicht, $tab, $user, $meldungen, $geraeteNamen, $csrf, $msg, $msgAnzahl,
+            FM\Ui\Layout::kontoFlashLesen($pdo), FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg),
+            $backups, $projekt
         );
         exit;
     }

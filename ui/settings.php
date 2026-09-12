@@ -2703,7 +2703,7 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
             case 'standort_loeschen':
                 $r = settings_standort_loeschen(
                     $pdo, $chk, $csrf, $csrfIst, $wer, (string)($_POST['site'] ?? ''),
-                    isset($cfg['backup_dir']) ? (string)$cfg['backup_dir'] : '', $now
+                    isset($cfg['storage_dir']) ? (string)$cfg['storage_dir'] : '', $now
                 );
                 $msg = $r['ok'] ? 'standort_geloescht' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
                 header('Location: settings.php?tab=standort&msg=' . rawurlencode($msg));

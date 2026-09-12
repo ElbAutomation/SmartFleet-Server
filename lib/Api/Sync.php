@@ -156,8 +156,8 @@ final class Sync
             $s = isset($in['selftest']['status']) && is_numeric($in['selftest']['status'])
                ? (int)$in['selftest']['status'] : 0;
 
-            if ($u !== '' && isset($cfg['backup_dir']) && is_string($cfg['backup_dir']) && $cfg['backup_dir'] !== '') {
-                $aktuell = (new BackupStore($cfg['backup_dir']))->ensure();
+            if ($u !== '' && isset($cfg['storage_dir']) && is_string($cfg['storage_dir']) && $cfg['storage_dir'] !== '') {
+                $aktuell = (new BackupStore($cfg['storage_dir']))->ensure();
                 if ($aktuell['canary'] !== '' && substr($u, -strlen($aktuell['canary'])) === $aktuell['canary']) {
                     Backup::setGuard($pdo, $aktuell['canary'], $s, $now);
                 }
@@ -216,10 +216,10 @@ final class Sync
         $desired = $store->desired($siteId);
         $selftestUrl = '';
         if (isset($cfg['base_url']) && is_string($cfg['base_url']) && $cfg['base_url'] !== ''
-            && isset($cfg['backup_dir']) && is_string($cfg['backup_dir']) && $cfg['backup_dir'] !== '') {
-            $bs = new BackupStore($cfg['backup_dir']);
+            && isset($cfg['storage_dir']) && is_string($cfg['storage_dir']) && $cfg['storage_dir'] !== '') {
+            $bs = new BackupStore($cfg['storage_dir']);
             $g  = $bs->ensure();
-            $relPfad = ($g['canary'] !== '') ? self::relativerWebpfad($cfg['backup_dir']) : null;
+            $relPfad = ($g['canary'] !== '') ? self::relativerWebpfad($cfg['storage_dir']) : null;
             if ($relPfad !== null) {
                 $selftestUrl = rtrim($cfg['base_url'], '/') . '/' . $relPfad . '/' . $g['canary'];
             }

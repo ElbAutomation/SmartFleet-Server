@@ -94,6 +94,26 @@ final class BackupStore
         return $rel;
     }
 
+    public function pfadProjekt(string $siteId, int $msno): string
+    {
+        return self::segment($siteId) . '/ms' . $msno . '/projekt/programm.Loxone';
+    }
+
+    public function neuerProjektName(string $siteId, int $msno): string
+    {
+        $rel = self::segment($siteId) . '/ms' . $msno . '/projekt/' . bin2hex(random_bytes(16)) . '.Loxone';
+        $voll = $this->path($rel);
+        if ($voll !== '') {
+            @mkdir(dirname($voll), 0750, true);
+        }
+        return $rel;
+    }
+
+    public function pfadProjektJson(string $siteId, int $msno): string
+    {
+        return self::segment($siteId) . '/ms' . $msno . '/projekt/LoxAPP3.json';
+    }
+
     public function remove(string $name): bool
     {
         $p = $this->path($name);

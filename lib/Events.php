@@ -221,6 +221,27 @@ final class Events
         return $st->fetchAll();
     }
 
+    public static function recentForMsno(PDO $pdo, string $siteId, int $msno, int $limit): array
+    {
+        if ($limit <= 0) {
+            $limit = 50;
+        }
+        $st = $pdo->prepare(
+            'SELECT agg.ts_min AS ts, agg.last_ts_max AS last_ts, e.sev, e.src, e.msno, e.msg, '
+            . 'e.room, e.detail, agg.n_summe AS n, agg.quittiert_min AS quittiert '
+            . 'FROM fm_event e '
+            . 'JOIN ( '
+            . '  SELECT sev, src, msno, msg, MIN(ts) AS ts_min, MAX(last_ts) AS last_ts_max, '
+            . '         SUM(n) AS n_summe, MAX(id) AS id_max, MIN(quittiert) AS quittiert_min '
+            . '  FROM fm_event WHERE site_id = ? AND msno = ? GROUP BY sev, src, msno, msg '
+            . ') agg ON agg.id_max = e.id '
+            . 'WHERE e.site_id = ? AND e.msno = ? '
+            . 'ORDER BY agg.last_ts_max DESC, agg.ts_min DESC LIMIT ' . (int)$limit
+        );
+        $st->execute(array($siteId, $msno, $siteId, $msno));
+        return $st->fetchAll();
+    }
+
     public static function quittieren(
         PDO $pdo,
         string $siteId,

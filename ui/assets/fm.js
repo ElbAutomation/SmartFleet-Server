@@ -480,10 +480,12 @@
         // wurde (?tab=meldungen in der URL) oder erst durch einen frueheren
         // Klick hier entstanden ist. Kein eigenes Merkzeichen noetig.
         var vorhanden = breadcrumb.querySelector('.fm-breadcrumb-current');
-        // "live" (Uebersicht) bekommt keinen dritten Teil - siehe site.php,
-        // dieselbe Begruendung (waere redundant, die Standortzeile davor
-        // IST schon die Uebersicht).
-        if (ziel === 'live') {
+        // "live" (site.php) bzw. "uebersicht" (miniserver.php) bekommen
+        // keinen zusaetzlichen Teil - dieselbe Begruendung auf beiden
+        // Seiten (waere redundant, der Teil davor IST schon die
+        // Uebersicht). Zwei Tab-Schluessel fuer dieselbe Rolle, weil beide
+        // Seiten ihre Reiter unabhaengig voneinander benennen.
+        if (ziel === 'live' || ziel === 'uebersicht') {
             if (vorhanden) {
                 var sep = vorhanden.previousElementSibling;
                 if (sep && sep.classList.contains('fm-breadcrumb-sep')) {
@@ -841,37 +843,44 @@
     /**
      * Schickt EIN Formular per fetch() statt als echte Formular-Einsendung
      * ab - ein normaler POST haette den Browser auf action.php navigieren
-     * lassen und danach auf site.php zurueck, was die Bildlaufposition auf
-     * den Seitenanfang zuruecksetzt (wiederholte Partner-Rueckmeldung, zuletzt
-     * am Zeitplan-Formular: "die Seite springt/zuckt beim Speichern"). Der
-     * fruehere Versuch, die Position stattdessen NACH dem Sprung wieder
-     * anzufahren (initFormularScrollErhalt(), sessionStorage), blieb sichtbar
-     * ruckelig - ein tatsaechlicher Seitenwechsel samt Neuaufbau der Seite
-     * findet dabei ja trotzdem statt, nur gefolgt von einem Ruecksprung.
-     * Richtig ist, den Seitenwechsel gar nicht erst geschehen zu lassen:
-     * die Antwort (nach dem serverseitigen Redirect auf site.php, das
-     * action.php immer macht) wird wie beim automatischen Neuladen nur in
-     * <main> eingesetzt - die Seite bewegt sich nicht.
+     * lassen und danach auf die aufrufende Seite zurueck, was die
+     * Bildlaufposition auf den Seitenanfang zuruecksetzt (wiederholte
+     * Partner-Rueckmeldung, zuletzt am Zeitplan-Formular: "die Seite
+     * springt/zuckt beim Speichern"). Der fruehere Versuch, die Position
+     * stattdessen NACH dem Sprung wieder anzufahren
+     * (initFormularScrollErhalt(), sessionStorage), blieb sichtbar ruckelig -
+     * ein tatsaechlicher Seitenwechsel samt Neuaufbau der Seite findet dabei
+     * ja trotzdem statt, nur gefolgt von einem Ruecksprung. Richtig ist, den
+     * Seitenwechsel gar nicht erst geschehen zu lassen: die Antwort (nach
+     * dem serverseitigen Redirect, den action.php immer macht) wird wie
+     * beim automatischen Neuladen nur in <main> eingesetzt - die Seite
+     * bewegt sich nicht.
      *
      * War zuerst nur fuer die Meldungs-Aktionsformulare gebaut
-     * (site_meldung_aktion_formular()) - initAktionsFormulare() wendet
+     * (site.php: site_meldung_aktion_formular(), inzwischen FM\Ui\
+     * Meldungen::aktionFormular()) - initAktionsFormulare() wendet
      * dasselbe inzwischen auf JEDES Formular an, das an action.php postet,
      * damit ein neues Formular dieses Verhalten automatisch mitbekommt,
      * statt dass jedes Mal eine eigene Markierung vergessen werden kann.
      *
      * r.url zeigt nach fetch()s automatischem Redirect-Folgen die
-     * ENDGUELTIGE Adresse: bleibt sie site.php, war es der erwartete
-     * Ablauf; landet sie anderswo (z.B. login.php bei abgelaufener
-     * Sitzung), wird stattdessen dorthin navigiert statt <main> einer
-     * fremden Seite einzusetzen.
+     * ENDGUELTIGE Adresse: bleibt sie bei der Seite, von der aus abgeschickt
+     * wurde (site.php ODER miniserver.php - action.php leitet je nach
+     * Herkunft der Meldungs-Aktion auf beide zurueck, siehe dessen
+     * $rueckseite), war es der erwartete Ablauf; landet sie anderswo (z.B.
+     * login.php bei abgelaufener Sitzung), wird stattdessen dorthin
+     * navigiert statt <main> einer fremden Seite einzusetzen. Der Vergleich
+     * gegen den eigenen Dateinamen (statt fest gegen "site.php") ist
+     * seitenunabhaengig - genau wie initAktionsFormulare() selbst.
      */
     function sendeFormularPerFetch(form) {
+        var eigeneSeite = window.location.pathname.split('/').pop();
         fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin' })
             .then(function (r) {
                 if (!r.ok) {
                     throw new Error('http ' + r.status);
                 }
-                if (r.url.indexOf('site.php') === -1) {
+                if (eigeneSeite === '' || r.url.indexOf(eigeneSeite) === -1) {
                     window.location.href = r.url;
                     return null;
                 }
@@ -896,12 +905,14 @@
     }
 
     /**
-     * JEDES Formular auf site.php, das an action.php postet, ueber
+     * JEDES Formular, das an action.php postet (site.php UND seit dem
+     * gefilterten Systemstatus-Reiter auch miniserver.php), ueber
      * sendeFormularPerFetch() abschicken statt als echten Seitenwechsel -
      * generisch ueber das action-Attribut, keine Klasse je Formular noetig
      * (siehe dortigen Kommentar). Ausnahmen (ein POST, der bewusst auf eine
-     * ANDERE Seite fuehren soll) gibt es auf site.php nicht - jedes Formular
-     * dort geht an action.php und kommt auf site.php zurueck.
+     * ANDERE Seite fuehren soll) gibt es auf keiner der beiden Seiten -
+     * jedes Formular dort geht an action.php und kommt zur selben Seite
+     * zurueck.
      */
     function initAktionsFormulare() {
         Array.prototype.forEach.call(document.querySelectorAll('form[action="action.php"]'), function (form) {

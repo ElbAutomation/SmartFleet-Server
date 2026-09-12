@@ -143,6 +143,27 @@ final class Site
         return $st->fetchAll();
     }
 
+    public static function backupsForMsno(PDO $pdo, string $siteId, int $msno): array
+    {
+        $st = $pdo->prepare(
+            'SELECT id, msno, ts, scope, sha256, size, files, name, created_at '
+            . 'FROM fm_backup WHERE site_id = ? AND msno = ? ORDER BY ts DESC LIMIT ' . self::BACKUPS_LIMIT
+        );
+        $st->execute(array($siteId, $msno));
+        return $st->fetchAll();
+    }
+
+    public static function projektForMsno(PDO $pdo, string $siteId, int $msno): ?array
+    {
+        $st = $pdo->prepare(
+            'SELECT sha256, size, aktualisiert_at, config_version, creator, cust '
+            . 'FROM fm_ms_projekt WHERE site_id = ? AND msno = ?'
+        );
+        $st->execute(array($siteId, $msno));
+        $row = $st->fetch();
+        return $row !== false ? $row : null;
+    }
+
     private static function auftraege(PDO $pdo, string $siteId): array
     {
         $st = $pdo->prepare(

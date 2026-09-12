@@ -126,6 +126,7 @@ final class Store
             'fm_site_desired', 'fm_site_config', 'fm_nonce', 'fm_job',
             'fm_metric_live', 'fm_metric_hist', 'fm_miniserver', 'fm_event',
             'fm_challenge', 'fm_alarm', 'fm_backup_upload', 'fm_backup',
+            'fm_ms_projekt_upload', 'fm_ms_projekt',
         ) as $tabelle) {
             $this->pdo->prepare('DELETE FROM ' . $tabelle . ' WHERE site_id = ?')->execute(array($id));
         }
