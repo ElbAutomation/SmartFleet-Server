@@ -443,6 +443,14 @@ if (!$schonInstalliert && $bereit && $_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<?php
+
+$favicon = @file_get_contents(WURZEL . '/icons/favicon.svg');
+if ($favicon !== false) {
+    echo '<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,'
+        . base64_encode($favicon) . '">' . "\n";
+}
+?>
 <title><?= h(FM\Lang::t('setup.titel')) ?></title>
 <style>
 :root{

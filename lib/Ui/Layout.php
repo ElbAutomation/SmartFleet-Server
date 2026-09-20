@@ -34,6 +34,19 @@ final class Layout
         'settings'   => array('lang' => 'nav.einstellungen', 'mindestrolle' => 'inhaber'),
     );
 
+    public static function funktionHinweise(bool $lizenzOk, bool $rolleOk, string $mindestRolle): string
+    {
+        $html = '';
+        if (!$lizenzOk) {
+            $html .= '<div class="fm-banner fm-banner-info">' . self::esc(\FM\Lang::t('lizenz.nur_gold')) . '</div>' . "\n";
+        }
+        if (!$rolleOk) {
+            $html .= '<div class="fm-banner fm-banner-info">'
+                . self::esc(\FM\Lang::t('lizenz.ab_rolle', \FM\Lang::t('rolle.' . $mindestRolle))) . '</div>' . "\n";
+        }
+        return $html;
+    }
+
     public static function sprachumschalter(string $rueckweg): string
     {
         $aktuell = \FM\Lang::aktuell();
@@ -100,7 +113,8 @@ final class Layout
         bool $autoReload = false,
         ?array $kontoFlash = null,
         bool $remoteSupportAktiv = false,
-        ?array $securityCfg = null
+        ?array $securityCfg = null,
+        bool $ohneKopf = false
     ): string {
         $theme = self::currentTheme();
         $bodyClass = ($theme === 'dark') ? ' class="fm-dark"' : '';
@@ -114,6 +128,7 @@ final class Layout
         $html .= '<head>' . "\n";
         $html .= '<meta charset="utf-8">' . "\n";
         $html .= '<meta name="viewport" content="width=device-width, initial-scale=1">' . "\n";
+        $html .= self::faviconLink();
         $html .= '<title>' . self::esc($titel) . ' - SmartFleet</title>' . "\n";
         $html .= '<link rel="stylesheet" href="assets/fm.css?v=' . self::assetVersion('fm.css') . '">' . "\n";
         $html .= '<script src="assets/fm.js?v=' . self::assetVersion('fm.js') . '" defer></script>' . "\n";
@@ -121,6 +136,8 @@ final class Layout
         $html .= '</head>' . "\n";
         $html .= '<body' . $bodyAttrs . '>' . "\n";
 
+        $kontoOffen = ($kontoFlash !== null) && !empty($kontoFlash['offen']);
+        if (!$ohneKopf) {
         $html .= '<header class="fm-head">' . "\n";
         $html .= '<div class="fm-head-brand">' . self::iconSvg() . 'SmartFleet</div>' . "\n";
         $html .= '<nav class="fm-nav">' . self::nav($aktiv, $user) . '</nav>' . "\n";
@@ -161,17 +178,17 @@ final class Layout
         $html .= '</div>' . "\n";
         $html .= '</header>' . "\n";
 
-        $kontoOffen = ($kontoFlash !== null) && !empty($kontoFlash['offen']);
         $html .= self::eigenesKontoModal($user, $kontoOffen ? $kontoFlash : null, $securityCfg);
+        }
 
         $html .= '<main class="fm-main">' . "\n";
-        if ($kontoFlash !== null && !$kontoOffen) {
+        if (!$ohneKopf && $kontoFlash !== null && !$kontoOffen) {
             $banner = self::kontoMsgBanner(isset($kontoFlash['msg']) ? (string)$kontoFlash['msg'] : '');
             if ($banner['text'] !== '') {
                 $html .= '<div class="fm-banner ' . $banner['klasse'] . '">' . self::esc($banner['text']) . '</div>' . "\n";
             }
         }
-        if (!empty($breadcrumb)) {
+        if (!$ohneKopf && !empty($breadcrumb)) {
             $html .= self::breadcrumb($breadcrumb);
         }
 
@@ -490,6 +507,19 @@ final class Layout
         return Session::takeFlash($pdo, $sid);
     }
 
+    public static function flashLesen(PDO $pdo): array
+    {
+        $flash = self::kontoFlashLesen($pdo);
+        if (is_array($flash) && array_key_exists('banner_msg', $flash)) {
+            return array(
+                'msg'   => (string)$flash['banner_msg'],
+                'n'     => isset($flash['banner_n']) ? (int)$flash['banner_n'] : 0,
+                'konto' => null,
+            );
+        }
+        return array('msg' => '', 'n' => 0, 'konto' => $flash);
+    }
+
     public static function requireSession(PDO $pdo): array
     {
         $sid = isset($_COOKIE[self::SID_COOKIE]) ? (string)$_COOKIE[self::SID_COOKIE] : '';
@@ -539,6 +569,22 @@ final class Layout
         return $cache[$schluessel];
     }
 
+    public static function faviconLink(): string
+    {
+        static $cache = null;
+        if ($cache !== null) {
+            return $cache;
+        }
+        $inhalt = @file_get_contents(__DIR__ . '/../../icons/favicon.svg');
+        if ($inhalt === false) {
+            $cache = '';
+            return $cache;
+        }
+        $cache = '<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,'
+            . base64_encode($inhalt) . '">' . "\n";
+        return $cache;
+    }
+
     public static function deviceIconSvg(string $datei, int $groesse = 20): string
     {
         static $cache = array();
@@ -561,6 +607,21 @@ final class Layout
         return $cache[$schluessel];
     }
 
+    public static function assetSvgRoh(string $datei): string
+    {
+        static $cache = array();
+        if (isset($cache[$datei])) {
+            return $cache[$datei];
+        }
+        $inhalt = @file_get_contents(__DIR__ . '/../../icons/' . $datei);
+        if ($inhalt === false) {
+            $cache[$datei] = '';
+            return $cache[$datei];
+        }
+        $cache[$datei] = preg_replace('/^<\?xml[^>]*\?>\s*/', '', $inhalt);
+        return $cache[$datei];
+    }
+
     public static function aktionIconSvg(string $pfade): string
     {
         return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
@@ -573,9 +634,88 @@ final class Layout
         return self::aktionIconSvg('<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/>');
     }
 
+    public static function iconUpload(): string
+    {
+        return self::aktionIconSvg('<path d="M12 21V9"/><path d="M7 14l5-5 5 5"/><path d="M4 5h16"/>');
+    }
+
+    public static function iconUndo(): string
+    {
+        return self::aktionIconSvg('<path d="M3 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L3 10"/>');
+    }
+
+    public static function iconTrash(): string
+    {
+        return self::aktionIconSvg(
+            '<path d="M3 6h18"/>'
+            . '<path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>'
+            . '<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'
+            . '<path d="M10 11v6"/><path d="M14 11v6"/>'
+        );
+    }
+
+    public static function iconEdit(): string
+    {
+        return self::aktionIconSvg(
+            '<path d="M12 20h9"/>'
+            . '<path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/>'
+        );
+    }
+
+    public static function iconCopy(): string
+    {
+        return self::aktionIconSvg(
+            '<path d="M11 9h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z"/>'
+            . '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'
+        );
+    }
+
+    public static function iconSave(): string
+    {
+        return self::aktionIconSvg(
+            '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>'
+            . '<path d="M17 21v-8H7v8"/>'
+            . '<path d="M7 3v5h8"/>'
+        );
+    }
+
+    public static function iconEye(): string
+    {
+        return self::aktionIconSvg(
+            '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>'
+            . '<circle cx="12" cy="12" r="3"/>'
+        );
+    }
+
+    public static function iconUnlock(): string
+    {
+        return self::aktionIconSvg(
+            '<path d="M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z"/>'
+            . '<path d="M7 11V7a5 5 0 0 1 9.9-1"/>'
+        );
+    }
+
+    public static function iconCheck(): string
+    {
+        return self::aktionIconSvg('<path d="M20 6 9 17l-5-5"/>');
+    }
+
+    public static function iconLock(): string
+    {
+        return self::aktionIconSvg(
+            '<path d="M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z"/>'
+            . '<path d="M7 11V7a5 5 0 0 1 10 0v4"/>'
+        );
+    }
+
     public static function iconHash(): string
     {
         return self::aktionIconSvg('<path d="M9 3 7 21"/><path d="M17 3l-2 18"/><path d="M4 9h16"/><path d="M3 15h16"/>');
+    }
+
+    public static function iconPfeilRechts(): string
+    {
+        return self::aktionIconSvg('<path d="M9 6l6 6-6 6"/>');
     }
 
     private static function nav(string $aktiv, array $user): string

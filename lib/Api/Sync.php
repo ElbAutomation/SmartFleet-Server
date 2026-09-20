@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 namespace FM\Api;
 
+require_once __DIR__ . '/../Lizenz.php';
+
 use FM\Alarm;
 use FM\AlarmMail;
 use FM\Audit;
@@ -18,6 +20,7 @@ use FM\BackupStore;
 use FM\Challenge;
 use FM\Ed;
 use FM\Events;
+use FM\Lizenz;
 use FM\Metrics;
 use FM\Request;
 use FM\Session;
@@ -25,6 +28,7 @@ use FM\Sig;
 use FM\SigException;
 use FM\Store;
 use FM\Ui\Fleet;
+use FM\Vault;
 use PDO;
 use Throwable;
 
@@ -109,6 +113,24 @@ final class Sync
             $ingest = Metrics::ingest($pdo, $siteId, $in['samples'], $now);
         }
 
+        $vaultOk = array();
+        $vaultWiderruf = false;
+        $vaultInfo = null;
+        try {
+            if (!empty($in['vault_widerruf'])) {
+                Vault::eintraegeLoeschen($pdo, $siteId);
+                $vaultWiderruf = true;
+            } elseif (isset($in['vault']) && is_array($in['vault'])) {
+                $vaultOk = Vault::annehmen($pdo, $siteId, $in['vault'], 'agent', $now);
+            }
+            $vaultInfo = Vault::oeffentlich($pdo, $siteId);
+        } catch (\Throwable $e) {
+            error_log('FM Sync: Tresor uebersprungen: ' . $e->getMessage());
+            $vaultOk = array();
+            $vaultWiderruf = false;
+            $vaultInfo = null;
+        }
+
         if (isset($in['samples']) && is_array($in['samples'])) {
             foreach ($in['samples'] as $s) {
                 if (!is_array($s) || !isset($s['ms']) || !is_array($s['ms'])) {
@@ -136,13 +158,28 @@ final class Sync
 
         if (isset($in['samples']) && is_array($in['samples'])) {
             $lbName = null;
+            $lbVersion = null;
+            $lbId = null;
             foreach ($in['samples'] as $s) {
                 if (is_array($s) && isset($s['lb_name']) && is_string($s['lb_name']) && $s['lb_name'] !== '') {
                     $lbName = $s['lb_name'];
                 }
+
+                if (is_array($s) && isset($s['lb_version']) && is_string($s['lb_version']) && $s['lb_version'] !== '') {
+                    $lbVersion = $s['lb_version'];
+                }
+                if (is_array($s) && isset($s['lb_id']) && is_string($s['lb_id']) && $s['lb_id'] !== '') {
+                    $lbId = $s['lb_id'];
+                }
             }
             if ($lbName !== null) {
                 $store->updateLoxberryName($siteId, $lbName);
+            }
+            if ($lbVersion !== null) {
+                $store->updateLoxberryVersion($siteId, $lbVersion);
+            }
+            if ($lbId !== null) {
+                $store->updateLoxberryId($siteId, $lbId);
             }
         }
 
@@ -197,7 +234,7 @@ final class Sync
 
             Challenge::prune($pdo, $now);
 
-            if (self::alarmlaufErlaubt($pdo, $now)) {
+            if (Lizenz::hat(Lizenz::stufeDesPartners($pdo), 'alarme') && self::alarmlaufErlaubt($pdo, $now)) {
                 $alarmStart = microtime(true);
                 $changes = Alarm::bewerten($pdo, Fleet::rows($pdo, $now), $now);
                 AlarmMail::melden($pdo, $changes, $cfg, $now);
@@ -226,14 +263,34 @@ final class Sync
         }
         $desired['selftest'] = array('url' => $selftestUrl);
 
-        return array('status' => 200, 'data' => array(
-            'v'           => 1,
-            'server_time' => $now,
-            'desired'     => $desired,
-            'jobs'        => $jobs,
-            'accepted'    => $ingest['live'],
-            'records'     => $ingest['records'],
-        ));
+        $antwort = array(
+            'v'                 => 1,
+            'server_time'       => $now,
+            'desired'           => $desired,
+            'jobs'              => $jobs,
+            'accepted'          => $ingest['live'],
+            'records'           => $ingest['records'],
+            'vault_ok'          => $vaultOk,
+            'vault_widerruf_ok' => $vaultWiderruf,
+        );
+        if ($vaultInfo !== null) {
+            $antwort['vault'] = $vaultInfo;
+
+            try {
+                $namen = array();
+                foreach ($store->miniservers($siteId) as $m) {
+                    $msno = (int)$m['msno'];
+                    $n = isset($m['name']) ? trim((string)$m['name']) : '';
+                    if ($msno >= 1 && $msno <= 999 && $n !== '' && count($namen) < 200) {
+                        $namen['ms' . $msno] = function_exists('mb_substr') ? mb_substr($n, 0, 190, 'UTF-8') : substr($n, 0, 190);
+                    }
+                }
+                $antwort['vault_namen'] = (object)$namen;
+            } catch (\Throwable $e) {
+                error_log('FM Sync: Tresornamen uebersprungen: ' . $e->getMessage());
+            }
+        }
+        return array('status' => 200, 'data' => $antwort);
     }
 
     private static function alarmlaufErlaubt(PDO $pdo, int $now): bool

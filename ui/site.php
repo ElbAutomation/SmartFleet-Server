@@ -11,7 +11,7 @@ FM\ErrorHandler::install('html');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Metrics', 'Events', 'Rollen', 'BackupStore', 'Storage') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Metrics', 'Events', 'Rollen', 'BackupStore', 'Storage', 'B64', 'Ed', 'Lizenz', 'Audit', 'Vault') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -20,6 +20,8 @@ require_once __DIR__ . '/../lib/Ui/Fleet.php';
 require_once __DIR__ . '/../lib/Ui/Miniservers.php';
 require_once __DIR__ . '/../lib/Ui/Meldungen.php';
 require_once __DIR__ . '/../lib/Ui/Backups.php';
+require_once __DIR__ . '/../lib/Ui/VaultApi.php';
+require_once __DIR__ . '/../lib/Ui/VaultPanel.php';
 require_once __DIR__ . '/../lib/Lang.php';
 
 function site_alter_text(?int $sekunden): string
@@ -254,6 +256,13 @@ function site_msg_banner(string $code, int $anzahl = 0): array
             return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_zeitplan_gespeichert'));
         case 'zeitplan_ungueltig':
             return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_zeitplan_ungueltig'));
+
+        case 'miniserver_umbenannt':
+            return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_miniserver_umbenannt'));
+        case 'miniserver_geloescht':
+            return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_miniserver_geloescht'));
+        case 'miniserver':
+            return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_miniserver_unbekannt'));
         default:
             return array('klasse' => '', 'text' => '');
     }
@@ -274,6 +283,20 @@ function site_aktion_formular(string $siteId, string $typ, string $label, string
     return $html;
 }
 
+function site_tresor_fenster_rendern(array $daten, array $user, string $csrf, bool $remoteSupportAktiv, ?array $securityCfg): void
+{
+    $site = $daten['site'];
+    echo FM\Ui\Layout::head(
+        FM\Lang::t('site.seite_titel', $site['name']), 'fleet', $user, '', array(), false, null,
+        $remoteSupportAktiv, $securityCfg, true
+    );
+    echo '<div class="fm-card">' . "\n";
+    FM\Ui\VaultPanel::rendern($site, $user, $csrf, true);
+    echo '</div>' . "\n";
+    FM\Ui\VaultPanel::skripte();
+    echo FM\Ui\Layout::foot();
+}
+
 function site_seite_rendern(
     array $daten,
     string $tab,
@@ -285,7 +308,9 @@ function site_seite_rendern(
     ?array $kontoFlash = null,
     bool $remoteSupportAktiv = false,
     ?array $securityCfg = null,
-    array $cfgFallback = array()
+    array $cfgFallback = array(),
+    bool $tresorSichtbar = false,
+    bool $alarmeErlaubt = true
 ): void
 {
     $site = $daten['site'];
@@ -301,6 +326,15 @@ function site_seite_rendern(
     if (!FM\Rollen::darf($user, 'betrachter_backup')) {
         unset($reiter['backups']);
     }
+
+    $vorne = array();
+    foreach ($reiter as $k => $v) {
+        if ($k === 'einstellungen') {
+            $vorne['tresor'] = FM\Lang::t('site.reiter_tresor');
+        }
+        $vorne[$k] = $v;
+    }
+    $reiter = $vorne;
     if (!isset($reiter[$tab])) {
         $tab = 'live';
     }
@@ -354,6 +388,8 @@ function site_seite_rendern(
         $msZeilen[] = array(
             'msno'      => $msno,
             'name'      => (string)$m['name'],
+
+            'name_sync' => isset($m['name_sync']) ? (string)$m['name_sync'] : (string)$m['name'],
             'serial'    => (string)$m['serial'],
             'firmware'  => (string)$m['firmware'],
             'project'   => (string)$m['project'],
@@ -370,8 +406,7 @@ function site_seite_rendern(
         $lbZustand = FM\Ui\Miniservers::schlechterer($lbZustand, $schwereJeMsno[0]);
     }
 
-    $lbName = ($site['loxberry_name'] !== null && $site['loxberry_name'] !== '')
-        ? $site['loxberry_name'] : 'LoxBerry';
+    $lbName = FM\Ui\Miniservers::loxberryName($site);
 
     $geraeteNamen = array(0 => $lbName, FM\Events::MSNO_SERVER => FM\Lang::t('site.geraet_server'));
     foreach ($msZeilen as $msZeile) {
@@ -538,6 +573,14 @@ function site_seite_rendern(
         echo '</div>' . "\n";
     }
 
+    if (isset($reiter['tresor']) && !($tresorSichtbar && FM\Rollen::darf($user, 'betrachter_backup'))) {
+        echo '<div class="fm-tabpanel' . ($tab === 'tresor' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="tresor">'
+            . FM\Ui\Layout::funktionHinweise($tresorSichtbar, FM\Rollen::darf($user, 'betrachter_backup'), 'betrachter_backup')
+            . '</div>' . "\n";
+    } elseif (isset($reiter['tresor'])) {
+        FM\Ui\VaultPanel::rendern($site, $user, $csrf, $tab === 'tresor');
+    }
+
     echo '<div class="fm-tabpanel' . ($tab === 'auftraege' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="auftraege">' . "\n";
     echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('site.h3_aktionen')) . '</h3>' . "\n";
 
@@ -552,6 +595,7 @@ function site_seite_rendern(
         echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('site.msg_berechtigung')) . '</p>' . "\n";
     }
 
+    if ($alarmeErlaubt) {
     echo '<hr>' . "\n";
     echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('site.h3_stummschalten')) . '</h3>' . "\n";
     if (FM\Rollen::darf($user, 'administrator')) {
@@ -578,6 +622,7 @@ function site_seite_rendern(
         echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('site.stumm_hinweis')) . '</p>' . "\n";
     } else {
         echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('site.msg_berechtigung')) . '</p>' . "\n";
+    }
     }
 
     echo '<hr>' . "\n";
@@ -607,6 +652,135 @@ function site_seite_rendern(
     echo '<div class="fm-tabpanel' . ($tab === 'einstellungen' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="einstellungen">' . "\n";
     $config = $daten['einstellungen']['config'];
     $desired = $daten['einstellungen']['desired'];
+
+    echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('site.h3_miniserver_verwaltung')) . '</h3>' . "\n";
+    if (empty($msZeilen)) {
+        echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('site.kein_miniserver_angemeldet')) . '</p>' . "\n";
+    } else {
+        echo '<div class="fm-filter-block" data-filter-target="ms-verwaltung-tabelle">' . "\n";
+        echo '<div class="fm-form-row fm-filter-zeile">' . "\n";
+        $zustandOptionenMs = array();
+        foreach (FM\Ui\Fleet::ZUSTAND_LISTE as $z) {
+            $zustandOptionenMs[$z] = site_ms_zustand_label($z);
+        }
+        echo FM\Ui\Meldungen::filterAuswahl(
+            'zustand', FM\Lang::t('common.label_zustand'), $zustandOptionenMs, FM\Lang::t('common.alle')
+        );
+        echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="auswahl" '
+            . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('site.filter_zuruecksetzen')) . '" '
+            . 'title="' . FM\Ui\Layout::esc(FM\Lang::t('site.filter_zuruecksetzen')) . '">&#8634;</button>' . "\n";
+        echo '</div>' . "\n";
+        echo '<div class="fm-form-row fm-filter-suche-zeile">' . "\n";
+        echo '<label class="fm-form-label fm-filter-suche-feld"><span class="fm-form-label-text">'
+            . FM\Ui\Layout::esc(FM\Lang::t('site.filter_suche')) . '</span>' . "\n";
+        echo '<span class="fm-form-control"><input type="search" data-filter="suche" '
+            . 'placeholder="' . FM\Ui\Layout::esc(FM\Lang::t('site.ms_verwaltung_suche_platzhalter')) . '"></span></label>' . "\n";
+        echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="suche" '
+            . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('site.filter_suche_zuruecksetzen')) . '" '
+            . 'title="' . FM\Ui\Layout::esc(FM\Lang::t('site.filter_suche_zuruecksetzen')) . '">&#8634;</button>' . "\n";
+        echo '</div>' . "\n";
+        echo '</div>' . "\n";
+
+        $msDarfBearbeiten = FM\Rollen::darf($user, 'administrator');
+        $msDarfLoeschen   = FM\Rollen::darf($user, 'inhaber');
+        $msBearbeitenAria = FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.bearbeiten'));
+        $msLoeschenAria   = FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.loeschen'));
+
+        echo '<table class="fm-table" id="ms-verwaltung-tabelle"><thead><tr>'
+            . '<th class="fm-col-geraet">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_geraet')) . '</th>'
+            . '<th class="fm-col-msnr fm-num" data-sort-dir="asc">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_ms_nummer')) . '</th>'
+            . '<th class="fm-col-serial">' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_seriennummer')) . '</th>'
+            . '<th class="fm-col-firmware">' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_firmware')) . '</th>'
+            . '<th class="fm-col-projekt">' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_projekt')) . '</th>'
+            . '<th class="fm-col-zuletzt">' . FM\Ui\Layout::esc(FM\Lang::t('common.zuletzt_gesehen')) . '</th>';
+        if ($msDarfBearbeiten || $msDarfLoeschen) {
+            echo '<th data-nosort>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.aktionen')) . '</th>';
+        }
+        echo '</tr></thead><tbody>' . "\n";
+        foreach ($msZeilen as $msZeile) {
+
+            echo '<tr data-zustand="' . FM\Ui\Layout::esc($msZeile['zustand']) . '">';
+            echo '<td class="fm-col-geraet">' . FM\Ui\Layout::esc($msZeile['name']) . '</td>';
+            echo '<td class="fm-col-msnr fm-num">' . (int)$msZeile['msno'] . '</td>';
+            echo '<td class="fm-col-serial">' . FM\Ui\Layout::esc($msZeile['serial']) . '</td>';
+            echo '<td class="fm-col-firmware">' . FM\Ui\Layout::esc($msZeile['firmware']) . '</td>';
+            echo '<td class="fm-col-projekt">' . FM\Ui\Layout::esc($msZeile['project']) . '</td>';
+            echo '<td class="fm-col-zuletzt">' . FM\Ui\Layout::esc(site_alter_text($msZeile['alter_s'])) . '</td>';
+            if ($msDarfBearbeiten || $msDarfLoeschen) {
+                echo '<td>';
+                if ($msDarfBearbeiten) {
+                    echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-ms-bearbeiten'
+                        . ' data-ms-msno="' . (int)$msZeile['msno'] . '"'
+                        . ' data-ms-name="' . FM\Ui\Layout::esc($msZeile['name']) . '"'
+                        . ' data-ms-name-sync="' . FM\Ui\Layout::esc($msZeile['name_sync']) . '"'
+                        . ' aria-label="' . $msBearbeitenAria . '" title="' . $msBearbeitenAria . '">'
+                        . FM\Ui\Layout::iconEdit() . '</button>' . "\n";
+                }
+                if ($msDarfLoeschen) {
+                    echo '<button type="button" class="fm-btn-icon-aktion fm-btn-loeschen" data-ms-loeschen'
+                        . ' data-ms-msno="' . (int)$msZeile['msno'] . '"'
+                        . ' data-ms-name="' . FM\Ui\Layout::esc($msZeile['name']) . '"'
+                        . ' aria-label="' . $msLoeschenAria . '" title="' . $msLoeschenAria . '">'
+                        . FM\Ui\Layout::iconTrash() . '</button>' . "\n";
+                }
+                echo '</td>';
+            }
+            echo '</tr>' . "\n";
+        }
+        echo '</tbody></table>' . "\n";
+
+        if ($msDarfBearbeiten) {
+            echo '<div class="fm-modal-overlay" id="fm-ms-modal" hidden>' . "\n";
+
+            echo '<div class="fm-modal-karte fm-modal-karte-breit" role="dialog" aria-modal="true">' . "\n";
+            echo '<button type="button" class="fm-modal-schliessen" data-modal-schliessen '
+                . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('kopf.schliessen')) . '"></button>' . "\n";
+            echo '<h3 class="fm-modal-titel">' . FM\Ui\Layout::esc(FM\Lang::t('site.ms_bearbeiten_titel')) . '</h3>' . "\n";
+            echo '<form method="post" action="action.php">' . "\n";
+            echo '<input type="hidden" name="aktion" value="miniserver_umbenennen">' . "\n";
+            echo '<input type="hidden" name="site" value="' . FM\Ui\Layout::esc($site['id']) . '">' . "\n";
+            echo '<input type="hidden" name="csrf" value="' . FM\Ui\Layout::esc($csrf) . '">' . "\n";
+            echo '<input type="hidden" name="msno" id="fm-ms-msno" value="">' . "\n";
+
+            echo '<div class="fm-form-row">' . "\n";
+            echo '<label class="fm-form-label fm-feld-mit-knopf"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.name')) . '</span>'
+                . '<span class="fm-form-control"><input type="text" name="name" id="fm-ms-name" maxlength="190" required></span></label>' . "\n";
+            echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" id="fm-ms-name-reset" '
+                . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('site.ms_name_zuruecksetzen_knopf')) . '" '
+                . 'title="' . FM\Ui\Layout::esc(FM\Lang::t('site.ms_name_zuruecksetzen_knopf')) . '">'
+                . FM\Ui\Layout::iconUndo() . '</button>' . "\n";
+            echo '</div>' . "\n";
+            echo '<div class="fm-modal-speichern-zeile"><button type="submit" class="fm-btn">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.speichern')) . '</button></div>' . "\n";
+            echo '</form>' . "\n";
+            echo '</div>' . "\n";
+            echo '</div>' . "\n";
+        }
+
+        if ($msDarfLoeschen) {
+            echo '<div class="fm-modal-overlay" id="fm-ms-loeschen-modal" hidden>' . "\n";
+            echo '<div class="fm-modal-karte" role="dialog" aria-modal="true">' . "\n";
+            echo '<button type="button" class="fm-modal-schliessen" data-modal-schliessen '
+                . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('kopf.schliessen')) . '"></button>' . "\n";
+            echo '<h3 class="fm-modal-titel">' . FM\Ui\Layout::esc(FM\Lang::t('site.ms_loeschen_titel')) . '</h3>' . "\n";
+            echo '<p class="fm-modal-beschreibung" id="fm-ms-loeschen-text"></p>' . "\n";
+
+            echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('site.ms_loeschen_hinweis')) . '</p>' . "\n";
+            echo '<div class="fm-modal-aktionen">' . "\n";
+            echo '<form method="post" action="action.php">' . "\n";
+            echo '<input type="hidden" name="aktion" value="miniserver_loeschen">' . "\n";
+            echo '<input type="hidden" name="site" value="' . FM\Ui\Layout::esc($site['id']) . '">' . "\n";
+            echo '<input type="hidden" name="csrf" value="' . FM\Ui\Layout::esc($csrf) . '">' . "\n";
+            echo '<input type="hidden" name="msno" id="fm-ms-loeschen-msno" value="">' . "\n";
+            echo '<button type="submit" class="fm-modal-aktion-zeile fm-modal-aktion-loeschen">' . FM\Ui\Layout::esc(FM\Lang::t('site.ms_endgueltig_loeschen_knopf')) . '</button>' . "\n";
+            echo '</form>' . "\n";
+            echo '<button type="button" class="fm-modal-aktion-zeile" data-modal-schliessen>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.abbrechen')) . '</button>' . "\n";
+            echo '</div>' . "\n";
+            echo '</div>' . "\n";
+            echo '</div>' . "\n";
+        }
+    }
+
+    echo '<hr>' . "\n";
 
     echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('site.h3_aufbewahrung')) . '</h3>' . "\n";
     echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('site.aufbewahrung_messwerte_hinweis')) . '</p>' . "\n";
@@ -797,6 +971,9 @@ function site_seite_rendern(
 
     echo '<script src="assets/leaflet-1.9.4.js"></script>' . "\n";
     echo '<script src="assets/fm-karte.js?v=' . FM\Ui\Layout::assetVersion('fm-karte.js') . '"></script>' . "\n";
+    if ($tresorSichtbar && FM\Rollen::darf($user, 'betrachter_backup')) {
+        FM\Ui\VaultPanel::skripte();
+    }
 
     echo FM\Ui\Layout::foot();
 }
@@ -810,12 +987,22 @@ if (!defined('FM_UI_TESTMODUS')) {
 
     $siteId = isset($_GET['id']) ? (string)$_GET['id'] : '';
     $tab    = isset($_GET['tab']) ? (string)$_GET['tab'] : 'live';
-    $msg    = isset($_GET['msg']) ? (string)$_GET['msg'] : '';
 
-    $msgAnzahl = isset($_GET['n']) && is_numeric($_GET['n']) ? (int)$_GET['n'] : 0;
+    if ($tab === 'zugangsdaten') {
+        $tab = 'tresor';
+    }
+
+    $flash     = FM\Ui\Layout::flashLesen($pdo);
+    $msg       = $flash['msg'];
+
+    $msgAnzahl = $flash['n'];
 
     $now   = time();
     $daten = FM\Ui\Site::daten($pdo, $siteId, $now);
+
+    if (!empty($daten['site']) && !FM\Rollen::darfAmStandort($user, $siteId, 'betrachter', $pdo)) {
+        $daten['site'] = null;
+    }
 
     if (!empty($daten['site'])) {
         $bsGroesse = new FM\BackupStore(isset($cfg['storage_dir']) && is_string($cfg['storage_dir']) ? $cfg['storage_dir'] : '');
@@ -827,7 +1014,7 @@ if (!defined('FM_UI_TESTMODUS')) {
         echo FM\Ui\Layout::head(FM\Lang::t('site.nicht_gefunden_titel'), 'fleet', $user, '', array(
             array('label' => FM\Lang::t('nav.standorte'), 'href' => 'index.php'),
             array('label' => FM\Lang::t('site.unbekannt')),
-        ), false, FM\Ui\Layout::kontoFlashLesen($pdo), FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg));
+        ), false, $flash['konto'], FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg));
         echo '<div class="fm-card"><div class="fm-banner fm-banner-danger">' . FM\Ui\Layout::esc(FM\Lang::t('site.ist_unbekannt')) . '</div>'
             . '<p><a href="index.php">' . FM\Ui\Layout::esc(FM\Lang::t('site.zurueck_zur_uebersicht')) . '</a></p></div>' . "\n";
         echo FM\Ui\Layout::foot();
@@ -837,9 +1024,22 @@ if (!defined('FM_UI_TESTMODUS')) {
     $sid  = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
     $csrf = FM\Ui\Layout::csrfToken($sid);
 
+    $userAmStandort = $user;
+    $userAmStandort['rolle'] = FM\Rollen::rolleAmStandort($user, $siteId, $pdo);
+
+    $tresorSichtbar = FM\Ui\VaultApi::reiterSichtbar($pdo, $user, $siteId);
+    if ($tab === 'tresor' && $tresorSichtbar && isset($_GET['fenster']) && $_GET['fenster'] === '1') {
+        site_tresor_fenster_rendern(
+            $daten, $userAmStandort, $csrf, FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg)
+        );
+        exit;
+    }
+
     site_seite_rendern(
-        $daten, $tab, $msg, $csrf, $user, $now, $msgAnzahl, FM\Ui\Layout::kontoFlashLesen($pdo),
-        FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg), $cfg
+        $daten, $tab, $msg, $csrf, $userAmStandort, $now, $msgAnzahl, $flash['konto'],
+        FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg), $cfg,
+        FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'tresor'),
+        FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'alarme')
     );
     exit;
 }

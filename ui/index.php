@@ -134,7 +134,7 @@ if (!defined('FM_UI_TESTMODUS')) {
     $user    = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$session['user_id']), $pdo);
 
     $now = time();
-    $rows = FM\Ui\Fleet::rows($pdo, $now);
+    $rows = FM\Ui\Fleet::rows($pdo, $now, FM\Rollen::standorteVon($user, $pdo));
 
     $koordinaten  = FM\Ui\Fleet::koordinaten($pdo);
     $kartenPunkte = array();
@@ -200,7 +200,7 @@ if (!defined('FM_UI_TESTMODUS')) {
     }
     echo '</div>' . "\n";
 
-    echo '<form method="get" action="index.php" class="fm-form-row">' . "\n";
+    echo '<form method="get" action="index.php" class="fm-form-row fm-filter-zeile">' . "\n";
     echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('common.label_zustand')) . '</span>' . "\n";
     echo '<span class="fm-form-control"><select name="zustand" onchange="this.form.submit()">' . "\n";
     echo '<option value=""' . ($zustandFilter === '' ? ' selected' : '') . '>' . FM\Ui\Layout::esc(FM\Lang::t('common.alle')) . '</option>' . "\n";

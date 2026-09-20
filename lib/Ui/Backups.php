@@ -27,10 +27,9 @@ final class Backups
 
     private static function checkZelle(bool $an): string
     {
-        $klasse = 'fm-check-anzeige' . ($an ? ' fm-check-an' : '');
         $label = \FM\Lang::t($an ? 'common.ja' : 'common.nein');
-        return '<td class="fm-col-check"><span class="' . $klasse . '" role="img" aria-label="'
-            . Layout::esc($label) . '"></span></td>';
+        return '<td class="fm-col-check"><span class="fm-haken' . ($an ? ' fm-haken-an' : '') . '" role="img" aria-label="'
+            . Layout::esc($label) . '">' . ($an ? Layout::iconCheck() : '') . '</span></td>';
     }
 
     public static function rendern(array $backups, array $geraeteNamen): void

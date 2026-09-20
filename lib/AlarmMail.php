@@ -27,6 +27,30 @@ final class AlarmMail
         'zert_laeuft_ab' => 'Zertifikat laeuft ab',
     );
 
+    const GERAET = array(
+        'heartbeat'      => 'LoxBerry',
+        'miniserver'     => 'Miniserver',
+        'backup_alt'     => 'Miniserver',
+        'fehler'         => 'LoxBerry',
+        'platte_voll'    => 'LoxBerry',
+        'zert_laeuft_ab' => 'LoxBerry',
+    );
+
+    const ZEITZONE_VORGABE = 'Europe/Berlin';
+
+    private static function ortszeit(int $ts, array $cfg): string
+    {
+        $name = isset($cfg['zeitzone']) ? trim((string)$cfg['zeitzone']) : '';
+        try {
+            $zone = new \DateTimeZone($name !== '' ? $name : self::ZEITZONE_VORGABE);
+        } catch (\Exception $e) {
+            $zone = new \DateTimeZone(self::ZEITZONE_VORGABE);
+        }
+        $d = new \DateTime('@' . $ts);
+        $d->setTimezone($zone);
+        return $d->format('d.m.Y H:i T');
+    }
+
     public static function melden(PDO $pdo, array $changes, array $cfg, int $now, ?callable $sender = null): array
     {
         $leer = array('gesendet' => false, 'gemeldet' => 0, 'fehlercode' => '');
@@ -81,13 +105,13 @@ final class AlarmMail
         $baseUrl   = isset($cfg['base_url']) ? (string)$cfg['base_url'] : '';
         $html = \FM\Ui\MailLayout::render(
             self::kern($zuMelden),
-            self::htmlInhalt($zuMelden, $namen, $now),
+            self::htmlInhalt($zuMelden, $namen, $now, $cfg),
             $baseUrl,
             MailConfig::partnerName($pdo)
         );
         $res = call_user_func(
             $versand, $mailerCfg, $adminMail,
-            self::betreff($zuMelden), self::text($zuMelden, $namen, $now), $html
+            self::betreff($zuMelden), self::text($zuMelden, $namen, $now, $cfg), $html
         );
 
         $gesendet = !empty($res['ok']);
@@ -154,7 +178,7 @@ final class AlarmMail
         return implode(', ', $teile);
     }
 
-    private static function text(array $changes, array $namen, int $now): string
+    private static function text(array $changes, array $namen, int $now, array $cfg): string
     {
         $alarme = array();
         $erholt = array();
@@ -164,11 +188,16 @@ final class AlarmMail
             $grund = (string)$c['grund'];
             $klar  = isset(self::TEXTE[$grund]) ? self::TEXTE[$grund] : $grund;
 
+            $kopf = '    Standort: ' . $name;
+            if (isset(self::GERAET[$grund])) {
+                $kopf .= "\n" . '    Gerät: ' . self::GERAET[$grund];
+            }
+
             if ($c['art'] === 'alarm') {
-                $schwere = (isset($c['schwere']) && $c['schwere'] === 'error') ? 'FEHLER ' : 'Warnung';
-                $alarme[] = '  ' . $schwere . ' ' . $name . ': ' . $klar;
+                $schwere = (isset($c['schwere']) && $c['schwere'] === 'error') ? 'FEHLER' : 'Warnung';
+                $alarme[] = '  ' . $schwere . ': ' . $klar . "\n" . $kopf;
             } else {
-                $erholt[] = '  ' . $name . ': ' . $klar;
+                $erholt[] = '  ' . $klar . "\n" . $kopf;
             }
         }
 
@@ -185,14 +214,14 @@ final class AlarmMail
             $z[] = '';
         }
 
-        $z[] = 'Stand: ' . gmdate('Y-m-d H:i', $now) . ' UTC';
+        $z[] = 'Stand: ' . self::ortszeit($now, $cfg);
         $z[] = '';
         $z[] = 'Diese Nachricht kommt von Ihrer SmartFleet-Installation.';
 
         return implode("\n", $z) . "\n";
     }
 
-    private static function htmlInhalt(array $changes, array $namen, int $now): string
+    private static function htmlInhalt(array $changes, array $namen, int $now, array $cfg): string
     {
         $alarme = array();
         $erholt = array();
@@ -201,7 +230,11 @@ final class AlarmMail
             $name  = isset($namen[$sid]) ? $namen[$sid] : $sid;
             $grund = (string)$c['grund'];
             $klar  = isset(self::TEXTE[$grund]) ? self::TEXTE[$grund] : $grund;
-            $zeile = '<strong>' . \FM\Ui\MailLayout::esc($name) . ':</strong> ' . \FM\Ui\MailLayout::esc($klar);
+            $zeile = '<strong>' . \FM\Ui\MailLayout::esc($klar) . '</strong>'
+                . '<br>Standort: ' . \FM\Ui\MailLayout::esc($name);
+            if (isset(self::GERAET[$grund])) {
+                $zeile .= '<br>Gerät: ' . \FM\Ui\MailLayout::esc(self::GERAET[$grund]);
+            }
 
             if ($c['art'] === 'alarm') {
                 $schwere  = (isset($c['schwere']) && $c['schwere'] === 'error') ? '#b3422e' : '#9a6600';
@@ -221,7 +254,7 @@ final class AlarmMail
                 . '<ul style="margin:0 0 18px;padding-left:20px;text-align:left;">' . implode('', $erholt) . '</ul>';
         }
         $html .= '<p style="margin:0;font-size:13px;color:#8a988f;">Stand: '
-            . \FM\Ui\MailLayout::esc(gmdate('Y-m-d H:i', $now)) . ' UTC</p>';
+            . \FM\Ui\MailLayout::esc(self::ortszeit($now, $cfg)) . '</p>';
 
         return $html;
     }

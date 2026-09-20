@@ -56,7 +56,7 @@ final class BackupStore
 
     public function newName(): string
     {
-        return bin2hex(random_bytes(16)) . '.zip';
+        return bin2hex(random_bytes(16)) . '.7z';
     }
 
     public function path(string $name): string
@@ -84,9 +84,14 @@ final class BackupStore
         return $this->path(self::segment($siteId));
     }
 
+    public function msRoot(string $siteId, int $msno): string
+    {
+        return $this->path(self::segment($siteId) . '/ms' . $msno);
+    }
+
     public function neuerPfad(string $siteId, int $msno): string
     {
-        $rel = self::segment($siteId) . '/ms' . $msno . '/backups/' . bin2hex(random_bytes(16)) . '.zip';
+        $rel = self::segment($siteId) . '/ms' . $msno . '/backups/' . bin2hex(random_bytes(16)) . '.7z';
         $voll = $this->path($rel);
         if ($voll !== '') {
             @mkdir(dirname($voll), 0750, true);
@@ -109,9 +114,24 @@ final class BackupStore
         return $rel;
     }
 
+    public function neuerProjektCustomName(string $siteId, int $msno): string
+    {
+        $rel = self::segment($siteId) . '/ms' . $msno . '/projekt/custom/' . bin2hex(random_bytes(16)) . '.Loxone';
+        $voll = $this->path($rel);
+        if ($voll !== '') {
+            @mkdir(dirname($voll), 0750, true);
+        }
+        return $rel;
+    }
+
     public function pfadProjektJson(string $siteId, int $msno): string
     {
         return self::segment($siteId) . '/ms' . $msno . '/projekt/LoxAPP3.json';
+    }
+
+    public function pfadDokumentationCache(string $siteId, int $msno): string
+    {
+        return self::segment($siteId) . '/ms' . $msno . '/dokumentation/modell.json';
     }
 
     public function remove(string $name): bool
@@ -125,7 +145,16 @@ final class BackupStore
 
     public function removeSiteTree(string $siteId): bool
     {
-        $dir = $this->siteRoot($siteId);
+        return self::removeTree($this->siteRoot($siteId));
+    }
+
+    public function removeMiniserverTree(string $siteId, int $msno): bool
+    {
+        return self::removeTree($this->msRoot($siteId, $msno));
+    }
+
+    private static function removeTree(string $dir): bool
+    {
         if ($dir === '' || !is_dir($dir)) {
             return true;
         }

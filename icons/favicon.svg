@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="SmartFleet">
+<title>SmartFleet</title>
+<!--
+  Eigenes, bewusst vereinfachtes Icon nur fuer die Browser-Tableiste - nicht
+  icon.svg. Das volle Marken-Icon (vier Ringe, Diagonalen, Mittelgeraet)
+  verliert bei 16px jede Kontur und wirkt dort wie eine Bluete (Partner-
+  Rueckmeldung 2026-09-18, an gerenderten 16px/32px-Proben nachvollzogen,
+  nicht nur behauptet).
+
+  Zentralknoten mit drei Satelliten (Nutzerwunsch 2026-09-18, vorher zwei) -
+  die Winkel bleiben ABSICHTLICH UNGLEICHMAESSIG verteilt (zwei eng
+  beieinander rechts, einer allein links), nicht bei 120 Grad im
+  Kreis: gleichmaessig verteilte Punkte um eine Mitte sind optisch nicht von
+  einer Bluete zu unterscheiden, unabhaengig von ihrer Anzahl oder Groesse -
+  genau das Problem des grossen Icons. Deutet eine Flotte (mehrere
+  Standorte an einem Zentrum) an, bleibt aber bei 16px noch als klare Form
+  lesbar.
+
+  Hintergrund/Randfarbe (#49DE80, rx 114 auf 512) unveraendert aus icon.svg
+  uebernommen, damit das Favicon farblich zur Marke passt.
+-->
+<rect width="512" height="512" rx="114" fill="#49DE80"/>
+<line x1="256" y1="256" x2="380" y2="176" stroke="#08120B" stroke-width="20" stroke-linecap="round"/>
+<line x1="256" y1="256" x2="352" y2="368" stroke="#08120B" stroke-width="20" stroke-linecap="round"/>
+<line x1="256" y1="256" x2="146" y2="190" stroke="#08120B" stroke-width="20" stroke-linecap="round"/>
+<circle cx="256" cy="256" r="72" fill="#08120B"/>
+<circle cx="380" cy="176" r="34" fill="#08120B"/>
+<circle cx="352" cy="368" r="34" fill="#08120B"/>
+<circle cx="146" cy="190" r="34" fill="#08120B"/>
+</svg>

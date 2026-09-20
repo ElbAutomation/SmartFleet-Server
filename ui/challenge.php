@@ -24,7 +24,7 @@ function challenge_entscheiden(PDO $pdo, array $chk, array $wer, string $siteId,
         $leer['code'] = 'sitzung';
         return $leer;
     }
-    if (!FM\Rollen::darf($wer, 'administrator')) {
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) {
         $leer['code'] = 'berechtigung';
         return $leer;
     }
@@ -59,9 +59,10 @@ if (!defined('FM_CHALLENGE_TESTMODUS')) {
         $user = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$chk['user_id']), $pdo);
         if (!empty($user)) {
             $wer = array(
-                'id'    => (int)$user['id'],
-                'email' => (string)$user['email'],
-                'rolle' => isset($user['rolle']) ? (string)$user['rolle'] : '',
+                'id'          => (int)$user['id'],
+                'email'       => (string)$user['email'],
+                'rolle'       => isset($user['rolle']) ? (string)$user['rolle'] : '',
+                'rolle_modus' => isset($user['rolle_modus']) && is_string($user['rolle_modus']) ? $user['rolle_modus'] : 'global',
             );
         }
     }

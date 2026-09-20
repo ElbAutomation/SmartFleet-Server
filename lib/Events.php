@@ -181,6 +181,23 @@ final class Events
         return $out;
     }
 
+    public static function schwereAlleStandorte(PDO $pdo): array
+    {
+        $st = $pdo->query(
+            "SELECT site_id, msno, MIN(CASE sev WHEN 'error' THEN 0 ELSE 1 END) AS rang "
+            . "FROM fm_event WHERE sev IN ('error','warn') AND quittiert = 0 GROUP BY site_id, msno"
+        );
+        $out = array();
+        foreach ($st->fetchAll() as $row) {
+            $sid = (string)$row['site_id'];
+            if (!isset($out[$sid])) {
+                $out[$sid] = array();
+            }
+            $out[$sid][(int)$row['msno']] = ((int)$row['rang'] === 0) ? 'error' : 'warn';
+        }
+        return $out;
+    }
+
     public static function anzahlJeMsno(PDO $pdo, string $siteId): array
     {
         $st = $pdo->prepare(

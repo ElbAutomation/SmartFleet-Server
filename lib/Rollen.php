@@ -46,7 +46,7 @@ final class Rollen
     {
         return array(
             'betrachter'        => 'Betrachter',
-            'betrachter_backup' => 'Betrachter mit Backup-Zugriff',
+            'betrachter_backup' => 'Betrachter Plus',
             'administrator'     => 'Administrator',
             'inhaber'           => 'Inhaber',
         );
@@ -91,5 +91,51 @@ final class Rollen
             $user['rolle'] = self::rolleFuerStufe($user['rolle'], Lizenz::stufeDesPartners($pdo));
         }
         return $user;
+    }
+
+    public static function standorteVon(array $user, PDO $pdo): ?array
+    {
+        if (self::istInhaber($user)) {
+            return null;
+        }
+        $modus = (isset($user['rolle_modus']) && is_string($user['rolle_modus'])) ? $user['rolle_modus'] : 'global';
+        if ($modus !== 'pro_standort') {
+            return null;
+        }
+        if (!Lizenz::hat(Lizenz::stufeDesPartners($pdo), self::LIZENZ_FEATURE)) {
+            return array();
+        }
+        $userId = (isset($user['id']) && is_numeric($user['id'])) ? (int)$user['id'] : 0;
+        if ($userId <= 0) {
+            return array();
+        }
+        $st = $pdo->prepare('SELECT site_id, rolle FROM fm_puser_site_rolle WHERE puser_id = ?');
+        $st->execute(array($userId));
+        $out = array();
+        foreach ($st->fetchAll() as $row) {
+            $out[(string)$row['site_id']] = (string)$row['rolle'];
+        }
+        return $out;
+    }
+
+    public static function rolleAmStandort(array $user, string $siteId, PDO $pdo): string
+    {
+        $standorte = self::standorteVon($user, $pdo);
+        if ($standorte === null) {
+            return (isset($user['rolle']) && is_string($user['rolle'])) ? $user['rolle'] : '';
+        }
+        return isset($standorte[$siteId]) ? $standorte[$siteId] : '';
+    }
+
+    public static function darfAmStandort(array $user, string $siteId, string $mindestens, PDO $pdo): bool
+    {
+        $standorte = self::standorteVon($user, $pdo);
+        if ($standorte === null) {
+            return self::darf($user, $mindestens);
+        }
+        if (!isset($standorte[$siteId])) {
+            return false;
+        }
+        return self::darf(array('rolle' => $standorte[$siteId]), $mindestens);
     }
 }

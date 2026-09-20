@@ -127,6 +127,12 @@ final class Store
             'fm_metric_live', 'fm_metric_hist', 'fm_miniserver', 'fm_event',
             'fm_challenge', 'fm_alarm', 'fm_backup_upload', 'fm_backup',
             'fm_ms_projekt_upload', 'fm_ms_projekt',
+
+            'fm_ms_projekt_custom_upload', 'fm_ms_projekt_custom',
+
+            'fm_puser_site_rolle',
+
+            'fm_vault_entry', 'fm_vault',
         ) as $tabelle) {
             $this->pdo->prepare('DELETE FROM ' . $tabelle . ' WHERE site_id = ?')->execute(array($id));
         }
@@ -165,6 +171,18 @@ final class Store
     {
         $st = $this->pdo->prepare('UPDATE fm_site SET loxberry_name = ? WHERE id = ?');
         $st->execute(array(self::strField($name, 190), $id));
+    }
+
+    public function updateLoxberryVersion(string $id, string $version): void
+    {
+        $st = $this->pdo->prepare('UPDATE fm_site SET loxberry_version = ? WHERE id = ?');
+        $st->execute(array(self::strField($version, 190), $id));
+    }
+
+    public function updateLoxberryId(string $id, string $lbId): void
+    {
+        $st = $this->pdo->prepare('UPDATE fm_site SET loxberry_id = ? WHERE id = ?');
+        $st->execute(array(self::strField($lbId, 190), $id));
     }
 
     public function addJob(string $siteId, string $type, array $payload, string $idem, int $now): void
@@ -339,9 +357,38 @@ final class Store
     public function miniservers(string $siteId): array
     {
         $st = $this->pdo->prepare(
-            'SELECT * FROM fm_miniserver WHERE site_id = ? ORDER BY msno ASC'
+            'SELECT *, name AS name_sync, COALESCE(NULLIF(display_name, \'\'), name) AS name '
+            . 'FROM fm_miniserver WHERE site_id = ? ORDER BY msno ASC'
         );
         $st->execute(array($siteId));
         return $st->fetchAll();
+    }
+
+    public function miniserverByMsno(string $siteId, int $msno): ?array
+    {
+        $st = $this->pdo->prepare('SELECT * FROM fm_miniserver WHERE site_id = ? AND msno = ?');
+        $st->execute(array($siteId, $msno));
+        $row = $st->fetch();
+        return $row !== false ? $row : null;
+    }
+
+    public function setMiniserverDisplayName(string $siteId, int $msno, string $name): void
+    {
+        $st = $this->pdo->prepare('UPDATE fm_miniserver SET display_name = ? WHERE site_id = ? AND msno = ?');
+        $st->execute(array(self::strField($name, 190), $siteId, $msno));
+    }
+
+    public function deleteMiniserver(string $siteId, int $msno): void
+    {
+        foreach (array(
+            'fm_metric_live', 'fm_metric_hist', 'fm_event',
+            'fm_backup_upload', 'fm_backup', 'fm_ms_projekt_upload', 'fm_ms_projekt',
+            'fm_ms_projekt_custom_upload', 'fm_ms_projekt_custom',
+        ) as $tabelle) {
+            $this->pdo->prepare('DELETE FROM ' . $tabelle . ' WHERE site_id = ? AND msno = ?')
+                ->execute(array($siteId, $msno));
+        }
+        $this->pdo->prepare('DELETE FROM fm_miniserver WHERE site_id = ? AND msno = ?')
+            ->execute(array($siteId, $msno));
     }
 }

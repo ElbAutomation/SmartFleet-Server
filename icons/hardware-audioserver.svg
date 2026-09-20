@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 360" font-family="Helvetica, Arial, sans-serif" xmlns:c2pa="http://c2pa.org/manifest">
+
+  <!-- ============================================================ -->
+  <!-- TYPICALS (Vorlagen) - wiederverwendbar                        -->
+  <!-- ============================================================ -->
+  <defs>
+
+    <!-- Typical 5: orange/weisse 24V-Versorgungsbuchse, 2-polig -->
+    <symbol id="typical-dc2" viewBox="0 0 40 34" preserveAspectRatio="none">
+      <rect x="1" y="1" width="19" height="26" rx="2" fill="#F7941D"/>
+      <rect x="20" y="1" width="19" height="26" rx="2" fill="white"/>
+      <rect x="1" y="1" width="38" height="26" rx="2" fill="none" stroke="black" stroke-width="1"/>
+      <line x1="20" y1="1" x2="20" y2="27" stroke="black" stroke-width="1"/>
+    </symbol>
+
+    <!-- Typical 21: Tree Turbo-Buchse, 2-polig, #2E801A/Weiss -->
+    <symbol id="typical-tree-turbo" viewBox="0 0 40 34" preserveAspectRatio="none">
+      <rect x="1" y="1" width="19" height="26" rx="2" fill="#2E801A"/>
+      <rect x="20" y="1" width="19" height="26" rx="2" fill="white"/>
+      <rect x="1" y="1" width="38" height="26" rx="2" fill="none" stroke="black" stroke-width="1"/>
+      <line x1="20" y1="1" x2="20" y2="27" stroke="black" stroke-width="1"/>
+    </symbol>
+
+    <!-- Typical 6: rote Klemmenbuchse, 2-polig -->
+    <symbol id="typical-term2-red" viewBox="0 0 26 34" preserveAspectRatio="none">
+      <rect x="1" y="1" width="24" height="26" rx="2" fill="#ED1C24" stroke="black" stroke-width="1"/>
+      <path d="M 2.5 27 A 4.5 4.5 0 0 1 11.5 27 Z" fill="white" stroke="black" stroke-width="1"/>
+      <path d="M 14.5 27 A 4.5 4.5 0 0 1 23.5 27 Z" fill="white" stroke="black" stroke-width="1"/>
+    </symbol>
+
+    <!-- Typical: schwarze Klemmenbuchse, 2-polig -->
+    <symbol id="typical-term2-black" viewBox="0 0 26 34" preserveAspectRatio="none">
+      <rect x="1" y="1" width="24" height="26" rx="2" fill="#231F20" stroke="black" stroke-width="1"/>
+      <path d="M 2.5 27 A 4.5 4.5 0 0 1 11.5 27 Z" fill="white" stroke="black" stroke-width="1"/>
+      <path d="M 14.5 27 A 4.5 4.5 0 0 1 23.5 27 Z" fill="white" stroke="black" stroke-width="1"/>
+    </symbol>
+
+  </defs>
+
+  <!-- ============================================================ -->
+  <!-- SKIZZE: Audioserver - grosses Gehaeuse                         -->
+  <!-- ============================================================ -->
+
+  <!-- Gehaeuse -->
+  <rect x="40" y="60" width="620" height="250" rx="12" fill="white" stroke="black" stroke-width="3"/>
+
+  <!-- Namensschild -->
+  <rect x="208" y="162" width="450" height="46" rx="4" fill="none" stroke="black" stroke-width="2"/>
+  <text x="218" y="193" text-anchor="start" font-size="19" font-weight="bold" letter-spacing="1.5">LOXONE</text>
+  <text x="648" y="190" text-anchor="end" font-size="13">Audioserver</text>
+
+  <!-- ===================== oben: LAN, USB 2.0, microSD, Line In, Line Out, SPDIF Out, 4x Speaker-Buchse ===================== -->
+  <rect x="55" y="50" width="40" height="40" fill="#1a1a1a" stroke="black" stroke-width="1"/>
+  <text x="75" y="96" text-anchor="end" font-size="12" transform="translate(5,0) rotate(-90 75 96)">LAN</text>
+
+  <rect x="115" y="57" width="26" height="26" fill="#1a1a1a" stroke="black" stroke-width="1"/>
+  <text x="128" y="89" text-anchor="end" font-size="11" transform="translate(5,0) rotate(-90 128 89)">USB 2.0</text>
+
+  <rect x="161" y="57" width="26" height="26" fill="#1a1a1a" stroke="black" stroke-width="1"/>
+  <text x="174" y="89" text-anchor="end" font-size="11" transform="translate(5,0) rotate(-90 174 89)">microSD</text>
+
+  <rect x="207" y="57" width="26" height="26" fill="#1a1a1a" stroke="black" stroke-width="1"/>
+  <text x="220" y="89" text-anchor="end" font-size="11" transform="translate(5,0) rotate(-90 220 89)">Line In</text>
+
+  <rect x="253" y="57" width="26" height="26" fill="#1a1a1a" stroke="black" stroke-width="1"/>
+  <text x="266" y="89" text-anchor="end" font-size="11" transform="translate(5,0) rotate(-90 266 89)">Line Out</text>
+
+  <rect x="299" y="57" width="26" height="26" fill="#1a1a1a" stroke="black" stroke-width="1"/>
+  <text x="312" y="89" text-anchor="end" font-size="11" transform="translate(5,0) rotate(-90 312 89)">SPDIF Out</text>
+
+  <g transform="rotate(180 476 60)">
+    <use href="#typical-term2-black" x="454" y="31" width="44" height="58"/>
+  </g>
+  <text x="476" y="95" text-anchor="end" font-size="10" transform="rotate(-90 476 95)">SPKR 1L</text>
+
+  <g transform="rotate(180 520 60)">
+    <use href="#typical-term2-black" x="498" y="31" width="44" height="58"/>
+  </g>
+  <text x="520" y="95" text-anchor="end" font-size="10" transform="rotate(-90 520 95)">SPKR 1R</text>
+
+  <g transform="rotate(180 564 60)">
+    <use href="#typical-term2-black" x="542" y="31" width="44" height="58"/>
+  </g>
+  <text x="564" y="95" text-anchor="end" font-size="10" transform="rotate(-90 564 95)">SPKR 2L</text>
+
+  <g transform="rotate(180 608 60)">
+    <use href="#typical-term2-black" x="586" y="31" width="44" height="58"/>
+  </g>
+  <text x="608" y="95" text-anchor="end" font-size="10" transform="rotate(-90 608 95)">SPKR 2R</text>
+
+  <!-- ===================== unten: DC-Buchse, Abstand, Tree Turbo ===================== -->
+  <use href="#typical-dc2" x="55" y="275" width="34" height="50"/>
+  <text x="64" y="269" text-anchor="start" font-size="11" transform="translate(4,0) rotate(-90 64 269)">+24V</text>
+  <text x="80" y="269" text-anchor="start" font-size="11" transform="translate(4,0) rotate(-90 80 269)">GND</text>
+
+  <use href="#typical-tree-turbo" x="109" y="275" width="34" height="50"/>
+  <text x="118" y="269" text-anchor="start" font-size="11" transform="translate(4,0) rotate(-90 118 269)">GN</text>
+  <text x="134" y="269" text-anchor="start" font-size="11" transform="translate(4,0) rotate(-90 134 269)">WH</text>
+
+</svg>

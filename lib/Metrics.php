@@ -26,6 +26,8 @@ final class Metrics
         'lb_load_1' => 1, 'lb_cpu_usage' => 1, 'lb_ram_free' => 1,
         'lb_ram_used_percent' => 1, 'lb_swap_used_percent' => 1,
         'lb_proc_zombie' => 1, 'lb_disk_root_percent' => 1,
+
+        'lb_temp_cpu' => 1,
     );
 
     const MAX_VALUES = 5000;
@@ -312,6 +314,25 @@ final class Metrics
         );
     }
 
+    public static function loxberryWerte(array $v): array
+    {
+        $cpu = isset($v['lb_cpu_usage']) && is_numeric($v['lb_cpu_usage']) ? (float)$v['lb_cpu_usage'] : null;
+        $ram = isset($v['lb_ram_used_percent']) && is_numeric($v['lb_ram_used_percent']) ? (float)$v['lb_ram_used_percent'] : null;
+
+        $temp = isset($v['lb_temp_cpu']) && is_numeric($v['lb_temp_cpu']) ? (float)$v['lb_temp_cpu'] : null;
+
+        return array('cpu' => $cpu, 'ram_pct' => $ram, 'temp' => $temp);
+    }
+
+    public static function loxberryLoadWerte(array $v): ?array
+    {
+        if (!isset($v['lb_load_1'], $v['lb_load_5'], $v['lb_load_15'])
+            || !is_numeric($v['lb_load_1']) || !is_numeric($v['lb_load_5']) || !is_numeric($v['lb_load_15'])) {
+            return null;
+        }
+        return array((float)$v['lb_load_1'], (float)$v['lb_load_5'], (float)$v['lb_load_15']);
+    }
+
     public static function pruefeGeraeteSchwellen(PDO $pdo, string $siteId, int $msno, array $werte, int $now): void
     {
         if ($werte['cpu'] !== null) {
@@ -432,14 +453,14 @@ final class Metrics
         return $out;
     }
 
-    public static function historie(PDO $pdo, string $siteId, int $msno, string $mkey, int $step, int $von, int $bis): array
+    public static function historie(PDO $pdo, string $siteId, int $msno, string $mkey, int $step, int $von, int $bis, string $scope = 'ms'): array
     {
         $st = $pdo->prepare(
             'SELECT bucket, vsum, n FROM fm_metric_hist '
             . 'WHERE site_id = ? AND scope = ? AND msno = ? AND mkey = ? AND step = ? AND bucket BETWEEN ? AND ? '
             . 'ORDER BY bucket ASC'
         );
-        $st->execute(array($siteId, 'ms', $msno, $mkey, $step, $von, $bis));
+        $st->execute(array($siteId, $scope, $msno, $mkey, $step, $von, $bis));
         $out = array();
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $n = (int)$row['n'];

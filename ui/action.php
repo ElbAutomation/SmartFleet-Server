@@ -65,7 +65,7 @@ function action_ausfuehren(
 
     FM\Audit::log($pdo, $wer, 'aktion_' . $typErlaubt, $siteId, '', $now);
 
-    if (!FM\Rollen::darf($wer, 'administrator')) {
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) {
         return array('ok' => false, 'code' => 'berechtigung', 'meldung' => 'Dafür fehlt die Berechtigung.');
     }
 
@@ -131,6 +131,10 @@ function alarm_stumm_entscheiden(
         return $nein('csrf', 'Die Sitzung ist abgelaufen - bitte die Seite neu laden.');
     }
 
+    if (!FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'alarme')) {
+        return $nein('lizenz', 'Alarme sind in dieser Lizenzstufe nicht enthalten.');
+    }
+
     $store = new FM\Store($pdo);
     $site  = $store->siteById($siteId);
     if (empty($site)) {
@@ -144,7 +148,7 @@ function alarm_stumm_entscheiden(
 
     FM\Audit::log($pdo, $wer, ($sekunden === 0 ? 'alarm_stumm_aus' : 'alarm_stumm'), $siteId, $dauer, $now);
 
-    if (!FM\Rollen::darf($wer, 'administrator')) {
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) {
         return $nein('berechtigung', 'Dafür fehlt die Berechtigung.');
     }
 
@@ -197,7 +201,7 @@ function retention_entscheiden(
 
     FM\Audit::log($pdo, $wer, 'retention_config', $siteId, "$tageFein/$tageGrob", $now);
 
-    if (!FM\Rollen::darf($wer, 'administrator')) {
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) {
         return $nein('berechtigung');
     }
 
@@ -249,7 +253,7 @@ function meldungen_retention_entscheiden(
 
     FM\Audit::log($pdo, $wer, 'meldungen_retention_config', $siteId, $tage, $now);
 
-    if (!FM\Rollen::darf($wer, 'administrator')) {
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) {
         return $nein('berechtigung');
     }
 
@@ -307,7 +311,7 @@ function storage_entscheiden(
 
     FM\Audit::log($pdo, $wer, 'storage_config', $siteId, ($bytes !== null ? (string)$bytes : 'unbegrenzt'), $now);
 
-    if (!FM\Rollen::darf($wer, 'administrator')) {
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) {
         return $nein('berechtigung');
     }
 
@@ -375,7 +379,7 @@ function meldung_entscheiden(
 
     FM\Audit::log($pdo, $wer, $katalog[$aktion], $siteId, $src . '|' . $msno . '|' . $msg, $now);
 
-    if (!FM\Rollen::darf($wer, 'administrator')) {
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) {
         return $nein('berechtigung', 'Dafür fehlt die Berechtigung.');
     }
 
@@ -454,7 +458,7 @@ function meldung_sammel_entscheiden(
 
     FM\Audit::log($pdo, $wer, 'meldung_' . $aktion, $siteId, (string)count($gueltig) . ' Meldung(en)', $now);
 
-    if (!FM\Rollen::darf($wer, 'administrator')) {
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) {
         return $nein('berechtigung', 'Dafür fehlt die Berechtigung.');
     }
 
@@ -544,7 +548,7 @@ function backup_zeitplan_entscheiden(
         ($cron !== '' ? $cron : 'aus') . '|keep=' . $keep . '|stats=' . ($stats ? 1 : 0) . '|logs=' . ($logs ? 1 : 0),
         $now);
 
-    if (!FM\Rollen::darf($wer, 'administrator')) {
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) {
         return $nein('berechtigung');
     }
 
@@ -560,6 +564,105 @@ function backup_zeitplan_entscheiden(
     $bcfg['scope'] = array('system' => 1, 'stats' => $stats ? 1 : 0, 'logs' => $logs ? 1 : 0);
     $desired['backup'] = $bcfg;
     $store->setDesired($siteId, $desired, $now);
+
+    return array('ok' => true, 'code' => '');
+}
+
+function miniserver_umbenennen_entscheiden(
+    PDO $pdo,
+    array $chk,
+    string $csrfSoll,
+    string $csrfIst,
+    array $wer,
+    string $siteId,
+    int $msno,
+    string $name,
+    int $now
+): array {
+    $nein = function (string $code): array {
+        return array('ok' => false, 'code' => $code);
+    };
+
+    if (!FM\Ui\Layout::sessionOk($chk)) {
+        return $nein('sitzung');
+    }
+    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+        return $nein('csrf');
+    }
+
+    $store = new FM\Store($pdo);
+    $site  = $store->siteById($siteId);
+    if (empty($site)) {
+        return $nein('standort');
+    }
+    if ($store->miniserverByMsno($siteId, $msno) === null) {
+        return $nein('miniserver');
+    }
+
+    FM\Audit::log($pdo, $wer, 'miniserver_umbenennen', $siteId, 'ms' . $msno . ': ' . $name, $now);
+
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) {
+        return $nein('berechtigung');
+    }
+
+    $store->setMiniserverDisplayName($siteId, $msno, trim($name));
+
+    return array('ok' => true, 'code' => '');
+}
+
+function miniserver_loeschen_entscheiden(
+    PDO $pdo,
+    array $chk,
+    string $csrfSoll,
+    string $csrfIst,
+    array $wer,
+    string $siteId,
+    int $msno,
+    string $backupDir,
+    int $now
+): array {
+    $nein = function (string $code): array {
+        return array('ok' => false, 'code' => $code);
+    };
+
+    if (!FM\Ui\Layout::sessionOk($chk)) {
+        return $nein('sitzung');
+    }
+    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+        return $nein('csrf');
+    }
+
+    $store = new FM\Store($pdo);
+    $site  = $store->siteById($siteId);
+    if (empty($site)) {
+        return $nein('standort');
+    }
+    if ($store->miniserverByMsno($siteId, $msno) === null) {
+        return $nein('miniserver');
+    }
+
+    $alteBackupNamen = $pdo->prepare('SELECT name FROM fm_backup WHERE site_id = ? AND msno = ?');
+    $alteBackupNamen->execute(array($siteId, $msno));
+    $alteDateien = $alteBackupNamen->fetchAll(PDO::FETCH_COLUMN);
+    $laufendeUploads = $pdo->prepare('SELECT tmp_name FROM fm_backup_upload WHERE site_id = ? AND msno = ?');
+    $laufendeUploads->execute(array($siteId, $msno));
+    $alteDateien = array_merge($alteDateien, $laufendeUploads->fetchAll(PDO::FETCH_COLUMN));
+
+    FM\Audit::log($pdo, $wer, 'miniserver_loeschen', $siteId, 'ms' . $msno, $now);
+
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'inhaber', $pdo)) {
+        return $nein('berechtigung');
+    }
+
+    $store->deleteMiniserver($siteId, $msno);
+
+    if ($backupDir !== '') {
+        $bs = new FM\BackupStore($backupDir);
+        foreach ($alteDateien as $n) {
+            $bs->remove((string)$n);
+        }
+        $bs->removeMiniserverTree($siteId, $msno);
+    }
 
     return array('ok' => true, 'code' => '');
 }
@@ -613,6 +716,10 @@ if (!defined('FM_ACTION_TESTMODUS')) {
     $backupZeitplanStats = isset($_POST['zeitplan_stats']) && $_POST['zeitplan_stats'] === '1';
     $backupZeitplanLogs  = isset($_POST['zeitplan_logs']) && $_POST['zeitplan_logs'] === '1';
 
+    $miniserverUmbenennen = isset($_POST['aktion']) && $_POST['aktion'] === 'miniserver_umbenennen';
+    $miniserverLoeschen   = isset($_POST['aktion']) && $_POST['aktion'] === 'miniserver_loeschen';
+    $miniserverName = isset($_POST['name']) ? (string)$_POST['name'] : '';
+
     $meldungListeRaw = isset($_POST['meldung_liste']) ? (string)$_POST['meldung_liste'] : '';
     $meldungListe = array();
     if ($meldungListeRaw !== '') {
@@ -631,10 +738,11 @@ if (!defined('FM_ACTION_TESTMODUS')) {
     $user     = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$chk['user_id']), $pdo);
     $herkunft = isset($_SERVER['REMOTE_ADDR']) ? substr((string)$_SERVER['REMOTE_ADDR'], 0, 64) : '';
     $wer = array(
-        'id'       => (int)$chk['user_id'],
-        'email'    => isset($user['email']) ? (string)$user['email'] : '',
-        'herkunft' => $herkunft,
-        'rolle'    => isset($user['rolle']) ? (string)$user['rolle'] : '',
+        'id'          => (int)$chk['user_id'],
+        'email'       => isset($user['email']) ? (string)$user['email'] : '',
+        'herkunft'    => $herkunft,
+        'rolle'       => isset($user['rolle']) ? (string)$user['rolle'] : '',
+        'rolle_modus' => isset($user['rolle_modus']) && is_string($user['rolle_modus']) ? $user['rolle_modus'] : 'global',
     );
 
     $stumm = isset($_POST['stumm']) ? (string)$_POST['stumm'] : '';
@@ -689,6 +797,19 @@ if (!defined('FM_ACTION_TESTMODUS')) {
         );
         $erfolgCode = 'backup_zeitplan_gespeichert';
         $zielTab    = 'einstellungen';
+    } elseif ($miniserverUmbenennen) {
+        $ergebnis = miniserver_umbenennen_entscheiden(
+            $pdo, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $rueckMsno, $miniserverName, $now
+        );
+        $erfolgCode = 'miniserver_umbenannt';
+        $zielTab    = 'einstellungen';
+    } elseif ($miniserverLoeschen) {
+        $ergebnis = miniserver_loeschen_entscheiden(
+            $pdo, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $rueckMsno,
+            isset($cfg['storage_dir']) ? (string)$cfg['storage_dir'] : '', $now
+        );
+        $erfolgCode = 'miniserver_geloescht';
+        $zielTab    = 'einstellungen';
     } else {
         $ergebnis   = action_ausfuehren($pdo, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $typ, $now, $tunnelDaten);
         $erfolgCode = 'ok';
@@ -696,30 +817,26 @@ if (!defined('FM_ACTION_TESTMODUS')) {
 
     $msgCode = ($ergebnis['code'] !== '' ? $ergebnis['code'] : $erfolgCode);
 
+    $bannerFlash = array('banner_msg' => $msgCode);
+
+    if ($anzahl > 0 && $ergebnis['code'] === '') {
+        $bannerFlash['banner_n'] = $anzahl;
+    }
+    FM\Session::setFlash($pdo, $sid, $bannerFlash);
+
     if ($meldungAktion !== '' && $rueckseite === 'miniserver') {
         $redirect = array(
             'site' => $siteId,
             'msno' => $rueckMsno,
             'tab'  => 'systemstatus',
-            'msg'  => $msgCode,
         );
-        if ($anzahl > 0 && $ergebnis['code'] === '') {
-            $redirect['n'] = $anzahl;
-        }
         header('Location: miniserver.php?' . http_build_query($redirect));
         exit;
     }
 
-    $redirect = array(
-        'id'  => $siteId,
-        'msg' => $msgCode,
-    );
+    $redirect = array('id' => $siteId);
     if ($zielTab !== '') {
         $redirect['tab'] = $zielTab;
-    }
-
-    if ($anzahl > 0 && $ergebnis['code'] === '') {
-        $redirect['n'] = $anzahl;
     }
     header('Location: site.php?' . http_build_query($redirect));
     exit;

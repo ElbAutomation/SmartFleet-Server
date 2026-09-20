@@ -164,6 +164,19 @@ final class Site
         return $row !== false ? $row : null;
     }
 
+    public static function projektCustomForMsno(PDO $pdo, string $siteId, int $msno): array
+    {
+        $st = $pdo->prepare(
+            'SELECT id, anzeigename, bemerkung, size, sha256, config_version, creator, cust, herkunft, '
+            . 'hochgeladen_email, hochgeladen_at, aktualisiert_at, '
+            . 'ausgecheckt_von, ausgecheckt_email, ausgecheckt_at '
+
+            . 'FROM fm_ms_projekt_custom WHERE site_id = ? AND msno = ? ORDER BY aktualisiert_at DESC'
+        );
+        $st->execute(array($siteId, $msno));
+        return $st->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     private static function auftraege(PDO $pdo, string $siteId): array
     {
         $st = $pdo->prepare(

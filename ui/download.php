@@ -16,7 +16,7 @@ foreach (array('Config', 'Db', 'Auth', 'Session', 'Audit', 'BackupStore', 'Rolle
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
 
-function download_dateiname(string $standort, int $ts): string
+function download_dateiname(string $standort, int $ts, string $endung): string
 {
     $ohneKritisch = str_replace(array("\r", "\n", '"', ';', '\\'), '', $standort);
     $sauber = preg_replace('/[\x00-\x1F\x7F]/', '', $ohneKritisch);
@@ -27,7 +27,7 @@ function download_dateiname(string $standort, int $ts): string
     if ($sauber === '') {
         $sauber = 'standort';
     }
-    return $sauber . '_' . gmdate('Ymd-His', $ts) . '.zip';
+    return $sauber . '_' . gmdate('Ymd-His', $ts) . '.' . $endung;
 }
 
 function download_dateiname_ascii(string $name): string
@@ -85,7 +85,7 @@ function download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $w
         ? (string)$row['site_name']
         : $siteId;
 
-    if (!FM\Rollen::darf($wer, 'betrachter_backup')) {
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'betrachter_backup', $pdo)) {
         $leer['code'] = 'berechtigung';
         return $leer;
     }
@@ -94,7 +94,12 @@ function download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $w
 
     $loxname = (isset($row['loxname']) && is_string($row['loxname']) && $row['loxname'] !== '')
         ? $row['loxname'] : '';
-    $dateiname = ($loxname !== '') ? ($loxname . '.zip') : download_dateiname($siteName, (int)$row['ts']);
+
+    $endung = pathinfo($backupName, PATHINFO_EXTENSION);
+    if ($endung === '') {
+        $endung = 'zip';
+    }
+    $dateiname = ($loxname !== '') ? ($loxname . '.' . $endung) : download_dateiname($siteName, (int)$row['ts'], $endung);
 
     return array(
         'ok'          => true,
@@ -132,10 +137,11 @@ if (!defined('FM_DOWNLOAD_TESTMODUS')) {
     $user = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$chk['user_id']), $pdo);
     $herkunft = isset($_SERVER['REMOTE_ADDR']) ? substr((string)$_SERVER['REMOTE_ADDR'], 0, 64) : '';
     $wer = array(
-        'id'       => (int)$chk['user_id'],
-        'email'    => isset($user['email']) ? (string)$user['email'] : '',
-        'herkunft' => $herkunft,
-        'rolle'    => isset($user['rolle']) ? (string)$user['rolle'] : '',
+        'id'          => (int)$chk['user_id'],
+        'email'       => isset($user['email']) ? (string)$user['email'] : '',
+        'herkunft'    => $herkunft,
+        'rolle'       => isset($user['rolle']) ? (string)$user['rolle'] : '',
+        'rolle_modus' => isset($user['rolle_modus']) && is_string($user['rolle_modus']) ? $user['rolle_modus'] : 'global',
     );
 
     if (!isset($cfg['storage_dir']) || !is_string($cfg['storage_dir']) || $cfg['storage_dir'] === '') {

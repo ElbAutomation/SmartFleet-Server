@@ -94,7 +94,7 @@ function projekt_download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, 
         return $leer;
     }
 
-    if (!FM\Rollen::darf($wer, 'administrator')) {
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) {
         $leer['code'] = 'berechtigung';
         return $leer;
     }
@@ -112,6 +112,11 @@ function projekt_download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, 
 if (!defined('FM_PROJEKT_DOWNLOAD_TESTMODUS')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
+    require_once __DIR__ . '/../lib/Lizenz.php';
+    if (!FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'projekt')) {
+        http_response_code(403);
+        exit;
+    }
 
     $sid = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
     $now = time();
@@ -130,10 +135,11 @@ if (!defined('FM_PROJEKT_DOWNLOAD_TESTMODUS')) {
     $user = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$chk['user_id']), $pdo);
     $herkunft = isset($_SERVER['REMOTE_ADDR']) ? substr((string)$_SERVER['REMOTE_ADDR'], 0, 64) : '';
     $wer = array(
-        'id'       => (int)$chk['user_id'],
-        'email'    => isset($user['email']) ? (string)$user['email'] : '',
-        'herkunft' => $herkunft,
-        'rolle'    => isset($user['rolle']) ? (string)$user['rolle'] : '',
+        'id'          => (int)$chk['user_id'],
+        'email'       => isset($user['email']) ? (string)$user['email'] : '',
+        'herkunft'    => $herkunft,
+        'rolle'       => isset($user['rolle']) ? (string)$user['rolle'] : '',
+        'rolle_modus' => isset($user['rolle_modus']) && is_string($user['rolle_modus']) ? $user['rolle_modus'] : 'global',
     );
 
     if (!isset($cfg['storage_dir']) || !is_string($cfg['storage_dir']) || $cfg['storage_dir'] === '') {

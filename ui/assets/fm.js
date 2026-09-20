@@ -398,12 +398,15 @@
         initLocalTime();
         initDismissableBanners();
         initClickableRows();
+        initNutzerAktiviertModal();
         initMeldungModal();
         initNutzerModal();
         initStandortModal();
+        initMiniserverModal();
         initModalOeffner();
         initCharts();
         initDeviceTree();
+        initDokumentationAkkordeon();
     }
 
     /**
@@ -437,6 +440,8 @@
                         window.FMCharts.temperaturGauge(g.dom, g.wert, g.min, g.max, g.warn, g.fehler, g.einheit);
                     } else if (g.typ === 'buspolar') {
                         window.FMCharts.busPolar(g.dom, g.werte, g.kategorien, g.warn, g.fehler);
+                    } else if (g.typ === 'load') {
+                        window.FMCharts.load(g.dom, g.werte);
                     }
                 });
             }
@@ -682,6 +687,163 @@
                 node = node.nextElementSibling;
             }
         });
+    }
+
+    /**
+     * Dokumentations-Reiter (miniserver.php) als ein-/aufklappbares
+     * Akkordeon - Nutzerwunsch 2026-09-15: "die html ansicht soll
+     * sektionsweise an den ueberschriften ein- und aufklappbar sein ...
+     * ganz oben zwei button alles aufklappen, alles einklappen ... oben
+     * rechts ... in jeder sektion am ende einen link um an den
+     * seitenanfang zu springen." Arbeitet rein clientseitig auf der von
+     * FM\Ui\Dokumentation::alsHtml() gelieferten FLACHEN Knotenfolge
+     * (h2-h5 und ihr jeweiliger Inhalt als Geschwister, alle in .dk-doc) -
+     * keine Aenderung an der PHP-Seite selbst noetig, die denselben
+     * flachen Code weiterhin fuer den Markdown-/HTML-Download erzeugt.
+     *
+     * data-dk-akkordeon-fertig verhindert doppeltes Verarbeiten, falls
+     * initInhalt() aus anderem Grund (z.B. Auto-Reload eines anderen
+     * Reiters) erneut laeuft, ohne dass dieser Container ausgetauscht
+     * wurde - anders als bei initDeviceTree() steht hier nicht von
+     * vornherein fest, dass das HTML bei jedem Lauf frisch ist.
+     */
+    function initDokumentationAkkordeon() {
+        var container = document.querySelector('[data-dk-akkordeon]');
+        if (!container || container.hasAttribute('data-dk-akkordeon-fertig')) {
+            return;
+        }
+        container.setAttribute('data-dk-akkordeon-fertig', '1');
+
+        var inhalt = container.querySelector('.dk-doc');
+        if (!inhalt) {
+            return;
+        }
+        var seitenanfangText = container.getAttribute('data-dk-seitenanfang') || 'Seitenanfang';
+        var tiefeJeTag = { H2: 2, H3: 3, H4: 4, H5: 5 };
+
+        // Flache Geschwisterfolge (Ueberschrift + ihr Inhalt bis zur
+        // naechsten Ueberschrift gleicher oder hoeherer Ebene) in
+        // verschachtelte .dk-abschnitt-Container umbauen. Ein kleiner
+        // Stapel haelt fest, welcher Container gerade das Ziel ist -
+        // Ueberschriften tieferer Ebene (z.B. h4 unter h3) landen als
+        // EIGENER, verschachtelter Abschnitt im Rumpf des umschliessenden.
+        var kinder = Array.prototype.slice.call(inhalt.childNodes);
+        inhalt.textContent = '';
+        var stapel = [{ tiefe: 1, el: inhalt }];
+        kinder.forEach(function (knoten) {
+            var tiefe = (knoten.nodeType === 1) ? tiefeJeTag[knoten.tagName] : undefined;
+            if (!tiefe) {
+                stapel[stapel.length - 1].el.appendChild(knoten);
+                return;
+            }
+            while (stapel.length > 1 && stapel[stapel.length - 1].tiefe >= tiefe) {
+                stapel.pop();
+            }
+            var abschnitt = document.createElement('div');
+            abschnitt.className = 'dk-abschnitt';
+            var rumpf = document.createElement('div');
+            rumpf.className = 'dk-abschnitt-rumpf';
+            knoten.classList.add('dk-abschnitt-kopf');
+            knoten.setAttribute('tabindex', '0');
+            knoten.setAttribute('role', 'button');
+            knoten.setAttribute('aria-expanded', 'true');
+            abschnitt.appendChild(knoten);
+            abschnitt.appendChild(rumpf);
+            stapel[stapel.length - 1].el.appendChild(abschnitt);
+            stapel.push({ tiefe: tiefe, el: rumpf });
+        });
+
+        // "Seitenanfang"-Link ans Ende JEDES Abschnitts MIT Inhalt
+        // (Nutzerwunsch: "in jeder sektion am ende"). Ein Abschnitt OHNE
+        // jeden Inhalt (Nutzerwunsch 2026-09-15: "sektionen, die keine
+        // daten enthalten, sollen nicht aufklappbar sein, z.b. die
+        // verwalteten tablets" - z.B. eine Erweiterung ohne Seriennummer/
+        // Adresse/Anschluesse/Geraete, bei der zwischen ihrer Ueberschrift
+        // und der naechsten schlicht nichts steht) bekommt weder Klick-
+        // Optik noch einen Link - es gaebe nichts, wovon man "zurueck"
+        // muesste. dk-abschnitt-leer markiert ihn fuer die Knoepfe unten.
+        //
+        // Reihenfolge RUECKWAERTS (tiefste/letzte Abschnitte zuerst) -
+        // Nutzerbeleg 2026-09-15: "teilweise habe ich zum seitenanfang
+        // zweimal direkt untereinander stehen". Passiert, wenn eine Sektion
+        // MIT einer verschachtelten Untersektion endet: ohne die Pruefung
+        // unten stuenden zwei identische Links direkt hintereinander (der
+        // Sohn traegt schon seinen eigenen). Vorwaerts (Dokumentreihenfolge)
+        // stuende zum Zeitpunkt der Elternsektion noch nicht fest, ob ihr
+        // letztes Kind spaeter leer bleibt oder einen Link bekommt -
+        // rueckwaerts ist das bei jedem Elternschritt bereits entschieden.
+        Array.prototype.slice.call(inhalt.querySelectorAll('.dk-abschnitt')).reverse().forEach(function (abschnitt) {
+            var rumpf = abschnitt.querySelector(':scope > .dk-abschnitt-rumpf');
+            var kopf = abschnitt.querySelector(':scope > .dk-abschnitt-kopf');
+            if (!rumpf || !kopf) {
+                return;
+            }
+            if (rumpf.childNodes.length === 0) {
+                abschnitt.classList.add('dk-abschnitt-leer');
+                kopf.classList.remove('dk-abschnitt-kopf');
+                kopf.removeAttribute('tabindex');
+                kopf.removeAttribute('role');
+                kopf.removeAttribute('aria-expanded');
+                return;
+            }
+            var letztes = rumpf.lastElementChild;
+            if (letztes && letztes.classList.contains('dk-abschnitt') && !letztes.classList.contains('dk-abschnitt-leer')) {
+                // Endet bereits mit einem NICHT-leeren Unterabschnitt, der
+                // (rueckwaerts schon verarbeitet) seinen eigenen Link
+                // traegt - kein zweiter, redundanter Link direkt darunter.
+                return;
+            }
+            var link = document.createElement('a');
+            link.href = '#dk-oben';
+            link.className = 'dk-seitenanfang';
+            link.textContent = '▲ ' + seitenanfangText;
+            rumpf.appendChild(link);
+        });
+
+        function umschalten(abschnitt, aufklappen) {
+            var kopf = abschnitt.querySelector(':scope > .dk-abschnitt-kopf');
+            abschnitt.classList.toggle('dk-eingeklappt', !aufklappen);
+            if (kopf) {
+                kopf.setAttribute('aria-expanded', aufklappen ? 'true' : 'false');
+            }
+        }
+
+        // Event-Delegation auf .dk-doc statt auf jede Ueberschrift einzeln -
+        // dieselbe Bauweise wie initDeviceTree() oben.
+        inhalt.addEventListener('click', function (ev) {
+            var kopf = ev.target.closest('.dk-abschnitt-kopf');
+            if (!kopf || !inhalt.contains(kopf)) {
+                return;
+            }
+            umschalten(kopf.parentElement, kopf.parentElement.classList.contains('dk-eingeklappt'));
+        });
+        inhalt.addEventListener('keydown', function (ev) {
+            if (ev.key !== 'Enter' && ev.key !== ' ') {
+                return;
+            }
+            var kopf = ev.target.closest('.dk-abschnitt-kopf');
+            if (!kopf || !inhalt.contains(kopf)) {
+                return;
+            }
+            ev.preventDefault();
+            umschalten(kopf.parentElement, kopf.parentElement.classList.contains('dk-eingeklappt'));
+        });
+
+        // :not(.dk-abschnitt-leer) - ein Abschnitt ohne Inhalt hat oben
+        // schon seine Klick-Optik verloren, "Alles auf-/einklappen" soll
+        // ihn dann konsequenterweise auch nicht anfassen.
+        var alleAufKnopf = container.querySelector('[data-dk-alle-auf]');
+        var alleZuKnopf = container.querySelector('[data-dk-alle-zu]');
+        if (alleAufKnopf) {
+            alleAufKnopf.addEventListener('click', function () {
+                Array.prototype.forEach.call(inhalt.querySelectorAll('.dk-abschnitt:not(.dk-abschnitt-leer)'), function (a) { umschalten(a, true); });
+            });
+        }
+        if (alleZuKnopf) {
+            alleZuKnopf.addEventListener('click', function () {
+                Array.prototype.forEach.call(inhalt.querySelectorAll('.dk-abschnitt:not(.dk-abschnitt-leer)'), function (a) { umschalten(a, false); });
+            });
+        }
     }
 
     /**
@@ -1065,6 +1227,52 @@
     }
 
     /**
+     * Popup mit dem einmaligen Klartextpasswort nach Aktivierung des
+     * eingebauten Remote-Support-Kontos (settings.php, Nutzerwunsch
+     * 2026-09-18: "wird leicht uebersehen") - wird vom Server bereits offen
+     * gerendert (#fm-nutzer-aktiviert-modal ohne hidden), das gleichlautende
+     * Banner (#fm-nutzer-aktiviert-banner) startet dagegen "hidden" und
+     * erscheint erst, wenn das Popup wieder zugeht.
+     *
+     * Der Beobachter statt eigener Schliessen-Logik: Das Popup laesst sich
+     * auf drei Wegen schliessen (Hintergrund-Klick hier, der eigene X-Knopf
+     * hier, UND die generische Escape-Behandlung ganz unten in dieser Datei,
+     * die ueber ALLE .fm-modal-overlay-Popups iteriert und sie einzeln
+     * ueber schliesseModalOderReload() zumacht). Ein MutationObserver auf das
+     * hidden-Attribut faengt alle drei Wege gleich ab, statt die Escape-
+     * Behandlung um einen Sonderfall fuer genau dieses eine Popup zu
+     * erweitern.
+     */
+    function initNutzerAktiviertModal() {
+        var modal = document.getElementById('fm-nutzer-aktiviert-modal');
+        if (!modal) {
+            return;
+        }
+        var banner = document.getElementById('fm-nutzer-aktiviert-banner');
+
+        function schliessen() {
+            modal.setAttribute('hidden', 'hidden');
+        }
+        modal.addEventListener('click', function (ev) {
+            if (ev.target === modal) {
+                schliessen();
+            }
+        });
+        Array.prototype.forEach.call(modal.querySelectorAll('[data-modal-schliessen]'), function (knopf) {
+            knopf.addEventListener('click', schliessen);
+        });
+
+        if (banner) {
+            new MutationObserver(function (_mutationen, beobachter) {
+                if (modal.hasAttribute('hidden')) {
+                    banner.removeAttribute('hidden');
+                    beobachter.disconnect();
+                }
+            }).observe(modal, { attributes: true, attributeFilter: ['hidden'] });
+        }
+    }
+
+    /**
      * Klick auf eine Meldungszeile oeffnet das wiederverwendbare Detail-
      * Popup (#fm-meldung-modal, site.php) - im Stil der Loxone-App
      * (Nutzerwunsch). Fuellt es aus den data-*-Attributen und den bereits
@@ -1192,21 +1400,229 @@
             modal.setAttribute('hidden', 'hidden');
         }
 
-        if (bearbeitenModal) {
-            var labelsRoh = document.getElementById('fm-rollen-labels');
-            var labels = {};
-            if (labelsRoh) {
-                try {
-                    labels = JSON.parse(labelsRoh.textContent) || {};
-                } catch (e) {
-                    labels = {};
+        var labelsRoh = document.getElementById('fm-rollen-labels');
+        var labels = {};
+        if (labelsRoh) {
+            try {
+                labels = JSON.parse(labelsRoh.textContent) || {};
+            } catch (e) {
+                labels = {};
+            }
+        }
+        var alleStandorteRoh = document.getElementById('fm-standorte-alle');
+        var alleStandorte = {};
+        if (alleStandorteRoh) {
+            try {
+                alleStandorte = JSON.parse(alleStandorteRoh.textContent) || {};
+            } catch (e) {
+                alleStandorte = {};
+            }
+        }
+
+        // Nutzerwunsch 2026-09-18: das Anlegen-Formular soll dieselben
+        // Rollen-Felder haben wie das Bearbeiten-Popup - statt den Aufbau
+        // zweimal zu schreiben, baut diese Fabrik ihn einmal je id-Praefix
+        // ('fm-nb-' fuers Popup, 'fm-na-' fuers Formular) auf. Liefert
+        // zurueck, was ein Aufrufer von aussen braucht: die Zeilenfabrik
+        // (zum Neuaufbau aus data-nutzer-standort-rollen beim Popup-Oeffnen),
+        // die Sichtbarkeitsfunktion und die Elemente fuer eigene Listener.
+        function standortRollenFeldEinrichten(praefix) {
+            var feldRolleModus = document.getElementById(praefix + '-rolle-modus');
+            var feldRolleZeile = document.getElementById(praefix + '-rolle-zeile');
+            var feldRolle = document.getElementById(praefix + '-rolle');
+            var feldRolleVersteckt = document.getElementById(praefix + '-rolle-versteckt');
+            var standortBox = document.getElementById(praefix + '-standort-rollen');
+            var standortZeilenBox = document.getElementById(praefix + '-standort-zeilen');
+            var standortSucheFeld = document.getElementById(praefix + '-standort-suche');
+            var standortVorschlaegeBox = document.getElementById(praefix + '-standort-vorschlaege');
+
+            // Nutzerwunsch 2026-09-18: "Rolle" und die Standort-Zuweisungen
+            // zeigen sich gegenseitig aus - bei "pro Standort" ist die globale
+            // Rolle irrelevant (siehe Rollen::rolleAmStandort()), das Feld
+            // verschwindet deshalb, statt beides gleichzeitig anzuzeigen. Ein
+            // disabled <select> schickt seinen Wert nicht mit - das versteckte
+            // Geschwisterfeld (gleicher Feldname) traegt ihn dann stattdessen,
+            // genau wie beim Support-Konto (gesperrt) schon bisher.
+            function sichtbarkeitAktualisieren(gesperrt) {
+                var proStandort = !!(feldRolleModus && feldRolleModus.value === 'pro_standort');
+                if (standortBox) {
+                    standortBox.hidden = !proStandort;
+                }
+                if (feldRolleZeile) {
+                    feldRolleZeile.hidden = proStandort;
+                }
+                if (feldRolleVersteckt && feldRolle) {
+                    feldRolleVersteckt.value = feldRolle.value;
+                }
+                if (feldRolle) {
+                    feldRolle.disabled = gesperrt || proStandort;
+                }
+                if (feldRolleVersteckt) {
+                    feldRolleVersteckt.disabled = !(gesperrt || proStandort);
                 }
             }
+
+            // Baut eine Standort-Zeile (Name + Rollen-Auswahl + Entfernen-Knopf)
+            // fuer die Zeilenbox - weder beim Oeffnen des Popups (aus
+            // data-nutzer-standort-rollen) noch beim Hinzufuegen ueber die Suche
+            // kommt eine solche Zeile vom Server, siehe settings_seite_rendern().
+            // Die Icon-Vorlagen (fm-nb-icon-*) und CSS-Klassen sind bewusst
+            // NICHT praefixiert - es gibt sie nur einmal je Seite und beide
+            // Formulare teilen sich dieselbe Optik.
+            function standortZeileErzeugen(siteId, siteName, rolle) {
+                var zeile = document.createElement('div');
+                zeile.className = 'fm-form-label fm-nb-standort-zeile';
+                zeile.setAttribute('data-site-id', siteId);
+
+                // Pfeil + Einzug (Nutzerwunsch): macht sichtbar, dass diese
+                // Zeile zur Standort-Auswahl (Suchfeld) darueber gehoert.
+                var text = document.createElement('span');
+                text.className = 'fm-form-label-text fm-nb-standort-zeile-label';
+                var iconZugehoerigkeit = document.getElementById('fm-nb-icon-zugehoerigkeit');
+                if (iconZugehoerigkeit && iconZugehoerigkeit.content) {
+                    text.appendChild(iconZugehoerigkeit.content.cloneNode(true));
+                }
+                text.appendChild(document.createTextNode(siteName));
+                zeile.appendChild(text);
+
+                var control = document.createElement('span');
+                control.className = 'fm-form-control';
+
+                var auswahl = document.createElement('select');
+                auswahl.name = 'standort_rolle[' + siteId + ']';
+                auswahl.className = 'fm-nb-standort-rolle-select';
+                var rollenReihenfolge = ['betrachter', 'betrachter_backup', 'administrator'];
+                for (var i = 0; i < rollenReihenfolge.length; i++) {
+                    var wert = rollenReihenfolge[i];
+                    var option = document.createElement('option');
+                    option.value = wert;
+                    option.textContent = labels[wert] || wert;
+                    if (wert === rolle) {
+                        option.selected = true;
+                    }
+                    auswahl.appendChild(option);
+                }
+                control.appendChild(auswahl);
+
+                var entfernenKnopf = document.createElement('button');
+                entfernenKnopf.type = 'button';
+                entfernenKnopf.className = 'fm-btn-icon-aktion fm-btn-loeschen fm-nb-standort-entfernen';
+                var iconVorlage = document.getElementById('fm-nb-icon-entfernen');
+                if (iconVorlage && iconVorlage.content) {
+                    entfernenKnopf.appendChild(iconVorlage.content.cloneNode(true));
+                }
+                entfernenKnopf.addEventListener('click', function () {
+                    zeile.parentNode.removeChild(zeile);
+                });
+                control.appendChild(entfernenKnopf);
+
+                zeile.appendChild(control);
+                return zeile;
+            }
+
+            // Suchfeld "Weiterer Standort": filtert clientseitig gegen
+            // alleStandorte (einmal pro Seitenaufruf geladen, nicht pro
+            // Nutzerzeile) - kein Server-Roundtrip, auch bei vielen Standorten.
+            if (standortSucheFeld && standortVorschlaegeBox && standortZeilenBox) {
+                var STANDORT_TREFFER_DECKEL = 20;
+
+                // Nutzerwunsch 2026-09-17: bei 10-20 Standorten ist ein reines
+                // Suchfeld unpraktisch (man muesste den Namen auswendig kennen).
+                // Dieselbe Funktion zeigt deshalb bei leerem Feld (Fokus/Klick)
+                // bereits alle Standorte wie ein Dropdown - Tippen filtert
+                // dieselbe Liste weiter, wie eine Suche. Ein Feld fuer beides.
+                function standortVorschlaegeAnzeigen() {
+                    var begriff = standortSucheFeld.value.toLowerCase();
+                    standortVorschlaegeBox.innerHTML = '';
+                    var treffer = 0;
+                    var gesamtTreffer = 0;
+                    for (var sid in alleStandorte) {
+                        if (!Object.prototype.hasOwnProperty.call(alleStandorte, sid)) {
+                            continue;
+                        }
+                        if (standortZeilenBox.querySelector('[data-site-id="' + sid + '"]')) {
+                            continue;
+                        }
+                        var name = alleStandorte[sid];
+                        if (begriff !== '' && name.toLowerCase().indexOf(begriff) === -1) {
+                            continue;
+                        }
+                        gesamtTreffer++;
+                        if (treffer >= STANDORT_TREFFER_DECKEL) {
+                            continue;
+                        }
+                        var eintrag = document.createElement('button');
+                        eintrag.type = 'button';
+                        eintrag.className = 'fm-nb-standort-vorschlag';
+                        eintrag.textContent = name;
+                        // Ohne preventDefault hier verliert standortSucheFeld beim
+                        // mousedown auf den Vorschlag den Fokus (blur), noch bevor
+                        // der Klick verarbeitet wird - der Browser interpretiert das
+                        // als Abbruch der Interaktion mit der Vorschlagsliste, der
+                        // nachfolgende click kam dadurch nie an (Nutzerfund).
+                        eintrag.addEventListener('mousedown', function (ev) {
+                            ev.preventDefault();
+                        });
+                        eintrag.addEventListener('click', (function (sidFest, nameFest) {
+                            return function () {
+                                standortZeilenBox.appendChild(standortZeileErzeugen(sidFest, nameFest, 'betrachter'));
+                                standortSucheFeld.value = '';
+                                standortVorschlaegeBox.hidden = true;
+                                standortVorschlaegeBox.innerHTML = '';
+                                standortSucheFeld.focus();
+                            };
+                        }(sid, name)));
+                        standortVorschlaegeBox.appendChild(eintrag);
+                        treffer++;
+                    }
+                    if (gesamtTreffer > treffer) {
+                        var hinweis = document.createElement('span');
+                        hinweis.className = 'fm-nb-standort-vorschlag-hinweis';
+                        hinweis.textContent = (gesamtTreffer - treffer) + ' weitere - bitte weitertippen';
+                        standortVorschlaegeBox.appendChild(hinweis);
+                    }
+                    standortVorschlaegeBox.hidden = (gesamtTreffer === 0);
+                }
+
+                standortSucheFeld.addEventListener('input', standortVorschlaegeAnzeigen);
+                standortSucheFeld.addEventListener('focus', standortVorschlaegeAnzeigen);
+                standortSucheFeld.addEventListener('click', standortVorschlaegeAnzeigen);
+                // Kleine Verzoegerung, damit ein Klick auf einen Vorschlag noch
+                // ankommt, bevor blur die Liste schliesst.
+                standortSucheFeld.addEventListener('blur', function () {
+                    setTimeout(function () {
+                        standortVorschlaegeBox.hidden = true;
+                    }, 150);
+                });
+            }
+
+            return {
+                rolleModusFeld: feldRolleModus,
+                zeilenBox: standortZeilenBox,
+                sucheFeld: standortSucheFeld,
+                vorschlaegeBox: standortVorschlaegeBox,
+                zeileErzeugen: standortZeileErzeugen,
+                sichtbarkeitAktualisieren: sichtbarkeitAktualisieren
+            };
+        }
+
+        // Das Anlegen-Formular steht immer auf der Seite (kein Oeffnen-
+        // Ereignis wie beim Popup) - einmal einrichten und die Sichtbarkeit
+        // sofort auf den (server-gerenderten) Ausgangswert des Modus-Feldes
+        // abstimmen, ohne eine Sperre (es gibt noch keinen Nutzer).
+        var standortFeldAnlegen = standortRollenFeldEinrichten('fm-na');
+        standortFeldAnlegen.sichtbarkeitAktualisieren(false);
+        if (standortFeldAnlegen.rolleModusFeld) {
+            standortFeldAnlegen.rolleModusFeld.addEventListener('change', function () {
+                standortFeldAnlegen.sichtbarkeitAktualisieren(false);
+            });
+        }
+
+        if (bearbeitenModal) {
             var feldId    = document.getElementById('fm-nb-user-id');
             var feldName  = document.getElementById('fm-nb-name');
             var feldEmail = document.getElementById('fm-nb-email');
             var feldRolle = document.getElementById('fm-nb-rolle');
-            var feldRolleVersteckt = document.getElementById('fm-nb-rolle-versteckt');
             var feldAktiv = document.getElementById('fm-nb-aktiv');
             var feldAktivLabel = document.getElementById('fm-nb-aktiv-label');
             var feldPw    = document.getElementById('fm-nb-pw');
@@ -1215,6 +1631,11 @@
             var pwHilfe    = document.getElementById('fm-nb-pw-hilfe');
             var pwWdhZeile = document.getElementById('fm-nb-pw-wdh-zeile');
             var pwHinweis  = document.getElementById('fm-nb-pw-hinweis');
+            var standortFeldBearbeiten = standortRollenFeldEinrichten('fm-nb');
+            // Vom Popup-Oeffnen bis zum naechsten Oeffnen gueltig - der
+            // change-Listener auf dem Modus-Feld (unten) liegt ausserhalb des
+            // Klick-Handlers und braucht denselben Wert erneut.
+            var aktuellIstRemoteSupport = false;
 
             function aktivLabelAktualisieren() {
                 if (feldAktivLabel && feldAktiv) {
@@ -1256,14 +1677,35 @@
                         feldRolle.appendChild(option);
                     }
                     feldRolle.value = rolle;
-                    // Ein disabled <select> schickt seinen Wert nicht mit -
-                    // das versteckte Geschwisterfeld (gleicher Name) traegt
-                    // ihn beim Support-Konto stattdessen.
-                    feldRolle.disabled = istRemoteSupport;
-                    if (feldRolleVersteckt) {
-                        feldRolleVersteckt.value = rolle;
-                        feldRolleVersteckt.disabled = !istRemoteSupport;
+                    if (standortFeldBearbeiten.rolleModusFeld && standortFeldBearbeiten.zeilenBox) {
+                        var standortRollenRoh = knopf.getAttribute('data-nutzer-standort-rollen') || '{}';
+                        var standortRollen = {};
+                        try {
+                            standortRollen = JSON.parse(standortRollenRoh) || {};
+                        } catch (e) {
+                            standortRollen = {};
+                        }
+                        standortFeldBearbeiten.rolleModusFeld.value = knopf.getAttribute('data-nutzer-rolle-modus') || 'global';
+
+                        standortFeldBearbeiten.zeilenBox.innerHTML = '';
+                        for (var sid in standortRollen) {
+                            if (Object.prototype.hasOwnProperty.call(standortRollen, sid)) {
+                                var siteName = alleStandorte[sid] || sid;
+                                standortFeldBearbeiten.zeilenBox.appendChild(
+                                    standortFeldBearbeiten.zeileErzeugen(sid, siteName, standortRollen[sid])
+                                );
+                            }
+                        }
+                        if (standortFeldBearbeiten.sucheFeld) {
+                            standortFeldBearbeiten.sucheFeld.value = '';
+                        }
+                        if (standortFeldBearbeiten.vorschlaegeBox) {
+                            standortFeldBearbeiten.vorschlaegeBox.hidden = true;
+                            standortFeldBearbeiten.vorschlaegeBox.innerHTML = '';
+                        }
                     }
+                    aktuellIstRemoteSupport = istRemoteSupport;
+                    standortFeldBearbeiten.sichtbarkeitAktualisieren(istRemoteSupport);
 
                     feldAktiv.checked = knopf.getAttribute('data-nutzer-aktiv') === '1';
                     aktivLabelAktualisieren();
@@ -1288,6 +1730,12 @@
                     bearbeitenModal.removeAttribute('hidden');
                 });
             });
+
+            if (standortFeldBearbeiten.rolleModusFeld) {
+                standortFeldBearbeiten.rolleModusFeld.addEventListener('change', function () {
+                    standortFeldBearbeiten.sichtbarkeitAktualisieren(aktuellIstRemoteSupport);
+                });
+            }
         }
 
         if (loeschenModal) {
@@ -1389,6 +1837,88 @@
                     if (loeschenText) {
                         loeschenText.textContent = 'Den Standort "'
                             + (knopf.getAttribute('data-standort-name') || '') + '" endgültig löschen?';
+                    }
+                    loeschenModal.removeAttribute('hidden');
+                });
+            });
+        }
+
+        [bearbeitenModal, loeschenModal].forEach(function (modal) {
+            if (!modal) {
+                return;
+            }
+            modal.addEventListener('click', function (ev) {
+                if (ev.target === modal) {
+                    schliessen(modal);
+                }
+            });
+            Array.prototype.forEach.call(modal.querySelectorAll('[data-modal-schliessen]'), function (knopf) {
+                knopf.addEventListener('click', function () {
+                    schliessen(modal);
+                });
+            });
+        });
+    }
+
+    /**
+     * Bearbeiten-/Loeschen-Popups der Tabelle "Vorhandene Miniserver"
+     * (site.php, Reiter "Einstellungen") - dasselbe Muster wie
+     * initStandortModal(). Das Bearbeiten-Popup traegt ZWEI Formulare
+     * (Umbenennen und Zuruecksetzen, site.php) - beide brauchen dieselbe
+     * Miniservernummer, deshalb zwei eigene versteckte Felder statt eines
+     * gemeinsamen.
+     */
+    function initMiniserverModal() {
+        var tabelle = document.getElementById('ms-verwaltung-tabelle');
+        var bearbeitenModal = document.getElementById('fm-ms-modal');
+        var loeschenModal = document.getElementById('fm-ms-loeschen-modal');
+        if (!tabelle) {
+            return;
+        }
+
+        function schliessen(modal) {
+            modal.setAttribute('hidden', 'hidden');
+        }
+
+        if (bearbeitenModal) {
+            var feldMsno      = document.getElementById('fm-ms-msno');
+            var feldName      = document.getElementById('fm-ms-name');
+            var knopfReset    = document.getElementById('fm-ms-name-reset');
+            // Der synchronisierte Name der GERADE geoeffneten Zeile - auf dem
+            // Reset-Knopf selbst gemerkt (dataset), nicht in einer eigenen
+            // Variable: knopfReset existiert nur einmal im ganzen Popup, sein
+            // eigener dataset-Wert reicht als Zwischenspeicher.
+            Array.prototype.forEach.call(tabelle.querySelectorAll('[data-ms-bearbeiten]'), function (knopf) {
+                knopf.addEventListener('click', function () {
+                    feldMsno.value = knopf.getAttribute('data-ms-msno') || '';
+                    feldName.value = knopf.getAttribute('data-ms-name') || '';
+                    if (knopfReset) {
+                        knopfReset.dataset.nameSync = knopf.getAttribute('data-ms-name-sync') || '';
+                    }
+                    bearbeitenModal.removeAttribute('hidden');
+                });
+            });
+
+            // Setzt NUR den synchronisierten Namen ins Feld ein - kein Absenden,
+            // kein Schliessen des Popups (Nutzerwunsch): der Partner sieht das
+            // Ergebnis erst und uebernimmt es bewusst per "Speichern".
+            if (knopfReset) {
+                knopfReset.addEventListener('click', function () {
+                    feldName.value = knopfReset.dataset.nameSync || '';
+                    feldName.focus();
+                });
+            }
+        }
+
+        if (loeschenModal) {
+            var loeschenMsno = document.getElementById('fm-ms-loeschen-msno');
+            var loeschenText = document.getElementById('fm-ms-loeschen-text');
+            Array.prototype.forEach.call(tabelle.querySelectorAll('[data-ms-loeschen]'), function (knopf) {
+                knopf.addEventListener('click', function () {
+                    loeschenMsno.value = knopf.getAttribute('data-ms-msno') || '';
+                    if (loeschenText) {
+                        loeschenText.textContent = 'Den Miniserver "'
+                            + (knopf.getAttribute('data-ms-name') || '') + '" endgültig löschen?';
                     }
                     loeschenModal.removeAttribute('hidden');
                 });

@@ -50,14 +50,23 @@ final class Fleet
         return $out;
     }
 
-    public static function rows(PDO $pdo, int $now): array
+    public static function rows(PDO $pdo, int $now, ?array $erlaubteStandorte = null): array
     {
 
         $sites  = $pdo->query(
             "SELECT s.id, s.name, s.last_seen, s.state FROM fm_site s WHERE s.state = 'active' ORDER BY s.name"
         )->fetchAll();
+
+        if ($erlaubteStandorte !== null) {
+            $sites = array_values(array_filter($sites, function (array $s) use ($erlaubteStandorte): bool {
+                return array_key_exists((string)$s['id'], $erlaubteStandorte);
+            }));
+        }
         $ms     = $pdo->query('SELECT site_id, msno, reachable, last_seen FROM fm_miniserver')->fetchAll();
-        $backup = $pdo->query('SELECT site_id, MAX(ts) AS letztes FROM fm_backup GROUP BY site_id')->fetchAll();
+
+        $backup = $pdo->query(
+            'SELECT site_id, MAX(ts) AS letztes FROM fm_backup WHERE msno > 0 GROUP BY site_id'
+        )->fetchAll();
 
         $fehler = $pdo->query(
             "SELECT site_id, sev, COUNT(*) AS n FROM fm_event "

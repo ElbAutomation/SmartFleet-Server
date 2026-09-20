@@ -1,0 +1,236 @@
+<?php
+// SmartFleet Server
+// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
+// Nutzung, Weitergabe und Veraenderung nur nach den
+// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../lib/ErrorHandler.php';
+FM\ErrorHandler::install('html');
+
+date_default_timezone_set('UTC');
+
+foreach (array('Config', 'Db', 'Auth', 'Session', 'Store', 'Audit', 'Rollen', 'BackupStore', 'Storage') as $m) {
+    require_once __DIR__ . '/../lib/' . $m . '.php';
+}
+require_once __DIR__ . '/../lib/Ui/Layout.php';
+
+function projekt_custom_zeile(PDO $pdo, string $siteId, string $id): ?array
+{
+    $st = $pdo->prepare('SELECT * FROM fm_ms_projekt_custom WHERE id = ? AND site_id = ?');
+    $st->execute(array($id, $siteId));
+    $row = $st->fetch(PDO::FETCH_ASSOC);
+    return $row !== false ? $row : null;
+}
+
+function projekt_custom_loeschen_entscheiden(
+    PDO $pdo, array $chk, string $csrfSoll, string $csrfIst, array $wer, string $siteId, string $id, int $now
+): array {
+    $nein = function (string $code): array { return array('ok' => false, 'code' => $code); };
+
+    if (!FM\Ui\Layout::sessionOk($chk)) { return $nein('sitzung'); }
+    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) { return $nein('csrf'); }
+
+    $zeile = projekt_custom_zeile($pdo, $siteId, $id);
+    if ($zeile === null) { return $nein('unbekannt'); }
+    if ($zeile['ausgecheckt_von'] !== null) { return $nein('gesperrt'); }
+
+    FM\Audit::log($pdo, $wer, 'projekt_custom_loeschen', $siteId, (string)$zeile['anzeigename'], $now);
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) { return $nein('berechtigung'); }
+
+    $bs = new FM\BackupStore($GLOBALS['FM_PROJEKT_CUSTOM_STORAGE_DIR'] ?? '');
+    $bs->remove((string)$zeile['dateiname']);
+    $pdo->prepare('DELETE FROM fm_ms_projekt_custom WHERE id = ?')->execute(array($id));
+
+    return array('ok' => true, 'code' => '');
+}
+
+function projekt_custom_umbenennen_entscheiden(
+    PDO $pdo, array $chk, string $csrfSoll, string $csrfIst, array $wer, string $siteId, string $id,
+    string $neuerName, string $bemerkung, int $now
+): array {
+    $nein = function (string $code): array { return array('ok' => false, 'code' => $code); };
+
+    if (!FM\Ui\Layout::sessionOk($chk)) { return $nein('sitzung'); }
+    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) { return $nein('csrf'); }
+
+    $zeile = projekt_custom_zeile($pdo, $siteId, $id);
+    if ($zeile === null) { return $nein('unbekannt'); }
+
+    $ohneSteuerzeichen = preg_replace('/[\x00-\x1F\x7F]/u', '', $neuerName);
+    $sauber = trim((string)$ohneSteuerzeichen);
+    if ($sauber === '') { return $nein('name_ungueltig'); }
+    $sauber = mb_substr($sauber, 0, 190, 'UTF-8');
+
+    $bemerkungOhneSteuerzeichen = preg_replace('/[\x00-\x09\x0B\x0C\x0E-\x1F\x7F]/u', '', $bemerkung);
+    $bemerkungSauber = trim((string)$bemerkungOhneSteuerzeichen);
+    $bemerkungSauber = $bemerkungSauber === '' ? null : mb_substr($bemerkungSauber, 0, 2000, 'UTF-8');
+
+    FM\Audit::log($pdo, $wer, 'projekt_custom_umbenennen', $siteId, $sauber, $now);
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) { return $nein('berechtigung'); }
+
+    $pdo->prepare('UPDATE fm_ms_projekt_custom SET anzeigename = ?, bemerkung = ? WHERE id = ?')
+        ->execute(array($sauber, $bemerkungSauber, $id));
+
+    return array('ok' => true, 'code' => '');
+}
+
+function projekt_custom_entsperren_entscheiden(
+    PDO $pdo, array $chk, string $csrfSoll, string $csrfIst, array $wer, string $siteId, string $id, int $now
+): array {
+    $nein = function (string $code): array { return array('ok' => false, 'code' => $code); };
+
+    if (!FM\Ui\Layout::sessionOk($chk)) { return $nein('sitzung'); }
+    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) { return $nein('csrf'); }
+
+    $zeile = projekt_custom_zeile($pdo, $siteId, $id);
+    if ($zeile === null) { return $nein('unbekannt'); }
+
+    FM\Audit::log($pdo, $wer, 'projekt_custom_entsperren', $siteId, (string)$zeile['anzeigename'], $now);
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'inhaber', $pdo)) { return $nein('berechtigung'); }
+
+    $pdo->prepare('UPDATE fm_ms_projekt_custom SET ausgecheckt_von = NULL, ausgecheckt_email = NULL, ausgecheckt_at = NULL WHERE id = ?')
+        ->execute(array($id));
+
+    return array('ok' => true, 'code' => '');
+}
+
+function projekt_custom_zurueckziehen_entscheiden(
+    PDO $pdo, array $chk, string $csrfSoll, string $csrfIst, array $wer, string $siteId, string $id, int $now
+): array {
+    $nein = function (string $code): array { return array('ok' => false, 'code' => $code); };
+
+    if (!FM\Ui\Layout::sessionOk($chk)) { return $nein('sitzung'); }
+    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) { return $nein('csrf'); }
+
+    $zeile = projekt_custom_zeile($pdo, $siteId, $id);
+    if ($zeile === null) { return $nein('unbekannt'); }
+
+    FM\Audit::log($pdo, $wer, 'projekt_custom_zurueckziehen', $siteId, (string)$zeile['anzeigename'], $now);
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) { return $nein('berechtigung'); }
+
+    $eigeneId = isset($wer['id']) && is_numeric($wer['id']) ? (int)$wer['id'] : -1;
+    if ($zeile['ausgecheckt_von'] === null || (int)$zeile['ausgecheckt_von'] !== $eigeneId) {
+        return $nein('nicht_eigene_sperre');
+    }
+
+    $pdo->prepare('UPDATE fm_ms_projekt_custom SET ausgecheckt_von = NULL, ausgecheckt_email = NULL, ausgecheckt_at = NULL WHERE id = ?')
+        ->execute(array($id));
+
+    return array('ok' => true, 'code' => '');
+}
+
+function projekt_custom_kopie_entscheiden(
+    PDO $pdo, FM\BackupStore $bs, array $chk, string $csrfSoll, string $csrfIst, array $wer, string $siteId, int $msno, int $now
+): array {
+    $nein = function (string $code): array { return array('ok' => false, 'code' => $code); };
+
+    if (!FM\Ui\Layout::sessionOk($chk)) { return $nein('sitzung'); }
+    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) { return $nein('csrf'); }
+
+    $st = $pdo->prepare('SELECT * FROM fm_ms_projekt WHERE site_id = ? AND msno = ?');
+    $st->execute(array($siteId, $msno));
+    $original = $st->fetch(PDO::FETCH_ASSOC);
+    if ($original === false) { return $nein('unbekannt'); }
+
+    $quellPfad = $bs->path((string)$original['dateiname']);
+    if ($quellPfad === '' || !is_file($quellPfad)) { return $nein('unbekannt'); }
+
+    FM\Audit::log($pdo, $wer, 'projekt_custom_kopie', $siteId, (string)$original['dateiname'], $now);
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) { return $nein('berechtigung'); }
+
+    $neuerName = $bs->neuerProjektCustomName($siteId, $msno);
+    $zielPfad = $bs->path($neuerName);
+    if ($zielPfad === '' || !copy($quellPfad, $zielPfad)) { return $nein('store'); }
+
+    $anzeigename = 'Kopie_' . gmdate('Ymd-His', $now) . '.Loxone';
+    $id = bin2hex(random_bytes(16));
+    $userId = isset($wer['id']) && is_numeric($wer['id']) ? (int)$wer['id'] : null;
+    $email = isset($wer['email']) ? (string)$wer['email'] : '';
+    $pdo->prepare(
+        'INSERT INTO fm_ms_projekt_custom '
+        . '(id,site_id,msno,dateiname,anzeigename,size,sha256,config_version,creator,cust,config_ts,'
+        . 'herkunft,hochgeladen_von,hochgeladen_email,hochgeladen_at,aktualisiert_at) '
+        . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,\'kopie\',?,?,?,?)'
+    )->execute(array($id, $siteId, $msno, $neuerName, $anzeigename, (int)$original['size'], (string)$original['sha256'],
+        $original['config_version'], $original['creator'], $original['cust'], null,
+        $userId, $email, $now, $now));
+
+    return array('ok' => true, 'code' => '');
+}
+
+if (!defined('FM_PROJEKT_CUSTOM_TESTMODUS')) {
+    if (!isset($_SERVER['REQUEST_METHOD']) || $_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        header('Allow: POST');
+        exit;
+    }
+
+    $cfg = FM\Config::load();
+    $pdo = FM\Db::connect($cfg['db']);
+    require_once __DIR__ . '/../lib/Lizenz.php';
+    if (!FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'projekt')) {
+        http_response_code(403);
+        exit;
+    }
+    $chk = FM\Ui\Layout::requireSession($pdo);
+
+    $now    = time();
+    $sid    = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
+    $siteId = isset($_POST['site']) ? (string)$_POST['site'] : '';
+    $msno   = isset($_POST['msno']) && is_numeric($_POST['msno']) ? (int)$_POST['msno'] : 0;
+    $id     = isset($_POST['id']) ? (string)$_POST['id'] : '';
+    $aktion = isset($_POST['aktion']) ? (string)$_POST['aktion'] : '';
+    $csrf   = isset($_POST['csrf']) ? (string)$_POST['csrf'] : '';
+    $neuerName = isset($_POST['neuer_name']) ? (string)$_POST['neuer_name'] : '';
+    $bemerkung = isset($_POST['bemerkung']) ? (string)$_POST['bemerkung'] : '';
+
+    $user = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$chk['user_id']), $pdo);
+    $herkunft = isset($_SERVER['REMOTE_ADDR']) ? substr((string)$_SERVER['REMOTE_ADDR'], 0, 64) : '';
+    $wer = array(
+        'id' => (int)$chk['user_id'], 'email' => isset($user['email']) ? (string)$user['email'] : '',
+        'herkunft' => $herkunft, 'rolle' => isset($user['rolle']) ? (string)$user['rolle'] : '',
+        'rolle_modus' => isset($user['rolle_modus']) && is_string($user['rolle_modus']) ? $user['rolle_modus'] : 'global',
+    );
+
+    if (!isset($cfg['storage_dir']) || !is_string($cfg['storage_dir']) || $cfg['storage_dir'] === '') {
+        http_response_code(500);
+        exit;
+    }
+    $bs = new FM\BackupStore($cfg['storage_dir']);
+    $GLOBALS['FM_PROJEKT_CUSTOM_STORAGE_DIR'] = $cfg['storage_dir'];
+
+    switch ($aktion) {
+        case 'loeschen':
+            $r = projekt_custom_loeschen_entscheiden($pdo, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $id, $now);
+            $erfolgCode = 'projekt_custom_geloescht';
+            break;
+        case 'umbenennen':
+            $r = projekt_custom_umbenennen_entscheiden($pdo, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $id, $neuerName, $bemerkung, $now);
+            $erfolgCode = 'projekt_custom_umbenannt';
+            break;
+        case 'entsperren':
+            $r = projekt_custom_entsperren_entscheiden($pdo, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $id, $now);
+            $erfolgCode = 'projekt_custom_entsperrt';
+            break;
+        case 'zurueckziehen':
+            $r = projekt_custom_zurueckziehen_entscheiden($pdo, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $id, $now);
+            $erfolgCode = 'projekt_custom_zurueckgezogen';
+            break;
+        case 'kopie':
+            $r = projekt_custom_kopie_entscheiden($pdo, $bs, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $msno, $now);
+            $erfolgCode = 'projekt_custom_kopiert';
+            break;
+        default:
+            $r = array('ok' => false, 'code' => 'aktion');
+            $erfolgCode = 'aktion';
+            break;
+    }
+
+    $msgCode = ($r['code'] !== '' ? $r['code'] : $erfolgCode);
+    header('Location: miniserver.php?' . http_build_query(array(
+        'site' => $siteId, 'msno' => $msno, 'tab' => 'projekt', 'msg' => $msgCode,
+    )));
+    exit;
+}

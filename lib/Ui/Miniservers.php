@@ -9,8 +9,10 @@ declare(strict_types=1);
 namespace FM\Ui;
 
 use PDO;
+use FM\Events;
 
 require_once __DIR__ . '/Fleet.php';
+require_once __DIR__ . '/../Events.php';
 
 final class Miniservers
 {
@@ -29,25 +31,42 @@ final class Miniservers
         'ok'    => 3,
     );
 
-    public static function rows(PDO $pdo, int $now): array
+    public static function rows(PDO $pdo, int $now, ?array $erlaubteStandorte = null): array
     {
+
         $ms = $pdo->query(
-            'SELECT m.site_id, s.name AS site_name, m.msno, m.name, m.serial, '
+            'SELECT m.site_id, s.name AS site_name, m.msno, '
+            . 'COALESCE(NULLIF(m.display_name, \'\'), m.name) AS name, m.serial, '
             . 'm.mstype, m.firmware, m.project, m.reachable, m.last_seen, m.latitude, m.longitude '
             . 'FROM fm_miniserver m JOIN fm_site s ON s.id = m.site_id '
             . 'ORDER BY s.name, m.msno'
         )->fetchAll();
 
+        if ($erlaubteStandorte !== null) {
+            $ms = array_values(array_filter($ms, function (array $r) use ($erlaubteStandorte): bool {
+                return array_key_exists((string)$r['site_id'], $erlaubteStandorte);
+            }));
+        }
+
+        $schwere = Events::schwereAlleStandorte($pdo);
+
         $out = array();
         foreach ($ms as $r) {
+            $sid       = (string)$r['site_id'];
+            $msno      = (int)$r['msno'];
             $lastSeen  = ($r['last_seen'] !== null) ? (int)$r['last_seen'] : null;
             $alterS    = ($lastSeen !== null) ? ($now - $lastSeen) : null;
             $reachable = (int)$r['reachable'] === 1;
 
+            $zustand = self::zustand($lastSeen, $alterS, $reachable);
+            if (isset($schwere[$sid][$msno])) {
+                $zustand = self::schlechterer($zustand, $schwere[$sid][$msno]);
+            }
+
             $out[] = array(
-                'site_id'   => (string)$r['site_id'],
+                'site_id'   => $sid,
                 'site_name' => (string)$r['site_name'],
-                'msno'      => (int)$r['msno'],
+                'msno'      => $msno,
                 'name'      => (string)$r['name'],
                 'serial'    => (string)$r['serial'],
                 'mstype'    => (string)$r['mstype'],
@@ -56,7 +75,7 @@ final class Miniservers
                 'reachable' => $reachable,
                 'last_seen' => $lastSeen,
                 'alter_s'   => $alterS,
-                'zustand'   => self::zustand($lastSeen, $alterS, $reachable),
+                'zustand'   => $zustand,
                 'lat'       => ($r['latitude']  !== null) ? (float)$r['latitude']  : null,
                 'lon'       => ($r['longitude'] !== null) ? (float)$r['longitude'] : null,
             );
@@ -89,6 +108,12 @@ final class Miniservers
     public static function geraetUrl(string $siteId, int $msno): string
     {
         return 'miniserver.php?' . http_build_query(array('site' => $siteId, 'msno' => $msno));
+    }
+
+    public static function loxberryName(array $site): string
+    {
+        return (isset($site['loxberry_name']) && $site['loxberry_name'] !== null && $site['loxberry_name'] !== '')
+            ? (string)$site['loxberry_name'] : 'LoxBerry';
     }
 
     public static function filtern(array $rows, string $zustand): array
@@ -124,13 +149,15 @@ final class Miniservers
             $va = $wert($a);
             $vb = $wert($b);
             $cmp = ($va === $vb) ? 0 : (($va < $vb) ? -1 : 1);
-            if ($cmp === 0) {
-                $cmp = strcmp($a['site_name'], $b['site_name']);
+            if ($cmp !== 0) {
+                return $absteigend ? -$cmp : $cmp;
             }
-            if ($cmp === 0) {
-                $cmp = $a['msno'] <=> $b['msno'];
+            $cmpSite = strcmp($a['site_name'], $b['site_name']);
+            if ($cmpSite !== 0) {
+                return $absteigend ? -$cmpSite : $cmpSite;
             }
-            return $absteigend ? -$cmp : $cmp;
+
+            return $a['msno'] <=> $b['msno'];
         });
 
         return $rows;

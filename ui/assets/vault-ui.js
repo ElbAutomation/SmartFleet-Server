@@ -1,0 +1,517 @@
+// Browser-Oberflaeche des Standort-Tresors (Reiter "Passwort Tresor").
+//
+// Das Masterpasswort verlaesst den Browser nie: entsperrt wird lokal mit
+// FMVault (vault-krypto.js), der Server sieht nur Chiffrate. Der
+// Schluesselbund liegt ausschliesslich im Speicher dieses Tabs (kein
+// localStorage/sessionStorage) und wird nach 5 Minuten ohne Bedienung
+// verworfen (der Tresor sperrt sich dann von selbst, im neuen Tab wie in der WebUI). Passwoerter erscheinen nur per textContent im DOM.
+(function () {
+  'use strict';
+  var root = document.getElementById('fm-vault');
+  if (!root) { return; }
+  var inhalt = document.getElementById('fm-vault-inhalt');
+  var site = root.getAttribute('data-site');
+  var csrf = root.getAttribute('data-csrf');
+  var istAdmin = root.getAttribute('data-rolle-admin') === '1';
+  var fenster = false;
+  try { fenster = new URLSearchParams(window.location.search).get('fenster') === '1'; } catch (x) { fenster = false; }
+  var popupHinzu = root.querySelector('[data-vault-popup="hinzu"]');
+  var popupLoeschen = root.querySelector('[data-vault-popup="loeschen"]');
+  var suche = '';
+  var bearbeitenKey = '';    // '' = neuer Eintrag, sonst der Schluessel des bearbeiteten manuellen Eintrags
+  var LEERLAUF_MS = 5 * 60 * 1000, ZWISCHENABLAGE_MS = 30 * 1000;
+  var PUNKTE = '••••••••';
+  var ID_ZEICHEN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
+
+  var ring = null, tresor = null, eintraege = [], timer = null, clipTimer = null;
+  var vorhanden = null;      // null = wird geladen
+  var dialogKey = '';
+  var meldung = '', meldungFehler = false, sichtbar = {};
+
+  function L(name) { return root.getAttribute('data-l-' + name) || name; }
+
+  function el(tag, klasse, text) {
+    var e = document.createElement(tag);
+    if (klasse) { e.className = klasse; }
+    if (text !== undefined && text !== null) { e.textContent = text; }
+    return e;
+  }
+
+  function icon(name) {
+    var t = document.getElementById('fm-vault-icon-' + name);
+    return t ? t.innerHTML : '';
+  }
+
+  function knopf(klasse, text, fn) {
+    var b = el('button', klasse, text);
+    b.type = 'button';
+    if (fn) { b.addEventListener('click', fn); }
+    return b;
+  }
+
+  function iconKnopf(name, titel, fn, extra) {
+    var b = el('button', 'fm-btn-icon' + (extra ? ' ' + extra : ''));
+    b.type = 'button';
+    b.title = titel;
+    b.setAttribute('aria-label', titel);
+    b.innerHTML = icon(name); // feste, vom Server gerenderte SVG-Vorlage, nie Nutzerdaten
+    b.addEventListener('click', fn);
+    return b;
+  }
+
+  function api(aktion, daten) {
+    return fetch('vault.php', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify({ site: site, aktion: aktion, daten: daten || {} })
+    }).then(function (r) { return r.json(); });
+  }
+
+  function zufallsId() {
+    var b = crypto.getRandomValues(new Uint8Array(16)), s = '';
+    for (var i = 0; i < b.length; i++) { s += ID_ZEICHEN.charAt(b[i] & 63); }
+    return s;
+  }
+
+  function sperren() {
+    ring = null; tresor = null; eintraege = []; sichtbar = {};
+    dialogKey = ''; meldung = ''; meldungFehler = false;
+    if (popupHinzu) { popupZu(popupHinzu); hinzuLeeren(); }
+    if (popupLoeschen) { popupZu(popupLoeschen); }
+    clearTimeout(timer);
+    render();
+  }
+  function leerlauf() {
+    clearTimeout(timer);
+    if (ring) { timer = setTimeout(sperren, LEERLAUF_MS); }
+  }
+
+  function setzeMeldung(text, fehler) { meldung = text || ''; meldungFehler = !!fehler; }
+
+  function laden() {
+    return api('lesen').then(function (r) {
+      if (!r.ok) { throw new Error(r.code || 'fehler'); }
+      tresor = r.data.tresor;
+      eintraege = r.data.eintraege;
+      return entschluesseln();
+    });
+  }
+
+  function entsperren(pw, stumm) {
+    return api('lesen').then(function (r) {
+      if (!r.ok) { throw new Error(r.code || 'fehler'); }
+      tresor = r.data.tresor;
+      eintraege = r.data.eintraege;
+      return FMVault.entsperren(pw, tresor).then(function (rg) { return rg; }, function () {
+        var e = new Error('passwort'); throw e;
+      });
+    }).then(function (rg) {
+      return FMVault.pruefen(rg, tresor, site).then(function (ok) {
+        if (!ok) { ring = null; tresor = null; eintraege = []; throw new Error('manipuliert'); }
+        ring = rg; sichtbar = {}; leerlauf();
+        return entschluesseln(stumm);
+      });
+    });
+  }
+
+  function entschluesseln(stumm) {
+    return Promise.all(eintraege.map(function (e) {
+      return FMVault.oeffnen(ring, e.cipher).then(function (t) {
+        try { e.klar = JSON.parse(t); } catch (x) { e.klar = null; }
+      }, function () { e.klar = null; });
+    })).then(function () { leerlauf(); if (!stumm) { render(); } });
+  }
+
+  function kopieren(text) {
+    if (!navigator.clipboard) { return; }
+    navigator.clipboard.writeText(text).then(function () {
+      clearTimeout(clipTimer);
+      clipTimer = setTimeout(function () {
+        navigator.clipboard.writeText('').catch(function () {});
+      }, ZWISCHENABLAGE_MS);
+    }, function () {});
+  }
+
+  function fehlerText(err) {
+    if (err && err.message === 'manipuliert') { return L('manipuliert'); }
+    return err && err.message === 'passwort' ? L('falsches-passwort') : L('fehler');
+  }
+
+  // ---------------------------------------------------------------- Ansicht
+
+  function meldungZeile() {
+    if (!meldung) { return null; }
+    return el('div', 'fm-banner ' + (meldungFehler ? 'fm-banner-danger' : 'fm-banner-info'), meldung);
+  }
+
+  function renderKein() {
+    var m = meldungZeile();
+    if (m) { inhalt.appendChild(m); }
+    inhalt.appendChild(el('p', 'fm-vault-kein', L('kein-tresor')));
+  }
+
+  // Immer die Standortseite: nackte Ansicht (?fenster=1), gleich von welcher Seite aus geoeffnet
+  // (Standort, Miniserver, LoxBerry).
+  function neuerTabUrl() {
+    var u = new URL('site.php', window.location.href);
+    u.searchParams.set('id', site);
+    u.searchParams.set('tab', 'tresor');
+    u.searchParams.set('fenster', '1');
+    return u.toString();
+  }
+
+  // Erst pruefen, dann oeffnen: der neue Tab entsteht erst, wenn das Masterpasswort
+  // den Tresor wirklich entsperrt hat (bei falschem Passwort geht nie ein Tab auf).
+  // Der Klick liegt dann noch innerhalb der Nutzeraktivierung, die der Browser fuer
+  // window.open gelten laesst; wird der Tab trotzdem blockiert, oeffnet sich der
+  // Tresor stattdessen in diesem Tab.
+  // Der neue Tab bekommt Schluesselbund und Chiffrate per postMessage
+  // (gleicher Ursprung, nur im Speicher). Danach sperrt dieser Tab wieder.
+  // Meldet sich der neue Tab nicht, oeffnet sich der Tresor hier.
+  function inNeuemTab(pw) {
+    return entsperren(pw, true).then(function () {
+      var w = window.open(neuerTabUrl(), '_blank');
+      if (!w) { render(); return; }
+      return new Promise(function (res) {
+        var t = setTimeout(function () { window.removeEventListener('message', h); res(false); }, 15000);
+        function h(ev) {
+          if (ev.source !== w || ev.origin !== window.location.origin || !ev.data || ev.data.typ !== 'fm-vault-bereit') { return; }
+          clearTimeout(t); window.removeEventListener('message', h); res(true);
+        }
+        window.addEventListener('message', h);
+      }).then(function (ok) {
+        if (!ok) { try { w.close(); } catch (x) { /* Fenster schon zu */ } render(); return; }
+        w.postMessage({
+          typ: 'fm-vault-zustand', ring: ring, tresor: tresor,
+          eintraege: eintraege.map(function (e) { return { entry_key: e.entry_key, key_version: e.key_version, rev: e.rev, cipher: e.cipher }; })
+        }, window.location.origin);
+        sperren();
+        setzeMeldung(L('in-neuem-tab-geoeffnet'), false);
+        render();
+      });
+    });
+  }
+
+  function renderGesperrt() {
+    var f = el('form', 'fm-vault-entsperren');
+    var lab = el('label', 'fm-form-label');
+    lab.appendChild(el('span', null, L('passwort')));
+    var pw = el('input', 'fm-input');
+    pw.type = 'password'; pw.autocomplete = 'off'; pw.required = true; // bewusst ohne name-Attribut
+    lab.appendChild(pw);
+    f.appendChild(lab);
+    var zeile = el('div', 'fm-vault-entsperren-zeile');
+    var b = el('button', 'fm-btn', L('entsperren'));
+    b.type = 'submit';
+    zeile.appendChild(b);
+    var cb = null;
+    if (!fenster) {
+      var cl = el('label', 'fm-vault-neuer-tab');
+      cb = el('input');
+      cb.type = 'checkbox';
+      cl.appendChild(cb);
+      cl.appendChild(el('span', null, L('neuer-tab')));
+      zeile.appendChild(cl);
+    }
+    f.appendChild(zeile);
+    f.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var wert = pw.value;
+      pw.value = '';
+      b.disabled = true;
+      (cb && cb.checked ? inNeuemTab(wert) : entsperren(wert)).catch(function (err) {
+        setzeMeldung(fehlerText(err), true);
+        render();
+      });
+    });
+    inhalt.appendChild(f);
+  }
+
+  function kopierKnopf(text) {
+    return iconKnopf('copy', L('kopieren'), function () { kopieren(text); leerlauf(); }, 'fm-vault-kopieren');
+  }
+
+  function wertZelle(klasse, text, kopierbar) {
+    var td = el('td', klasse);
+    var inner = el('div', 'fm-vault-zelle');
+    var wert = el('span', 'fm-vault-wert', text);
+    inner.appendChild(wert);
+    if (kopierbar) { inner.appendChild(kopierKnopf(kopierbar)); }
+    td.appendChild(inner);
+    return { td: td, wert: wert };
+  }
+
+  // Automatische Eintraege (vom Client uebermittelt) haben keinen "manuell:"-Schluessel.
+  function istManuell(e) { return String(e.entry_key).indexOf('manuell:') === 0; }
+
+  function autoZelle(e) {
+    var td = el('td', 'fm-vault-auto');
+    if (!istManuell(e)) {
+      td.title = L('automatisch-titel');
+      var i = el('span', 'fm-haken fm-haken-an');
+      i.setAttribute('role', 'img');
+      i.setAttribute('aria-label', L('automatisch-titel'));
+      i.innerHTML = icon('check'); // feste, vom Server gerenderte SVG-Vorlage, nie Nutzerdaten
+      td.appendChild(i);
+    }
+    return td;
+  }
+
+  function zeile(e) {
+    var tr = el('tr'), wertSpan = null;
+    var lesbar = e.klar !== null && typeof e.klar === 'object';
+    if (!lesbar) {
+      var td = el('td', 'fm-vault-unlesbar', L('nicht-lesbar'));
+      td.colSpan = 4;
+      tr.appendChild(td);
+    } else {
+      var tunnel = e.klar.typ === 'tunnel';
+      var name = String(e.klar.name || (tunnel ? L('tunnel-name') : ''));
+      var note = String(e.klar.note || (tunnel ? L('tunnel-notiz') : ''));
+      var user = String(e.klar.user || ''), pass = String(e.klar.pass || '');
+      tr.appendChild(el('td', null, name));
+      tr.appendChild(wertZelle(null, user, user).td);
+      var pz = wertZelle('fm-vault-pass', sichtbar[e.entry_key] ? pass : PUNKTE, pass);
+      pz.wert.className = 'fm-vault-wert fm-vault-pass-wert';
+      wertSpan = pz.wert;
+      tr.appendChild(pz.td);
+      tr.appendChild(el('td', 'fm-vault-notiz', note));
+      tr.setAttribute('data-suche', (name + ' ' + user).toLowerCase());
+    }
+    tr.appendChild(autoZelle(e));
+    var aktion = el('td', 'fm-vault-aktionen');
+    if (lesbar) {
+      aktion.appendChild(iconKnopf('eye', L('anzeigen'), function () {
+        sichtbar[e.entry_key] = !sichtbar[e.entry_key];
+        if (wertSpan) { wertSpan.textContent = sichtbar[e.entry_key] ? String(e.klar.pass || '') : PUNKTE; }
+        leerlauf();
+      }));
+    }
+    if (istAdmin && istManuell(e)) {
+      if (lesbar) { aktion.appendChild(iconKnopf('edit', L('bearbeiten'), function () { bearbeitenOeffnen(e); })); }
+      aktion.appendChild(iconKnopf('trash', L('loeschen'), function () { loeschenOeffnen(e); }, 'fm-btn-icon-danger'));
+    }
+    tr.appendChild(aktion);
+    return tr;
+  }
+
+  function filterAnwenden(tb) {
+    var q = suche.trim().toLowerCase();
+    Array.prototype.forEach.call(tb.children, zeigen);
+    function zeigen(tr) {
+      var t = tr.getAttribute('data-suche');
+      tr.style.display = (q === '' || t === null || t.indexOf(q) !== -1) ? '' : 'none';
+    }
+  }
+
+  // Suchfeld wie bei den anderen Tabellen der WebUI (ohne Filterauswahl).
+  function sucheLeiste(tb) {
+    var block = el('div', 'fm-filter-block');
+    var z = el('div', 'fm-form-row fm-filter-suche-zeile');
+    var lab = el('label', 'fm-form-label fm-filter-suche-feld');
+    lab.appendChild(el('span', 'fm-form-label-text', L('suche')));
+    var ctrl = el('span', 'fm-form-control');
+    var inp = el('input');
+    inp.type = 'search'; inp.value = suche; inp.placeholder = L('suche-platzhalter');
+    inp.addEventListener('input', function () { suche = inp.value; filterAnwenden(tb); leerlauf(); });
+    ctrl.appendChild(inp);
+    lab.appendChild(ctrl);
+    z.appendChild(lab);
+    var rb = el('button', 'fm-btn-icon-aktion fm-btn-sekundaer', '\u21BA');
+    rb.type = 'button';
+    rb.setAttribute('aria-label', L('suche-zuruecksetzen'));
+    rb.title = L('suche-zuruecksetzen');
+    rb.addEventListener('click', function () { suche = ''; inp.value = ''; filterAnwenden(tb); leerlauf(); });
+    z.appendChild(rb);
+    block.appendChild(z);
+    return block;
+  }
+
+  function renderTabelle() {
+    if (!eintraege.length) {
+      inhalt.appendChild(el('p', 'fm-form-help', L('leer')));
+      return;
+    }
+    var tb = el('tbody');
+    eintraege.forEach(function (e) { tb.appendChild(zeile(e)); });
+    inhalt.appendChild(sucheLeiste(tb));
+    var wrap = el('div', 'fm-tabelle-wrap');
+    var t = el('table', 'fm-table fm-vault-tabelle');
+    var kopf = el('tr');
+    ['bezeichnung', 'benutzer', 'kennwort', 'notiz', 'automatisch', 'aktionen'].forEach(function (k) { kopf.appendChild(el('th', null, L(k))); });
+    var th = el('thead'); th.appendChild(kopf); t.appendChild(th);
+    t.appendChild(tb);
+    wrap.appendChild(t);
+    inhalt.appendChild(wrap);
+    filterAnwenden(tb);
+  }
+
+  // ------------------------------------------------------------------ Popups
+  // Aufbau siehe site.php (data-vault-popup). Fehler stehen im Popup oben,
+  // Platz dafuer ist unten reserviert; nach Erfolg schliesst das Popup selbst.
+  function popupMeldung(p, text, fehler) {
+    var b = p.querySelector('[data-vault-status]');
+    if (!b) { return; }
+    b.textContent = text || '';
+    b.className = 'fm-banner ' + (fehler ? 'fm-banner-danger' : 'fm-banner-info');
+    if (text) { b.removeAttribute('hidden'); } else { b.setAttribute('hidden', 'hidden'); }
+  }
+
+  function reserve(p) {
+    var k = p.querySelector('[data-vault-karte]');
+    if (!k || !window.getComputedStyle) { return; }
+    k.style.minHeight = '';
+    var cs = window.getComputedStyle(k);
+    var r = parseFloat(cs.getPropertyValue('--fm-vault-reserve')) || 0;
+    var h = k.getBoundingClientRect().height;
+    if (cs.boxSizing === 'content-box') {
+      h -= parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+    }
+    k.style.minHeight = Math.ceil(h + r) + 'px';
+  }
+
+  function popupAuf(p) { p.removeAttribute('hidden'); reserve(p); }
+  function popupZu(p) { p.setAttribute('hidden', 'hidden'); }
+  function pf(name) { return popupHinzu.querySelector('[data-vault-f="' + name + '"]'); }
+
+  function hinzuTitel(text) {
+    var t = popupHinzu.querySelector('[data-vault-hinzu-titel]');
+    if (t) { t.textContent = text; }
+  }
+
+  function hinzuLeeren() {
+    if (!popupHinzu) { return; }
+    ['name', 'user', 'pass', 'note'].forEach(function (n) { pf(n).value = ''; });
+    pf('pass').type = 'password';
+    bearbeitenKey = '';
+    hinzuTitel(L('eintrag-hinzufuegen'));
+    popupMeldung(popupHinzu, '', false);
+  }
+
+  // Manuellen Eintrag bearbeiten: dasselbe Popup, vorbelegt; gespeichert wird unter demselben Schluessel.
+  function bearbeitenOeffnen(e) {
+    if (!popupHinzu || !e.klar) { return; }
+    hinzuLeeren();
+    bearbeitenKey = e.entry_key;
+    hinzuTitel(L('eintrag-bearbeiten'));
+    pf('name').value = String(e.klar.name || '');
+    pf('user').value = String(e.klar.user || '');
+    pf('pass').value = String(e.klar.pass || '');
+    pf('note').value = String(e.klar.note || '');
+    popupAuf(popupHinzu);
+    var f = pf('name');
+    if (f.focus) { f.focus(); }
+  }
+
+  function hinzuOeffnen() {
+    if (!popupHinzu) { return; }
+    hinzuLeeren();
+    popupAuf(popupHinzu);
+    var f = pf('name');
+    if (f.focus) { f.focus(); }
+  }
+
+  function loeschenOeffnen(e) {
+    if (!popupLoeschen) { return; }
+    dialogKey = e.entry_key;
+    popupLoeschen.querySelector('[data-vault-loeschen-text]').textContent =
+      L('eintrag-loeschen-frage').replace('{name}', String((e.klar && e.klar.name) || ''));
+    popupAuf(popupLoeschen);
+  }
+
+  function popupsVerdrahten() {
+    [popupHinzu, popupLoeschen].forEach(function (p) {
+      if (!p) { return; }
+      p.querySelectorAll('[data-modal-schliessen]').forEach(function (k) {
+        k.addEventListener('click', function () { popupZu(p); if (p === popupHinzu) { hinzuLeeren(); } });
+      });
+      p.addEventListener('click', function (ev) {
+        if (ev.target === p) { popupZu(p); if (p === popupHinzu) { hinzuLeeren(); } }
+      });
+    });
+    if (popupHinzu) {
+      popupHinzu.querySelector('[data-vault-auge]').addEventListener('click', function () {
+        var f = pf('pass');
+        f.type = f.type === 'password' ? 'text' : 'password';
+      });
+      var senden = popupHinzu.querySelector('[data-vault-senden]');
+      popupHinzu.querySelector('[data-vault-hinzu-form]').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        if (!pf('name').value || !tresor) { return; }
+        senden.disabled = true;
+        var klar = JSON.stringify({ typ: 'manuell', name: pf('name').value, user: pf('user').value,
+                                    pass: pf('pass').value, note: pf('note').value });
+        FMVault.versiegeln(tresor.enc_pub, klar).then(function (cipher) {
+          return api('manuell_setzen', { entry_key: bearbeitenKey || 'manuell:' + zufallsId(), key_version: tresor.key_version, cipher: cipher });
+        }).then(function (r) {
+          if (!r.ok) { throw new Error(r.code || 'fehler'); }
+          popupZu(popupHinzu); hinzuLeeren(); setzeMeldung('', false);
+          return laden();
+        }).catch(function (err) {
+          popupMeldung(popupHinzu, fehlerText(err), true);
+        }).then(function () { senden.disabled = false; });
+      });
+    }
+    if (popupLoeschen) {
+      var ja = popupLoeschen.querySelector('[data-vault-loeschen-ja]');
+      ja.addEventListener('click', function () {
+        var key = dialogKey;
+        ja.disabled = true;
+        api('manuell_loeschen', { entry_key: key }).then(function (r) {
+          if (!r.ok) { throw new Error(r.code || 'fehler'); }
+          popupZu(popupLoeschen); setzeMeldung('', false);
+          return laden();
+        }).catch(function (err) {
+          popupZu(popupLoeschen); setzeMeldung(fehlerText(err), true); render();
+        }).then(function () { ja.disabled = false; });
+      });
+    }
+  }
+
+  function renderOffen() {
+    var leiste = el('div', 'fm-vault-leiste');
+    leiste.appendChild(knopf('fm-btn fm-btn-sekundaer', L('sperren'), sperren));
+    if (istAdmin) { leiste.appendChild(knopf('fm-btn', L('hinzufuegen'), hinzuOeffnen)); }
+    inhalt.appendChild(leiste);
+    var m = meldungZeile();
+    if (m) { inhalt.appendChild(m); }
+    renderTabelle();
+  }
+
+  function render() {
+    while (inhalt.firstChild) { inhalt.removeChild(inhalt.firstChild); }
+    if (vorhanden === null) { return; }
+    if (!vorhanden) { renderKein(); return; }
+    if (!ring) {
+      var m = meldungZeile();
+      if (m) { inhalt.appendChild(m); }
+      renderGesperrt();
+      return;
+    }
+    renderOffen();
+  }
+
+  popupsVerdrahten();
+
+  // Neuer Tab (?fenster=1): Zustand vom oeffnenden Tab entgegennehmen.
+  if (fenster) {
+    window.addEventListener('message', function (ev) {
+      if (ev.origin !== window.location.origin || ev.source !== window.opener || !ev.data || ev.data.typ !== 'fm-vault-zustand') { return; }
+      var d = ev.data;
+      ring = d.ring; tresor = d.tresor; eintraege = d.eintraege; sichtbar = {};
+      FMVault.pruefen(ring, tresor, site).then(function (ok) {
+        if (!ok) { ring = null; tresor = null; eintraege = []; setzeMeldung(L('manipuliert'), true); render(); return; }
+        return entschluesseln();
+      });
+    });
+    if (window.opener) { window.opener.postMessage({ typ: 'fm-vault-bereit' }, window.location.origin); }
+  }
+
+  root.addEventListener('click', leerlauf);
+  root.addEventListener('keydown', leerlauf);
+
+  api('status').then(function (r) {
+    vorhanden = !!(r.ok && r.data && r.data.vorhanden);
+    render();
+  }).catch(function () { vorhanden = false; setzeMeldung(L('fehler'), true); render(); });
+})();

@@ -11,12 +11,13 @@ FM\ErrorHandler::install('html');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'Auth', 'Session', 'Totp', 'Mailer', 'MailConfig', 'SecurityConfig', 'Audit', 'Store', 'B64', 'Cert', 'Notzugang', 'Rollen', 'Roots', 'BackupStore') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'Totp', 'Mailer', 'MailConfig', 'SecurityConfig', 'Audit', 'Store', 'B64', 'Cert', 'Notzugang', 'Rollen', 'Roots', 'BackupStore', 'Lizenz') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Api/Enroll.php';
 require_once __DIR__ . '/../lib/Ui/Layout.php';
 require_once __DIR__ . '/../lib/Ui/Enroll.php';
+require_once __DIR__ . '/../lib/Ui/VaultApi.php';
 
 if (!defined('FM_LOGIN_NUR_FUNKTIONEN')) {
     define('FM_LOGIN_NUR_FUNKTIONEN', true);
@@ -257,6 +258,28 @@ function settings_standort_code_erneuern(
     return array('ok' => true, 'fehlercode' => '', 'meldung' => '', 'deploy_code' => $erg['deploy_code'], 'expires' => $erg['expires']);
 }
 
+function settings_standort_rollen_speichern(PDO $pdo, int $userId, string $rolleModus, array $standortRollen): void
+{
+    $modusNeu = 'global';
+    if ($rolleModus === 'pro_standort' && FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), FM\Rollen::LIZENZ_FEATURE)) {
+        $modusNeu = 'pro_standort';
+    }
+    $pdo->prepare('UPDATE fm_puser SET rolle_modus = ? WHERE id = ?')->execute(array($modusNeu, $userId));
+
+    $pdo->prepare('DELETE FROM fm_puser_site_rolle WHERE puser_id = ?')->execute(array($userId));
+    if ($modusNeu === 'pro_standort') {
+        $insertZuweisung = $pdo->prepare(
+            'INSERT INTO fm_puser_site_rolle (puser_id, site_id, rolle) VALUES (?,?,?)'
+        );
+        foreach ($standortRollen as $sid => $rolleJeStandort) {
+            if (!is_string($sid) || $sid === '' || !in_array($rolleJeStandort, array('betrachter', 'betrachter_backup', 'administrator'), true)) {
+                continue;
+            }
+            $insertZuweisung->execute(array($userId, $sid, $rolleJeStandort));
+        }
+    }
+}
+
 function settings_nutzer_anlegen(
     PDO $pdo,
     array $chk,
@@ -269,7 +292,9 @@ function settings_nutzer_anlegen(
     string $rolle,
     int $now,
     string $name = '',
-    array $cfg = array()
+    array $cfg = array(),
+    string $rolleModus = 'global',
+    array $standortRollen = array()
 ): array {
     $vor = settings_vorpruefung($chk, $csrfSoll, $csrfIst);
     if ($vor !== '') {
@@ -298,6 +323,7 @@ function settings_nutzer_anlegen(
             : 'Diese E-Mail-Adresse ist bereits vergeben.';
         return array('ok' => false, 'fehlercode' => $r['error'], 'meldung' => $meldung);
     }
+    settings_standort_rollen_speichern($pdo, (int)$r['id'], $rolleModus, $standortRollen);
     return array('ok' => true, 'fehlercode' => '', 'meldung' => '');
 }
 
@@ -701,7 +727,9 @@ function settings_nutzer_bearbeiten(
     string $neuesPasswort,
     string $neuesPasswortWdh,
     int $now,
-    array $cfg = array()
+    array $cfg = array(),
+    string $rolleModus = 'global',
+    array $standortRollen = array()
 ): array {
     $leer = array('ok' => false, 'fehlercode' => '', 'passwort' => '');
 
@@ -770,6 +798,8 @@ function settings_nutzer_bearbeiten(
     if ($rolleNeu !== (string)$ziel['rolle']) {
         $pdo->prepare('UPDATE fm_puser SET rolle = ? WHERE id = ?')->execute(array($rolleNeu, $userId));
     }
+
+    settings_standort_rollen_speichern($pdo, $userId, $rolleModus, $standortRollen);
 
     $neuesKlartextPasswort = '';
     if ($neuAktiv !== $warAktiv) {
@@ -1146,7 +1176,8 @@ function settings_standorte_liste(PDO $pdo): array
 {
     return $pdo->query(
         'SELECT s.id, s.name, s.state, s.chain, '
-        . '(SELECT COUNT(*) FROM fm_miniserver m WHERE m.site_id = s.id) AS miniserver_anzahl '
+        . '(SELECT COUNT(*) FROM fm_miniserver m WHERE m.site_id = s.id) AS miniserver_anzahl, '
+        . '(SELECT COUNT(*) FROM fm_vault v WHERE v.site_id = s.id) AS tresor_vorhanden '
         . 'FROM fm_site s ORDER BY s.name'
     )->fetchAll();
 }
@@ -1537,11 +1568,11 @@ function settings_msg_banner(string $code): array
     }
 }
 
-function settings_kopieren_knopf(string $zielId): string
+function settings_kopieren_knopf(string $zielId, string $attr = 'data-copy-target'): string
 {
     $titel = FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.kopieren'));
     $aria  = FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.kopieren_aria'));
-    return '<button type="button" class="fm-btn-icon" data-copy-target="' . FM\Ui\Layout::esc($zielId) . '" '
+    return '<button type="button" class="fm-btn-icon" ' . $attr . '="' . FM\Ui\Layout::esc($zielId) . '" '
         . 'title="' . $titel . '" aria-label="' . $aria . '">'
         . '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
         . 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
@@ -1577,6 +1608,116 @@ function settings_lizenz_stufe_badge_klasse(string $stufe): string
     }
 }
 
+function settings_vault_pw_zeile(string $label, string $dataAttr, string $auto): string
+{
+    return '<label class="fm-form-label"><span class="fm-form-label-text">' . $label . '</span>'
+        . '<span class="fm-eingabe-mit-status">'
+        . '<input type="password" ' . $dataAttr . ' autocomplete="' . $auto . '">'
+        . '<span class="fm-status-icon" aria-hidden="true"></span>'
+        . '</span></label>' . "\n";
+}
+
+function settings_tresor_einrichten_popup(string $csrf): void
+{
+    $t = function (string $k): string {
+        return FM\Ui\Layout::esc(FM\Lang::t('einstellungen.vault_' . $k));
+    };
+    $attr = '';
+    foreach (array('pw-leer' => 'pw_leer', 'pw-ungleich' => 'pw_ungleich', 'pw-schwach' => 'pw_schwach',
+                   'pw-pruefung-fehlt' => 'pw_pruefung_fehlt', 'arbeitet' => 'arbeitet',
+                   'eingerichtet' => 'eingerichtet', 'fehlgeschlagen' => 'einrichten_fehlgeschlagen') as $a => $k) {
+        $attr .= ' data-l-' . $a . '="' . $t($k) . '"';
+    }
+    echo '<div class="fm-modal-overlay" id="fm-vault-einrichten" hidden data-csrf="' . FM\Ui\Layout::esc($csrf) . '"' . $attr . '>' . "\n";
+    echo '<div class="fm-modal-karte fm-modal-karte-breit fm-vault-einrichten-karte" role="dialog" aria-modal="true">' . "\n";
+    echo '<button type="button" class="fm-modal-schliessen" data-modal-schliessen '
+        . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('kopf.schliessen')) . '"></button>' . "\n";
+    echo '<h3 class="fm-modal-titel">' . $t('einrichten') . '</h3>' . "\n";
+    echo '<p class="fm-form-help"><strong data-vault-standort-name></strong></p>' . "\n";
+
+    echo '<div class="fm-vault-meldungsplatz"><div class="fm-banner fm-banner-info" role="status" data-vault-status hidden></div></div>' . "\n";
+    echo '<p class="fm-form-help">' . $t('weitergabe') . '</p>' . "\n";
+    echo '<form class="fm-form-row fm-vault-einrichten-form" autocomplete="off">' . "\n";
+    echo settings_vault_pw_zeile($t('masterpasswort'), 'data-vault-pw', 'new-password');
+    echo settings_vault_pw_zeile($t('masterpasswort_wdh'), 'data-vault-pw2', 'new-password');
+    echo '<div class="fm-vault-einrichten-knoepfe fm-vault-zufall">' . "\n";
+    echo '<button type="button" class="fm-btn fm-btn-sekundaer" data-vault-vorschlag>' . $t('vorschlag') . '</button>' . "\n";
+    echo settings_kopieren_knopf('', 'data-vault-kopieren');
+    echo '</div>' . "\n";
+    echo '<p class="fm-form-help fm-vault-hilfe">' . $t('staerke_hinweis') . '</p>' . "\n";
+    echo '<div class="fm-vault-einrichten-knoepfe fm-vault-senden">' . "\n";
+    echo '<button type="submit" class="fm-btn" data-vault-senden>' . $t('einrichten') . '</button>' . "\n";
+    echo '</div>' . "\n";
+    echo '</form>' . "\n";
+    echo '</div>' . "\n";
+    echo '</div>' . "\n";
+    foreach (array('vault-zxcvbn.js', 'vault-wortliste.js', 'vault-krypto.js', 'vault-einrichten.js') as $js) {
+        echo '<script src="assets/' . $js . '?v=' . FM\Ui\Layout::assetVersion($js) . '"></script>' . "\n";
+    }
+}
+
+function settings_tresor_verwalten_popup(string $csrf): void
+{
+    $t = function (string $k): string {
+        return FM\Ui\Layout::esc(FM\Lang::t('einstellungen.vault_' . $k));
+    };
+    $attr = '';
+    foreach (array('pw-leer' => 'pw_leer', 'pw-ungleich' => 'pw_ungleich', 'pw-schwach' => 'pw_schwach',
+                   'pw-pruefung-fehlt' => 'pw_pruefung_fehlt', 'arbeitet' => 'verwalten_arbeitet',
+                   'pw-geaendert' => 'pw_geaendert', 'pw-falsch' => 'pw_falsch',
+                   'manipuliert' => 'manipuliert', 'fehler' => 'verwalten_fehler',
+                   'frage' => 'loeschen_frage', 'angefordert' => 'anfordern_erledigt') as $a => $k) {
+        $attr .= ' data-l-' . $a . '="' . $t($k) . '"';
+    }
+
+    echo '<div class="fm-modal-overlay" id="fm-vault-verwalten" hidden data-csrf="' . FM\Ui\Layout::esc($csrf) . '"' . $attr . '>' . "\n";
+    echo '<div class="fm-modal-karte fm-modal-karte-breit fm-vault-einrichten-karte" role="dialog" aria-modal="true">' . "\n";
+    echo '<button type="button" class="fm-modal-schliessen" data-modal-schliessen '
+        . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('kopf.schliessen')) . '"></button>' . "\n";
+    echo '<h3 class="fm-modal-titel">' . $t('verwalten') . '</h3>' . "\n";
+    echo '<p class="fm-form-help"><strong data-vault-standort-name></strong></p>' . "\n";
+
+    echo '<div class="fm-vault-meldungsplatz"><div class="fm-banner fm-banner-info" role="status" data-vault-status hidden></div></div>' . "\n";
+    echo '<form class="fm-form-row fm-vault-einrichten-form" autocomplete="off" data-vault-pw-form>' . "\n";
+    echo '<label class="fm-form-label"><span class="fm-form-label-text">' . $t('pw_alt') . '</span>'
+        . '<span class="fm-form-control"><input type="password" data-vault-alt autocomplete="current-password"></span></label>' . "\n";
+    echo settings_vault_pw_zeile($t('pw_neu'), 'data-vault-pw', 'new-password');
+    echo settings_vault_pw_zeile($t('pw_neu_wdh'), 'data-vault-pw2', 'new-password');
+    echo '<div class="fm-vault-einrichten-knoepfe fm-vault-zufall">' . "\n";
+    echo '<button type="button" class="fm-btn fm-btn-sekundaer" data-vault-vorschlag>' . $t('vorschlag') . '</button>' . "\n";
+    echo settings_kopieren_knopf('', 'data-vault-kopieren');
+    echo '</div>' . "\n";
+    echo '<p class="fm-form-help fm-vault-hilfe">' . $t('pw_neu_hinweis') . '</p>' . "\n";
+    echo '<div class="fm-vault-einrichten-knoepfe fm-vault-senden">' . "\n";
+    echo '<button type="submit" class="fm-btn" data-vault-senden>' . $t('pw_neu_speichern') . '</button>' . "\n";
+    echo '</div>' . "\n";
+    echo '</form>' . "\n";
+    echo '<hr>' . "\n";
+    echo '<p class="fm-form-help">' . $t('anfordern_hinweis') . '</p>' . "\n";
+    echo '<button type="button" class="fm-btn fm-btn-sekundaer" data-vault-anfordern>' . $t('anfordern_knopf') . '</button>' . "\n";
+    echo '<hr>' . "\n";
+    echo '<p class="fm-form-help">' . $t('loeschen_hinweis') . '</p>' . "\n";
+    echo '<button type="button" class="fm-btn fm-btn-danger" data-vault-loeschen-frage>' . $t('loeschen_knopf') . '</button>' . "\n";
+    echo '</div>' . "\n";
+    echo '</div>' . "\n";
+
+    echo '<div class="fm-modal-overlay" id="fm-vault-loeschen-modal" hidden>' . "\n";
+    echo '<div class="fm-modal-karte" role="dialog" aria-modal="true">' . "\n";
+    echo '<button type="button" class="fm-modal-schliessen" data-modal-schliessen '
+        . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('kopf.schliessen')) . '"></button>' . "\n";
+    echo '<h3 class="fm-modal-titel">' . $t('loeschen_titel') . '</h3>' . "\n";
+    echo '<p class="fm-modal-beschreibung" data-vault-loeschen-text></p>' . "\n";
+    echo '<div class="fm-modal-aktionen">' . "\n";
+    echo '<button type="button" class="fm-modal-aktion-zeile fm-modal-aktion-loeschen" data-vault-loeschen-ja>'
+        . $t('loeschen_bestaetigen') . '</button>' . "\n";
+    echo '<button type="button" class="fm-modal-aktion-zeile" data-modal-schliessen>'
+        . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.abbrechen')) . '</button>' . "\n";
+    echo '</div>' . "\n";
+    echo '</div>' . "\n";
+    echo '</div>' . "\n";
+    echo '<script src="assets/vault-verwalten.js?v=' . FM\Ui\Layout::assetVersion('vault-verwalten.js') . '"></script>' . "\n";
+}
+
 function settings_seite_rendern(
     array $user,
     array $nutzerListe,
@@ -1596,7 +1737,8 @@ function settings_seite_rendern(
     ?array $securityCfg = null,
     bool $securityGesperrt = false,
     string $aktivesZertifikat = '',
-    array $standorteListe = array()
+    array $standorteListe = array(),
+    bool $tresorErlaubt = false
 ): void {
     echo FM\Ui\Layout::head(
         FM\Lang::t('einstellungen.titel'), 'settings', $user, '', array(), false,
@@ -1630,11 +1772,28 @@ function settings_seite_rendern(
         echo '</div>' . "\n";
     } elseif ($einmalig !== null && $einmalig['art'] === 'nutzer_aktiviert') {
 
-        echo '<div class="fm-banner fm-banner-info">' . "\n";
+        echo '<div class="fm-banner fm-banner-info" id="fm-nutzer-aktiviert-banner" hidden>' . "\n";
         echo '<p>' . FM\Lang::t('einstellungen.einmalig.nutzer_aktiviert') . '</p>' . "\n";
         echo '<div class="fm-code-zeile">' . "\n";
         echo '<pre class="fm-code" id="fm-nutzer-passwort">' . FM\Ui\Layout::esc($einmalig['passwort']) . '</pre>' . "\n";
         echo settings_kopieren_knopf('fm-nutzer-passwort');
+        echo '</div>' . "\n";
+        echo '</div>' . "\n";
+
+        echo '<div class="fm-modal-overlay" id="fm-nutzer-aktiviert-modal">' . "\n";
+        echo '<div class="fm-modal-karte fm-modal-karte-breit" role="dialog" aria-modal="true">' . "\n";
+        echo '<button type="button" class="fm-modal-schliessen" data-modal-schliessen '
+            . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('kopf.schliessen')) . '"></button>' . "\n";
+        echo '<h3 class="fm-modal-titel">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.aktiviert_titel')) . '</h3>' . "\n";
+        echo '<p>' . FM\Lang::t('einstellungen.einmalig.nutzer_aktiviert') . '</p>' . "\n";
+        echo '<div class="fm-code-zeile">' . "\n";
+        echo '<pre class="fm-code" id="fm-nutzer-passwort-modal">' . FM\Ui\Layout::esc($einmalig['passwort']) . '</pre>' . "\n";
+        echo settings_kopieren_knopf('fm-nutzer-passwort-modal');
+        echo '</div>' . "\n";
+        echo '<div class="fm-modal-aktionen">' . "\n";
+        echo '<button type="button" class="fm-modal-aktion-zeile" data-modal-schliessen>'
+            . FM\Ui\Layout::esc(FM\Lang::t('kopf.schliessen')) . '</button>' . "\n";
+        echo '</div>' . "\n";
         echo '</div>' . "\n";
         echo '</div>' . "\n";
     } elseif ($einmalig !== null && $einmalig['art'] === 'lizenz_manuell') {
@@ -1700,7 +1859,7 @@ function settings_seite_rendern(
             echo '<p class="fm-form-help">' . FM\Ui\Layout::esc($standorteText) . '</p>' . "\n";
         }
 
-        echo '<form method="post" action="settings.php" class="fm-form-row">' . "\n";
+        echo '<form method="post" action="settings.php" class="fm-form-row' . (empty($offeneCodes) ? ' fm-form-row-ohne-linie' : '') . '">' . "\n";
         echo '<input type="hidden" name="aktion" value="standort_anlegen">' . "\n";
         echo '<input type="hidden" name="csrf" value="' . FM\Ui\Layout::esc($csrf) . '">' . "\n";
         echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.name_label')) . '</span>'
@@ -1732,7 +1891,8 @@ function settings_seite_rendern(
                 echo '<input type="hidden" name="csrf" value="' . FM\Ui\Layout::esc($csrf) . '">' . "\n";
                 echo '<input type="hidden" name="token_hash" value="' . FM\Ui\Layout::esc((string)$oc['token_hash']) . '">' . "\n";
                 echo '<button type="submit" class="fm-btn-icon fm-btn-icon-danger" title="' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.loeschen')) . '" '
-                    . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.code_loeschen_aria')) . '">&#10005;</button>' . "\n";
+                    . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.code_loeschen_aria')) . '">'
+                    . FM\Ui\Layout::iconTrash() . '</button>' . "\n";
                 echo '</form>' . "\n";
                 echo '</div></td>';
                 echo '</tr>' . "\n";
@@ -1740,8 +1900,11 @@ function settings_seite_rendern(
             echo '</tbody></table>' . "\n";
         }
 
-        echo '<hr>' . "\n";
-        echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.vorhandene_titel')) . '</h3>' . "\n";
+        if (!empty($offeneCodes)) {
+            echo '<hr>' . "\n";
+        }
+        echo '<h3' . (empty($offeneCodes) ? ' class="fm-titel-abstand"' : '') . '>'
+            . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.vorhandene_titel')) . '</h3>' . "\n";
         if (empty($standorteListe)) {
             echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.kein_standort_vorhanden')) . '</p>' . "\n";
         } else {
@@ -1768,6 +1931,8 @@ function settings_seite_rendern(
 
             $bearbeitenAriaStandort = FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.bearbeiten'));
             $loeschenAriaStandort   = FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.loeschen'));
+            $tresorAriaStandort     = FM\Ui\Layout::esc(FM\Lang::t('einstellungen.vault_einrichten'));
+            $tresorAriaVerwalten    = FM\Ui\Layout::esc(FM\Lang::t('einstellungen.vault_verwalten'));
 
             echo '<table class="fm-table" id="standort-tabelle"><thead><tr>'
                 . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.name')) . '</th>'
@@ -1779,18 +1944,33 @@ function settings_seite_rendern(
 
                 echo '<tr class="' . ($sAktiv ? '' : 'fm-row-error') . '" data-status="' . FM\Ui\Layout::esc((string)$s['state']) . '">';
                 echo '<td>' . FM\Ui\Layout::esc((string)$s['name']) . '</td>';
-                echo '<td class="fm-col-status">' . FM\Ui\Layout::esc($sAktiv ? $aktivWortStandort : $deaktiviertWortStandort) . '</td>';
+                $sStatusWort = $sAktiv ? $aktivWortStandort : $deaktiviertWortStandort;
+                echo '<td class="fm-col-status"><span class="fm-status-punkt" data-status="' . ($sAktiv ? 'aktiv' : 'inaktiv') . '"'
+                    . ' role="img" aria-label="' . FM\Ui\Layout::esc($sStatusWort) . '" title="' . FM\Ui\Layout::esc($sStatusWort) . '"></span></td>';
                 echo '<td class="fm-col-miniserver">' . (int)$s['miniserver_anzahl'] . '</td>';
                 echo '<td>';
+
+                if ($tresorErlaubt) {
+                    $tresorDa = !empty($s['tresor_vorhanden']);
+                    echo '<button type="button" class="fm-btn-icon-aktion ' . ($tresorDa ? 'fm-btn-erfolg' : 'fm-btn-sekundaer') . '" '
+                        . ($tresorDa ? 'data-vault-verwalten' : 'data-vault-einrichten')
+                        . ' data-standort-id="' . FM\Ui\Layout::esc((string)$s['id']) . '"'
+                        . ' data-standort-name="' . FM\Ui\Layout::esc((string)$s['name']) . '"'
+                        . ' aria-label="' . ($tresorDa ? $tresorAriaVerwalten : $tresorAriaStandort) . '"'
+                        . ' title="' . ($tresorDa ? $tresorAriaVerwalten : $tresorAriaStandort) . '">'
+                        . ($tresorDa ? FM\Ui\Layout::iconLock() : FM\Ui\Layout::iconUnlock()) . '</button>' . "\n";
+                }
                 echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-standort-bearbeiten'
                     . ' data-standort-id="' . FM\Ui\Layout::esc((string)$s['id']) . '"'
                     . ' data-standort-name="' . FM\Ui\Layout::esc((string)$s['name']) . '"'
                     . ' data-standort-aktiv="' . ($sAktiv ? '1' : '0') . '"'
-                    . ' aria-label="' . $bearbeitenAriaStandort . '" title="' . $bearbeitenAriaStandort . '">&#9998;</button>' . "\n";
+                    . ' aria-label="' . $bearbeitenAriaStandort . '" title="' . $bearbeitenAriaStandort . '">'
+                    . FM\Ui\Layout::iconEdit() . '</button>' . "\n";
                 echo '<button type="button" class="fm-btn-icon-aktion fm-btn-loeschen" data-standort-loeschen'
                     . ' data-standort-id="' . FM\Ui\Layout::esc((string)$s['id']) . '"'
                     . ' data-standort-name="' . FM\Ui\Layout::esc((string)$s['name']) . '"'
-                    . ' aria-label="' . $loeschenAriaStandort . '" title="' . $loeschenAriaStandort . '">&#10005;</button>' . "\n";
+                    . ' aria-label="' . $loeschenAriaStandort . '" title="' . $loeschenAriaStandort . '">'
+                    . FM\Ui\Layout::iconTrash() . '</button>' . "\n";
                 echo '</td>';
                 echo '</tr>' . "\n";
             }
@@ -1844,6 +2024,11 @@ function settings_seite_rendern(
             echo '</div>' . "\n";
             echo '</div>' . "\n";
             echo '</div>' . "\n";
+
+            if ($tresorErlaubt) {
+                settings_tresor_einrichten_popup($csrf);
+                settings_tresor_verwalten_popup($csrf);
+            }
         }
     }
     echo '</div>' . "\n";
@@ -1852,7 +2037,11 @@ function settings_seite_rendern(
 
     $tierCert = settings_partner_ca_payload($partner);
     $tier = ($tierCert !== null && isset($tierCert['tier'])) ? (string)$tierCert['tier'] : '';
+
     $rollenAuswahl = FM\Rollen::verfuegbareRollen($tier);
+    foreach ($rollenAuswahl as $rWertUebers => $rLabelRoh) {
+        $rollenAuswahl[$rWertUebers] = FM\Lang::t('rolle.' . $rWertUebers);
+    }
     $istInhaber = FM\Rollen::darf($user, 'inhaber');
 
     if (!$istInhaber) {
@@ -1865,6 +2054,9 @@ function settings_seite_rendern(
     }
 
     $rollenLabels = FM\Rollen::labels();
+    foreach ($rollenLabels as $rWertUebers => $rLabelRoh) {
+        $rollenLabels[$rWertUebers] = FM\Lang::t('rolle.' . $rWertUebers);
+    }
 
     {
         echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.neu_titel')) . '</h3>' . "\n";
@@ -1887,12 +2079,34 @@ function settings_seite_rendern(
             . '<input type="password" name="passwort_wdh" id="fm-na-pw-wdh" autocomplete="new-password" required>'
             . '<span class="fm-status-icon" aria-hidden="true"></span>'
             . '</span></label>' . "\n";
-        echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.rolle')) . '</span>'
-            . '<span class="fm-form-control"><select name="rolle">' . "\n";
+
+        if (count($rollenAuswahl) > 2) {
+            echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.rolle_modus_label')) . '</span>'
+                . '<span class="fm-form-control"><select name="rolle_modus" id="fm-na-rolle-modus">'
+                . '<option value="global">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.rolle_modus_global')) . '</option>'
+                . '<option value="pro_standort">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.rolle_modus_pro_standort')) . '</option>'
+                . '</select></span></label>' . "\n";
+        }
+        echo '<label class="fm-form-label" id="fm-na-rolle-zeile"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.rolle')) . '</span>'
+            . '<span class="fm-form-control"><select name="rolle" id="fm-na-rolle">' . "\n";
         foreach ($rollenAuswahl as $rWert => $rLabel) {
             echo '<option value="' . FM\Ui\Layout::esc($rWert) . '">' . FM\Ui\Layout::esc($rLabel) . '</option>' . "\n";
         }
-        echo '</select></span></label>' . "\n";
+        echo '</select>'
+            . '<input type="hidden" name="rolle" id="fm-na-rolle-versteckt" value="' . FM\Ui\Layout::esc((string)array_key_first($rollenAuswahl)) . '" disabled>'
+            . '</span></label>' . "\n";
+        if (count($rollenAuswahl) > 2) {
+            echo '<div id="fm-na-standort-rollen" class="fm-standort-rollen-box" hidden>' . "\n";
+            echo '<div id="fm-na-standort-zeilen"></div>' . "\n";
+            echo '<label class="fm-form-label"><span class="fm-form-label-text fm-nb-standort-zeile-label">' . FM\Ui\Layout::iconPfeilRechts()
+                . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.standort_hinzufuegen_label')) . '</span>'
+                . '<span class="fm-form-control fm-nb-standort-suche-feld">'
+                . '<input type="text" id="fm-na-standort-suche" autocomplete="off" placeholder="'
+                . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.standort_hinzufuegen_platzhalter')) . '">'
+                . '<div id="fm-na-standort-vorschlaege" class="fm-nb-standort-vorschlaege" hidden></div>'
+                . '</span></label>' . "\n";
+            echo '</div>' . "\n";
+        }
         echo '<button type="submit" class="fm-btn">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.anlegen_knopf')) . '</button>' . "\n";
 
         echo FM\Ui\Layout::passwortPruefungSkript('fm-na-pw', 'fm-na-pw-wdh', FM\Auth::MIN_LEN, false);
@@ -1938,6 +2152,19 @@ function settings_seite_rendern(
             . json_encode($rollenLabels, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)
             . '</script>' . "\n";
 
+        if (count($rollenAuswahl) > 2) {
+            $standorteFuerJs = array();
+            foreach ($standorteListe as $st) {
+                $standorteFuerJs[(string)$st['id']] = (string)$st['name'];
+            }
+            echo '<script type="application/json" id="fm-standorte-alle">'
+                . json_encode($standorteFuerJs, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)
+                . '</script>' . "\n";
+
+            echo '<template id="fm-nb-icon-entfernen">' . FM\Ui\Layout::iconTrash() . '</template>' . "\n";
+            echo '<template id="fm-nb-icon-zugehoerigkeit">' . FM\Ui\Layout::iconPfeilRechts() . '</template>' . "\n";
+        }
+
         echo '<table class="fm-table" id="nutzer-tabelle"><thead><tr>'
             . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.name')) . '</th>'
             . '<th class="fm-col-email">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.email')) . '</th>'
@@ -1961,29 +2188,37 @@ function settings_seite_rendern(
             echo '<td>' . FM\Ui\Layout::esc($nName !== '' ? $nName : '-') . '</td>';
             echo '<td class="fm-col-email">' . FM\Ui\Layout::esc((string)$n['email']) . '</td>';
             echo '<td class="fm-col-rolle">' . FM\Ui\Layout::esc(isset($rollenLabels[$nRolle]) ? $rollenLabels[$nRolle] : $nRolle) . '</td>';
-            echo '<td class="fm-col-status">' . FM\Ui\Layout::esc($nAktiv ? $aktivWort : $deaktiviertWort) . '</td>';
+            $nStatusWort = $nAktiv ? $aktivWort : $deaktiviertWort;
+            echo '<td class="fm-col-status"><span class="fm-status-punkt" data-status="' . ($nAktiv ? 'aktiv' : 'inaktiv') . '"'
+                . ' role="img" aria-label="' . FM\Ui\Layout::esc($nStatusWort) . '" title="' . FM\Ui\Layout::esc($nStatusWort) . '"></span></td>';
             echo '<td class="fm-col-mfa">' . FM\Ui\Layout::esc($mfa !== '' ? $mfa : $ausWort) . '</td>';
 
             echo '<td>';
             if ($istInhaber && $istSelbst) {
                 echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" '
                     . 'data-modal-oeffnen="fm-eigenes-konto-modal" '
-                    . 'aria-label="' . $bearbeitenAria . '" title="' . $bearbeitenAria . '">&#9998;</button>' . "\n";
+                    . 'aria-label="' . $bearbeitenAria . '" title="' . $bearbeitenAria . '">'
+                    . FM\Ui\Layout::iconEdit() . '</button>' . "\n";
             } elseif ($istInhaber) {
+                $nStandortRollen = isset($n['_standort_rollen']) ? $n['_standort_rollen'] : null;
                 echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-nutzer-bearbeiten'
                     . ' data-nutzer-id="' . $uid . '"'
                     . ' data-nutzer-name="' . FM\Ui\Layout::esc($nName) . '"'
                     . ' data-nutzer-email="' . FM\Ui\Layout::esc((string)$n['email']) . '"'
                     . ' data-nutzer-rolle="' . FM\Ui\Layout::esc($nRolle) . '"'
+                    . ' data-nutzer-rolle-modus="' . FM\Ui\Layout::esc((string)($n['rolle_modus'] ?? 'global')) . '"'
+                    . ' data-nutzer-standort-rollen="' . FM\Ui\Layout::esc(json_encode($nStandortRollen !== null ? $nStandortRollen : array())) . '"'
                     . ' data-nutzer-aktiv="' . ($nAktiv ? '1' : '0') . '"'
                     . ' data-nutzer-remotesupport="' . ($istRemoteSupport ? '1' : '0') . '"'
-                    . ' aria-label="' . $bearbeitenAria . '" title="' . $bearbeitenAria . '">&#9998;</button>' . "\n";
+                    . ' aria-label="' . $bearbeitenAria . '" title="' . $bearbeitenAria . '">'
+                    . FM\Ui\Layout::iconEdit() . '</button>' . "\n";
 
                 if (!$istRemoteSupport) {
                     echo '<button type="button" class="fm-btn-icon-aktion fm-btn-loeschen" data-nutzer-loeschen'
                         . ' data-nutzer-id="' . $uid . '"'
                         . ' data-nutzer-email="' . FM\Ui\Layout::esc((string)$n['email']) . '"'
-                        . ' aria-label="' . $loeschenAria . '" title="' . $loeschenAria . '">&#10005;</button>' . "\n";
+                        . ' aria-label="' . $loeschenAria . '" title="' . $loeschenAria . '">'
+                        . FM\Ui\Layout::iconTrash() . '</button>' . "\n";
                 }
             } else {
                 echo '-';
@@ -2021,7 +2256,15 @@ function settings_seite_rendern(
             echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.email')) . '</span>'
                 . '<span class="fm-form-control"><input type="email" name="email" id="fm-nb-email" value="'
                 . FM\Ui\Layout::esc($vbEmail) . '"' . ($vbIstRemoteSupport ? ' readonly' : '') . ' required></span></label>' . "\n";
-            echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.rolle')) . '</span>'
+
+            if (count($rollenAuswahl) > 2) {
+                echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.rolle_modus_label')) . '</span>'
+                    . '<span class="fm-form-control"><select name="rolle_modus" id="fm-nb-rolle-modus">'
+                    . '<option value="global">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.rolle_modus_global')) . '</option>'
+                    . '<option value="pro_standort">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.rolle_modus_pro_standort')) . '</option>'
+                    . '</select></span></label>' . "\n";
+            }
+            echo '<label class="fm-form-label" id="fm-nb-rolle-zeile"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.rolle')) . '</span>'
                 . '<span class="fm-form-control"><select name="rolle" id="fm-nb-rolle"' . ($vbIstRemoteSupport ? ' disabled' : '') . '>' . "\n";
             foreach ($rollenAuswahl as $rWert => $rLabel) {
                 $sel = ($rWert === $vbRolle) ? ' selected' : '';
@@ -2031,6 +2274,20 @@ function settings_seite_rendern(
                 . '<input type="hidden" name="rolle" id="fm-nb-rolle-versteckt" value="' . FM\Ui\Layout::esc($vbRolle) . '"'
                 . ($vbIstRemoteSupport ? '' : ' disabled') . '>'
                 . '</span></label>' . "\n";
+            if (count($rollenAuswahl) > 2) {
+
+                echo '<div id="fm-nb-standort-rollen" class="fm-standort-rollen-box" hidden>' . "\n";
+                echo '<div id="fm-nb-standort-zeilen"></div>' . "\n";
+
+                echo '<label class="fm-form-label"><span class="fm-form-label-text fm-nb-standort-zeile-label">' . FM\Ui\Layout::iconPfeilRechts()
+                    . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.standort_hinzufuegen_label')) . '</span>'
+                    . '<span class="fm-form-control fm-nb-standort-suche-feld">'
+                    . '<input type="text" id="fm-nb-standort-suche" autocomplete="off" placeholder="'
+                    . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.standort_hinzufuegen_platzhalter')) . '">'
+                    . '<div id="fm-nb-standort-vorschlaege" class="fm-nb-standort-vorschlaege" hidden></div>'
+                    . '</span></label>' . "\n";
+                echo '</div>' . "\n";
+            }
             echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.status')) . '</span>'
                 . '<span class="fm-form-control">'
                 . '<label class="fm-switch"><input type="checkbox" name="aktiv" value="1" id="fm-nb-aktiv"'
@@ -2364,7 +2621,9 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
     $einmalig = null;
 
     $bearbeitenOffen = null;
-    $msg      = isset($_GET['msg']) ? (string)$_GET['msg'] : '';
+
+    $flash    = FM\Ui\Layout::flashLesen($pdo);
+    $msg      = $flash['msg'];
     $tab      = (isset($_GET['tab']) && in_array($_GET['tab'], SETTINGS_REITER, true)) ? (string)$_GET['tab'] : 'standort';
 
     if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -2392,21 +2651,40 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
                 break;
 
             case 'nutzer_anlegen':
+                $standortRollenNeuPost = array();
+                if (isset($_POST['standort_rolle']) && is_array($_POST['standort_rolle'])) {
+                    foreach ($_POST['standort_rolle'] as $sidNeu => $rolleWertNeu) {
+                        if (is_string($sidNeu) && is_string($rolleWertNeu) && $rolleWertNeu !== '') {
+                            $standortRollenNeuPost[$sidNeu] = $rolleWertNeu;
+                        }
+                    }
+                }
                 $r = settings_nutzer_anlegen(
                     $pdo, $chk, $csrf, $csrfIst, $wer, (string)($_POST['email'] ?? ''),
                     (string)($_POST['passwort'] ?? ''), (string)($_POST['passwort_wdh'] ?? ''),
-                    (string)($_POST['rolle'] ?? ''), $now, (string)($_POST['name'] ?? ''), $cfg
+                    (string)($_POST['rolle'] ?? ''), $now, (string)($_POST['name'] ?? ''), $cfg,
+                    (string)($_POST['rolle_modus'] ?? 'global'), $standortRollenNeuPost
                 );
                 $msg = $r['ok'] ? 'nutzer_angelegt' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                header('Location: settings.php?tab=nutzer&msg=' . rawurlencode($msg));
+                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
+                header('Location: settings.php?tab=nutzer');
                 exit;
 
             case 'nutzer_bearbeiten':
+                $standortRollenPost = array();
+                if (isset($_POST['standort_rolle']) && is_array($_POST['standort_rolle'])) {
+                    foreach ($_POST['standort_rolle'] as $sid => $rolleWert) {
+                        if (is_string($sid) && is_string($rolleWert) && $rolleWert !== '') {
+                            $standortRollenPost[$sid] = $rolleWert;
+                        }
+                    }
+                }
                 $r = settings_nutzer_bearbeiten(
                     $pdo, $chk, $csrf, $csrfIst, $wer, (int)($_POST['user_id'] ?? 0),
                     (string)($_POST['name'] ?? ''), (string)($_POST['email'] ?? ''),
                     (string)($_POST['rolle'] ?? ''), (string)($_POST['aktiv'] ?? '') === '1',
-                    (string)($_POST['neues_passwort'] ?? ''), (string)($_POST['neues_passwort_wdh'] ?? ''), $now, $cfg
+                    (string)($_POST['neues_passwort'] ?? ''), (string)($_POST['neues_passwort_wdh'] ?? ''), $now, $cfg,
+                    (string)($_POST['rolle_modus'] ?? 'global'), $standortRollenPost
                 );
                 $tab = 'nutzer';
                 if ($r['ok'] && $r['passwort'] !== '') {
@@ -2417,7 +2695,8 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
                     );
                     $msg = 'nutzer_bearbeitet';
                 } elseif ($r['ok']) {
-                    header('Location: settings.php?tab=nutzer&msg=nutzer_bearbeitet');
+                    FM\Session::setFlash($pdo, $sid, array('banner_msg' => 'nutzer_bearbeitet'));
+                    header('Location: settings.php?tab=nutzer');
                     exit;
                 } else {
 
@@ -2485,7 +2764,8 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
                     (string)($_POST['rolle'] ?? ''), $now
                 );
                 $msg = $r['ok'] ? 'rolle_gesetzt' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                header('Location: settings.php?tab=nutzer&msg=' . rawurlencode($msg));
+                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
+                header('Location: settings.php?tab=nutzer');
                 exit;
 
             case 'nutzer_aktivieren':
@@ -2499,7 +2779,8 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
                     );
                 } elseif ($r['ok']) {
 
-                    header('Location: settings.php?tab=nutzer&msg=nutzer_aktiviert');
+                    FM\Session::setFlash($pdo, $sid, array('banner_msg' => 'nutzer_aktiviert'));
+                    header('Location: settings.php?tab=nutzer');
                     exit;
                 } else {
                     $tab = 'nutzer';
@@ -2510,13 +2791,15 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
             case 'nutzer_deaktivieren':
                 $r = settings_nutzer_deaktivieren($pdo, $chk, $csrf, $csrfIst, $wer, (int)($_POST['user_id'] ?? 0), $now);
                 $msg = $r['ok'] ? 'nutzer_deaktiviert' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                header('Location: settings.php?tab=nutzer&msg=' . rawurlencode($msg));
+                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
+                header('Location: settings.php?tab=nutzer');
                 exit;
 
             case 'nutzer_loeschen':
                 $r = settings_nutzer_loeschen($pdo, $chk, $csrf, $csrfIst, $wer, (int)($_POST['user_id'] ?? 0), $now);
                 $msg = $r['ok'] ? 'nutzer_geloescht' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                header('Location: settings.php?tab=nutzer&msg=' . rawurlencode($msg));
+                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
+                header('Location: settings.php?tab=nutzer');
                 exit;
 
             case 'passwort_aendern':
@@ -2525,7 +2808,8 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
                     (string)($_POST['aktuelles'] ?? ''), (string)($_POST['neu'] ?? ''), $now
                 );
                 $msg = $r['ok'] ? 'passwort_geaendert' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                header('Location: settings.php?tab=nutzer&msg=' . rawurlencode($msg));
+                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
+                header('Location: settings.php?tab=nutzer');
                 exit;
 
             case 'totp_start':
@@ -2661,25 +2945,29 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
             case 'security_config_speichern':
                 $r = settings_security_config_speichern($pdo, $chk, $csrf, $csrfIst, $wer, $_POST, $cfg, $now);
                 $msg = $r['ok'] ? 'security_config_gespeichert' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                header('Location: settings.php?tab=sicherheit&msg=' . rawurlencode($msg));
+                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
+                header('Location: settings.php?tab=sicherheit');
                 exit;
 
             case 'mail_config_speichern':
                 $r = settings_mail_config_speichern($pdo, $chk, $csrf, $csrfIst, $wer, $_POST, $cfg, $now);
                 $msg = $r['ok'] ? 'mail_config_gespeichert' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                header('Location: settings.php?tab=mail&msg=' . rawurlencode($msg));
+                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
+                header('Location: settings.php?tab=mail');
                 exit;
 
             case 'mail_testen':
                 $r = settings_mail_speichern_und_testen($pdo, $chk, $csrf, $csrfIst, $wer, $_POST, $cfg, $now);
                 $msg = $r['ok'] ? 'mail_ok' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                header('Location: settings.php?tab=mail&msg=' . rawurlencode($msg));
+                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
+                header('Location: settings.php?tab=mail');
                 exit;
 
             case 'notzugang_beenden':
                 $r = settings_notzugang_beenden($pdo, $chk, $csrf, $csrfIst, $wer, $now);
                 $msg = $r['ok'] ? 'notzugang_beendet' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                header('Location: settings.php?tab=' . rawurlencode($tab) . '&msg=' . rawurlencode($msg));
+                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
+                header('Location: settings.php?tab=' . rawurlencode($tab));
                 exit;
 
             case 'bereitstellungscode_loeschen':
@@ -2687,7 +2975,8 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
                     $pdo, $chk, $csrf, $csrfIst, $wer, (string)($_POST['token_hash'] ?? ''), $now
                 );
                 $msg = $r['ok'] ? 'bereitstellungscode_geloescht' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                header('Location: settings.php?tab=standort&msg=' . rawurlencode($msg));
+                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
+                header('Location: settings.php?tab=standort');
                 exit;
 
             case 'standort_bearbeiten':
@@ -2697,7 +2986,8 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
                     (string)($_POST['aktiv'] ?? '') === '1', $now
                 );
                 $msg = $r['ok'] ? 'standort_bearbeitet' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                header('Location: settings.php?tab=standort&msg=' . rawurlencode($msg));
+                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
+                header('Location: settings.php?tab=standort');
                 exit;
 
             case 'standort_loeschen':
@@ -2706,7 +2996,8 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
                     isset($cfg['storage_dir']) ? (string)$cfg['storage_dir'] : '', $now
                 );
                 $msg = $r['ok'] ? 'standort_geloescht' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                header('Location: settings.php?tab=standort&msg=' . rawurlencode($msg));
+                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
+                header('Location: settings.php?tab=standort');
                 exit;
 
             case 'standort_code_neu':
@@ -2748,7 +3039,12 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
         }
     }
 
-    $nutzerListe     = $pdo->query('SELECT id, name, email, mfa_typ, rolle, state FROM fm_puser ORDER BY email')->fetchAll();
+    $nutzerListe     = $pdo->query('SELECT id, name, email, mfa_typ, rolle, rolle_modus, state FROM fm_puser ORDER BY name')->fetchAll();
+
+    foreach ($nutzerListe as &$nZeile) {
+        $nZeile['_standort_rollen'] = FM\Rollen::standorteVon($nZeile, $pdo);
+    }
+    unset($nZeile);
 
     $mailCfg         = FM\MailConfig::loadEffective($pdo, $cfg);
     $mailGesperrt    = FM\MailConfig::locked($cfg);
@@ -2773,9 +3069,10 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
 
     settings_seite_rendern(
         $user, $nutzerListe, $mailCfg, $standorte, $partner, $msg, $csrf, $einmalig, $notzugangAktiv, $tab,
-        $offeneCodes, $mailGesperrt, $bearbeitenOffen, FM\Ui\Layout::kontoFlashLesen($pdo),
+        $offeneCodes, $mailGesperrt, $bearbeitenOffen, $flash['konto'],
         FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg),
-        FM\SecurityConfig::locked($cfg), $aktivesZertifikat, $standorteListe
+        FM\SecurityConfig::locked($cfg), $aktivesZertifikat, $standorteListe,
+        FM\Ui\VaultApi::einrichtenSichtbar($pdo, $user)
     );
     exit;
 }

@@ -216,6 +216,8 @@ final class Auth
     public static function loeschen(PDO $pdo, int $id): bool
     {
         Session::endAllFor($pdo, $id);
+
+        $pdo->prepare('DELETE FROM fm_puser_site_rolle WHERE puser_id = ?')->execute(array($id));
         $st = $pdo->prepare('DELETE FROM fm_puser WHERE id = ?');
         $st->execute(array($id));
         return $st->rowCount() === 1;

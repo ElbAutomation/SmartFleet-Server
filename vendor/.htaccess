@@ -1,0 +1,9 @@
+# Programmquelltext - nie ueber den Webserver ausliefern. Wird nur per
+# require_once aus PHP heraus geladen, nie per URL aufgerufen.
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+</IfModule>

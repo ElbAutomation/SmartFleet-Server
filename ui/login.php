@@ -530,6 +530,7 @@ function login_seite_ausgeben(array $ergebnis, array $post, string $formAction =
     echo '<html lang="' . FM\Ui\Layout::esc(FM\Lang::aktuell()) . '">' . "\n<head>\n";
     echo '<meta charset="utf-8">' . "\n";
     echo '<meta name="viewport" content="width=device-width, initial-scale=1">' . "\n";
+    echo FM\Ui\Layout::faviconLink();
     echo '<title>' . FM\Ui\Layout::esc(FM\Lang::t('login.titel')) . '</title>' . "\n";
     echo '<link rel="stylesheet" href="assets/fm.css">' . "\n";
     echo "</head>\n<body>\n";

@@ -15,6 +15,7 @@ foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Ro
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
+require_once __DIR__ . '/../lib/Ui/Miniservers.php';
 require_once __DIR__ . '/../lib/Lang.php';
 
 function ms_verlauf_metriken(): array
@@ -42,11 +43,36 @@ function ms_verlauf_metriken(): array
     );
 }
 
-function ms_verlauf_reihen_lesen(PDO $pdo, string $siteId, int $msno, array $reihenDef, int $step, int $von, int $bis): array
+function lb_verlauf_metriken(): array
+{
+    return array(
+        'cpu' => array(
+            'label' => 'ms.verlauf_cpu_label', 'einheit' => '%',
+            'reihen' => array(
+                array('mkey' => 'lb_cpu_usage', 'name' => 'ms.verlauf_cpu_label', 'rolle' => 'primaer'),
+            ),
+        ),
+        'temp' => array(
+
+            'label' => 'ms.chart_temp_label', 'einheit' => '°C',
+            'reihen' => array(
+                array('mkey' => 'lb_temp_cpu', 'name' => 'ms.chart_temp_label', 'rolle' => 'primaer'),
+            ),
+        ),
+        'ram' => array(
+            'label' => 'ms.verlauf_ram_label', 'einheit' => '%',
+            'reihen' => array(
+                array('mkey' => 'lb_ram_used_percent', 'name' => 'ms.verlauf_ram_label', 'rolle' => 'primaer'),
+            ),
+        ),
+    );
+}
+
+function ms_verlauf_reihen_lesen(PDO $pdo, string $siteId, int $msno, array $reihenDef, int $step, int $von, int $bis, string $scope = 'ms'): array
 {
     $out = array();
     foreach ($reihenDef as $r) {
-        $rows = FM\Metrics::historie($pdo, $siteId, $msno, $r['mkey'], $step, $von, $bis);
+        $rows = FM\Metrics::historie($pdo, $siteId, $msno, $r['mkey'], $step, $von, $bis, $scope);
         $umrechnen = !empty($r['umrechnen']);
         $daten = array_map(function (array $row) use ($umrechnen) {
             $wert = $umrechnen ? $row['wert'] / 1024 : $row['wert'];
@@ -145,17 +171,23 @@ if (!defined('FM_UI_TESTMODUS')) {
 
     $siteId = isset($_GET['site']) ? (string)$_GET['site'] : '';
     $msno   = isset($_GET['msno']) && is_numeric($_GET['msno']) ? (int)$_GET['msno'] : -1;
+
+    $istLoxberry = ($msno === 0);
     $metrikKey = isset($_GET['metrik']) ? (string)$_GET['metrik'] : '';
-    $metriken  = ms_verlauf_metriken();
+    $metriken  = $istLoxberry ? lb_verlauf_metriken() : ms_verlauf_metriken();
     if (!isset($metriken[$metrikKey])) {
         $metrikKey = 'cpu';
     }
     $metrik = $metriken[$metrikKey];
+    $scope = $istLoxberry ? 'lb' : 'ms';
 
     $store = new FM\Store($pdo);
     $site  = $siteId !== '' ? $store->siteById($siteId) : null;
     $msDaten = null;
-    if (!empty($site) && $msno >= 0) {
+    if (!empty($site) && $istLoxberry) {
+
+        $msDaten = array('name' => FM\Ui\Miniservers::loxberryName($site));
+    } elseif (!empty($site) && $msno >= 0) {
         foreach ($store->miniservers($siteId) as $m) {
             if ((int)$m['msno'] === $msno) {
                 $msDaten = $m;
@@ -164,7 +196,7 @@ if (!defined('FM_UI_TESTMODUS')) {
         }
     }
 
-    if (empty($site) || $msDaten === null) {
+    if (empty($site) || $msDaten === null || !FM\Rollen::darfAmStandort($user, $siteId, 'betrachter', $pdo)) {
         http_response_code(404);
         echo FM\Ui\Layout::head(FM\Lang::t('ms.nicht_gefunden_titel'), 'miniserver', $user, '', array(
             array('label' => FM\Lang::t('nav.miniserver'), 'href' => 'miniserver.php'),
@@ -183,8 +215,8 @@ if (!defined('FM_UI_TESTMODUS')) {
     );
     $daten = array(
         'metrik_key' => $metrikKey, 'label' => $metrik['label'], 'einheit' => $metrik['einheit'],
-        'fein' => ms_verlauf_reihen_lesen($pdo, $siteId, $msno, $metrik['reihen'], 300, $now - FM\Metrics::RETENTION[300], $now),
-        'grob' => ms_verlauf_reihen_lesen($pdo, $siteId, $msno, $metrik['reihen'], 3600, $now - FM\Metrics::RETENTION[3600], $now),
+        'fein' => ms_verlauf_reihen_lesen($pdo, $siteId, $msno, $metrik['reihen'], 300, $now - FM\Metrics::RETENTION[300], $now, $scope),
+        'grob' => ms_verlauf_reihen_lesen($pdo, $siteId, $msno, $metrik['reihen'], 3600, $now - FM\Metrics::RETENTION[3600], $now, $scope),
     );
 
     ms_verlauf_seite_rendern(

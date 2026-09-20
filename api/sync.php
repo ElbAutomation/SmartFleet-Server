@@ -12,7 +12,7 @@ date_default_timezone_set('UTC');
 
 foreach (array('B64','Ed','Cert','Roots','Sig','Config','Request','Reply','Db','Store',
                'Metrics','Events','BackupStore','Backup','Session','Audit','Auth','Challenge',
-               'Alarm','MailConfig','Mailer','AlarmMail') as $m) {
+               'Alarm','MailConfig','Mailer','AlarmMail','Vault') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 

@@ -10,6 +10,7 @@ spl_autoload_register(function (string $klasse): void {
         'BaconQrCode\\'  => __DIR__ . '/../vendor/bacon/bacon-qr-code/src/',
         'DASPRiD\\Enum\\' => __DIR__ . '/../vendor/dasprid/enum/src/',
         'PHPMailer\\PHPMailer\\' => __DIR__ . '/../vendor/phpmailer/phpmailer/src/',
+        'Shuchkin\\' => __DIR__ . '/../vendor/shuchkin/simplexlsxgen/src/',
     );
     foreach ($karten as $praefix => $verzeichnis) {
         $len = strlen($praefix);

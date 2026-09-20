@@ -105,6 +105,25 @@
     // nicht neu geladen wird) - siehe init() fuer die Animation.
     var letzteWerte = {};
 
+    // Wie JSON.parse(JSON.stringify(x)), aber Funktionen (detail.formatter
+    // in gaugeOption()/temperaturGaugeOption(), seit Nutzervorgabe "immer
+    // ganze Zahl" eine Funktion statt eines Platzhalter-Texts) bleiben
+    // erhalten statt beim JSON-Umweg stillschweigend zu verschwinden - der
+    // Seed-Frame (siehe init() unten) zeigte sonst fuer einen Frame den
+    // ECharts-Standard (ungerundete Nachkommastellen), bevor der eigentliche
+    // Aufruf mit dem echten formatter uebernimmt.
+    function klonMitFunktionen(wert) {
+        if (Array.isArray(wert)) {
+            return wert.map(klonMitFunktionen);
+        }
+        if (wert && typeof wert === 'object') {
+            var out = {};
+            Object.keys(wert).forEach(function (k) { out[k] = klonMitFunktionen(wert[k]); });
+            return out;
+        }
+        return wert;
+    }
+
     // Erzeugt (oder ersetzt) das Diagramm in $domId. Wurde fuer dieses
     // Element schon einmal ein Wert gezeigt (letzteWerte), wird die Gauge
     // ZUERST ohne Animation auf diesen alten Wert gesetzt und danach MIT
@@ -133,7 +152,7 @@
             // zurueck. requestAnimationFrame() zwischen beiden Aufrufen
             // erzwingt einen echten Zeichen-Durchgang fuer den Seed-Frame,
             // bevor der zweite (animierte) Aufruf startet.
-            var startOption = JSON.parse(JSON.stringify(option));
+            var startOption = klonMitFunktionen(option);
             // Alle Serien setzen (die Temperatur-Gauge hat zwei uebereinander
             // liegende - siehe temperaturGaugeOption()), nicht nur die erste.
             // Bus-Fehler-Polar hat VIER Datenpunkte in einer Serie statt eines
@@ -174,7 +193,7 @@
     // Grau und die Farbe der Werte auf der Skala - das ist kein tiefschwarz
     // sondern dunkles grau", an der ECharts-Vorlage abgelesen, die dort
     // #999 verwendet - hier ueber --fm-text-muted, damit es ein Token bleibt).
-    function gaugeOption(wert, min, max, warnAb, fehlerAb, formatter) {
+    function gaugeOption(wert, min, max, warnAb, fehlerAb, einheit) {
         var text = token('--fm-text-muted', '#5c6d65');
         var f = zonenfarben();
         var fVoll = zonenfarbenVoll();
@@ -211,7 +230,20 @@
                 // "Abstand zwischen der Beschriftung der Skala zur Skala
                 // groesser - ueberschneidet sich aktuell".
                 axisLabel: { color: text, distance: 38, fontSize: 11 },
-                detail: { valueAnimation: true, formatter: formatter, color: farbe, fontSize: 22 },
+                // formatter als FUNKTION statt Platzhalter-Text (Nutzer-
+                // vorgabe: CPU-Auslastung immer als volle Zahl, keine
+                // Nachkommastelle). "precision: 0" allein reichte nicht -
+                // waehrend der Zaehler-Animation (valueAnimation) interpoliert
+                // ECharts durch Zwischenwerte und formatiert sie beim
+                // Auto-Reload (alle 15s) teils ungerundet, bis die Animation
+                // fertig ist ("springt auf Nachkommastellen zurueck",
+                // Nutzerfund). Eine Formatierfunktion wird auf JEDEM
+                // Animations-Frame mit dem aktuellen Zwischenwert aufgerufen
+                // und rundet deshalb immer, nicht erst am Ziel-Wert.
+                detail: {
+                    valueAnimation: true, color: farbe, fontSize: 22,
+                    formatter: function (value) { return Math.round(value) + ' ' + einheit; }
+                },
                 data: [{ value: wert }]
             }]
         };
@@ -295,10 +327,23 @@
                     axisLabel: { show: false },
                     anchor: { show: false },
                     title: { show: false },
+                    // formatter als FUNKTION statt Platzhalter-Text
+                    // (Nutzervorgabe: Temperatur UND Speicherauslastung
+                    // immer als volle Zahl, keine Nachkommastelle - gilt
+                    // fuer beide Nutzungen dieser Funktion). "precision: 0"
+                    // allein reichte nicht - waehrend der Zaehler-Animation
+                    // (valueAnimation) interpoliert ECharts durch Zwischen-
+                    // werte und formatiert sie beim Auto-Reload (alle 15s)
+                    // teils ungerundet, bis die Animation fertig ist
+                    // ("springt auf Nachkommastellen zurueck", Nutzerfund).
+                    // Eine Formatierfunktion wird auf JEDEM Animations-Frame
+                    // mit dem aktuellen Zwischenwert aufgerufen und rundet
+                    // deshalb immer, nicht erst am Ziel-Wert.
                     detail: {
                         valueAnimation: true, width: '60%', lineHeight: 34, borderRadius: 8,
                         offsetCenter: [0, '-8%'], fontSize: 30, fontWeight: 'bolder',
-                        formatter: '{value} ' + einheit, color: 'inherit'
+                        formatter: function (value) { return Math.round(value) + ' ' + einheit; },
+                        color: 'inherit'
                     }
                 }),
                 Object.assign({}, basis, {
@@ -390,6 +435,52 @@
             },
             series: [{ type: 'bar', coordinateSystem: 'polar', data: data, roundCap: true, animationDuration: 500 }]
         };
+    }
+
+    // Load-Kachel des LoxBerry (ersetzt dort die Bus-Fehler-Kachel, die es
+    // bei einem LoxBerry nicht gibt) - drei konzentrische Ringe (1/5/15
+    // Minuten), nach der ECharts-Vorlage "Gauge Ring" (Nutzerwunsch: "als
+    // Ring Gauge"). Anders als bei CPU/Speicher/Temperatur gibt es hier
+    // KEINE Warn-/Fehler-Faerbung: eine sinnvolle Schwelle haengt von der
+    // Kernzahl der Maschine ab, die hier nicht ausgewertet wird - die drei
+    // Ringe bekommen stattdessen feste, gut unterscheidbare Farben (dieselbe
+    // Token-Quelle wie der Rest der Oberflaeche, kein neuer Farbwert).
+    // Groesster/aeusserster Ring ist der 1-Minuten-Wert (die aktuellste
+    // Last, am leichtesten ablesbar), der 15-Minuten-Wert liegt innen.
+    //
+    // BEWUSST OHNE Beschriftung/Zahl IM Ring: bei drei stark unterschiedlich
+    // grossen konzentrischen Radien (88/61/34 %) skaliert ECharts'
+    // detail.offsetCenter (in Prozent) mit dem RADIUS DER JEWEILIGEN Serie -
+    // gleiche Prozentwerte ergeben deshalb drei verschieden weit versetzte,
+    // nicht sauber untereinander stehende Textzeilen. Feste Pixel-Offsets
+    // waeren zwar moeglich, haengen dann aber an der festen Kachelgroesse
+    // (266px, fm.css) und brechen bei einer schmaleren Spalte. Die Werte
+    // stehen stattdessen als Legende UNTER dem Diagramm (server-gerendert,
+    // siehe ms_uebersicht_load_chart_box() in miniserver.php) - derselbe
+    // Aufbau wie die Zwei-Farben-Legende der Temperatur-Verlaufskachel.
+    function loadGaugeOption(werte) {
+        var spur = token('--fm-border', '#dde5e0');
+        var farben = [
+            token('--fm-accent', '#2e7d4f'),
+            token('--fm-info', '#2563a8'),
+            token('--fm-tunnel', '#7c3aed')
+        ];
+        var radien = ['88%', '61%', '34%'];
+        var breite = 11;
+        var max = niceAxisMax(werte, 5);
+        var series = werte.map(function (w, i) {
+            return {
+                type: 'gauge', center: ['50%', '54%'], radius: radien[i],
+                min: 0, max: max, startAngle: 90, endAngle: -270,
+                pointer: { show: false },
+                progress: { show: true, width: breite, itemStyle: { color: farben[i] } },
+                axisLine: { lineStyle: { width: breite, color: [[1, spur]] } },
+                axisTick: { show: false }, splitLine: { show: false }, axisLabel: { show: false },
+                anchor: { show: false }, title: { show: false }, detail: { show: false },
+                data: [{ value: w }]
+            };
+        });
+        return { series: series };
     }
 
     // Farbe je Reihenrolle - dieselbe Zuordnung wie die Legende in
@@ -597,7 +688,7 @@
 
     global.FMCharts = {
         prozentGauge: function (domId, wert, warnAb, fehlerAb, einheit) {
-            return init(domId, gaugeOption(wert, 0, 100, warnAb, fehlerAb, '{value} ' + (einheit || '%')), wert);
+            return init(domId, gaugeOption(wert, 0, 100, warnAb, fehlerAb, einheit || '%'), wert);
         },
         temperaturGauge: function (domId, wert, min, max, warnAb, fehlerAb, einheit) {
             return init(domId, temperaturGaugeOption(wert, min, max, warnAb, fehlerAb, einheit), wert);
@@ -609,6 +700,12 @@
         // erkennt das und seedet jeden Balken einzeln (siehe dort).
         busPolar: function (domId, werte, kategorien, warnAb, fehlerAb) {
             return init(domId, busPolarOption(werte, kategorien, warnAb, fehlerAb), werte);
+        },
+        // LoxBerry-Load-Kachel (drei konzentrische Ringe) - siehe
+        // loadGaugeOption() fuer den Grund ohne Warn-/Fehlergrenze und ohne
+        // Beschriftung im Ring selbst.
+        load: function (domId, werte) {
+            return init(domId, loadGaugeOption(werte), werte);
         },
         // Kein init()/letzteWerte() - dieselbe Begruendung wie bei busPolar()
         // oben: eine ganze Zeitreihe je Aufruf, keine "vom letzten Einzelwert

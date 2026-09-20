@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 360" font-family="Helvetica, Arial, sans-serif" xmlns:c2pa="http://c2pa.org/manifest">
+
+  <!-- ============================================================ -->
+  <!-- TYPICALS (Vorlagen) - wiederverwendbar                        -->
+  <!-- ============================================================ -->
+  <defs>
+
+    <!-- Typical 5: orange/weisse 24V-Versorgungsbuchse, 2-polig -->
+    <symbol id="typical-dc2" viewBox="0 0 40 34" preserveAspectRatio="none">
+      <rect x="1" y="1" width="19" height="26" rx="2" fill="#F7941D"/>
+      <rect x="20" y="1" width="19" height="26" rx="2" fill="white"/>
+      <rect x="1" y="1" width="38" height="26" rx="2" fill="none" stroke="black" stroke-width="1"/>
+      <line x1="20" y1="1" x2="20" y2="27" stroke="black" stroke-width="1"/>
+    </symbol>
+
+    <!-- Typical 7: Link-Buchse, 2-polig, #3577A7/Weiss -->
+    <symbol id="typical-link" viewBox="0 0 40 34" preserveAspectRatio="none">
+      <rect x="1" y="1" width="19" height="26" rx="2" fill="#3577A7"/>
+      <rect x="20" y="1" width="19" height="26" rx="2" fill="white"/>
+      <rect x="1" y="1" width="38" height="26" rx="2" fill="none" stroke="black" stroke-width="1"/>
+      <line x1="20" y1="1" x2="20" y2="27" stroke="black" stroke-width="1"/>
+    </symbol>
+
+    <!-- Typical 12 (neu): Tree-Buchse, 2-polig - identisch zu Typical 7, Farbe #8DC63F/Weiss -->
+    <symbol id="typical-tree" viewBox="0 0 40 34" preserveAspectRatio="none">
+      <rect x="1" y="1" width="19" height="26" rx="2" fill="#8DC63F"/>
+      <rect x="20" y="1" width="19" height="26" rx="2" fill="white"/>
+      <rect x="1" y="1" width="38" height="26" rx="2" fill="none" stroke="black" stroke-width="1"/>
+      <line x1="20" y1="1" x2="20" y2="27" stroke="black" stroke-width="1"/>
+    </symbol>
+
+    <!-- Typical 13 (neu): rote Klemmenbuchse, 8-polig, ohne Trennrahmen (Vorlage: 4er rote Buchse, erweitert) -->
+    <symbol id="typical-term8-red" viewBox="0 0 98 34" preserveAspectRatio="none">
+      <rect x="1" y="1" width="96" height="26" rx="2" fill="#ED1C24" stroke="black" stroke-width="1"/>
+      <path d="M 2.5 27 A 4.5 4.5 0 0 1 11.5 27 Z" fill="white" stroke="black" stroke-width="1"/>
+      <path d="M 14.5 27 A 4.5 4.5 0 0 1 23.5 27 Z" fill="white" stroke="black" stroke-width="1"/>
+      <path d="M 26.5 27 A 4.5 4.5 0 0 1 35.5 27 Z" fill="white" stroke="black" stroke-width="1"/>
+      <path d="M 38.5 27 A 4.5 4.5 0 0 1 47.5 27 Z" fill="white" stroke="black" stroke-width="1"/>
+      <path d="M 50.5 27 A 4.5 4.5 0 0 1 59.5 27 Z" fill="white" stroke="black" stroke-width="1"/>
+      <path d="M 62.5 27 A 4.5 4.5 0 0 1 71.5 27 Z" fill="white" stroke="black" stroke-width="1"/>
+      <path d="M 74.5 27 A 4.5 4.5 0 0 1 83.5 27 Z" fill="white" stroke="black" stroke-width="1"/>
+      <path d="M 86.5 27 A 4.5 4.5 0 0 1 95.5 27 Z" fill="white" stroke="black" stroke-width="1"/>
+    </symbol>
+
+    <!-- Typical 14 (neu): gruene Buchse, 8-polig, Pin-Stil (Vorlage: gruene 6er-Buchse, erweitert) -->
+    <symbol id="typical-term8-green-pins" viewBox="0 0 82.5 36" preserveAspectRatio="none">
+      <rect x="1" y="10" width="80.5" height="26" rx="2" fill="#8DC63F" stroke="black" stroke-width="1"/>
+      <rect x="5"    y="4" width="6" height="6" fill="#FF7D00" stroke="black" stroke-width="1"/>
+      <rect x="14.5" y="4" width="6" height="6" fill="#FF7D00" stroke="black" stroke-width="1"/>
+      <rect x="24"   y="4" width="6" height="6" fill="#FF7D00" stroke="black" stroke-width="1"/>
+      <rect x="33.5" y="4" width="6" height="6" fill="#FF7D00" stroke="black" stroke-width="1"/>
+      <rect x="43"   y="4" width="6" height="6" fill="#FF7D00" stroke="black" stroke-width="1"/>
+      <rect x="52.5" y="4" width="6" height="6" fill="#FF7D00" stroke="black" stroke-width="1"/>
+      <rect x="62"   y="4" width="6" height="6" fill="#FF7D00" stroke="black" stroke-width="1"/>
+      <rect x="71.5" y="4" width="6" height="6" fill="#FF7D00" stroke="black" stroke-width="1"/>
+    </symbol>
+
+    <!-- Typical 15 (neu): orange Buchse #E3A16F, 4-polig, Pin-Stil - identisch zur gruenen Buchse -->
+    <symbol id="typical-term4-orange-pins" viewBox="0 0 44.5 36" preserveAspectRatio="none">
+      <rect x="1" y="10" width="42.5" height="26" rx="2" fill="#FEA57A" stroke="black" stroke-width="1"/>
+      <rect x="5"    y="4" width="6" height="6" fill="#FF7D00" stroke="black" stroke-width="1"/>
+      <rect x="14.5" y="4" width="6" height="6" fill="#FF7D00" stroke="black" stroke-width="1"/>
+      <rect x="24"   y="4" width="6" height="6" fill="#FF7D00" stroke="black" stroke-width="1"/>
+      <rect x="33.5" y="4" width="6" height="6" fill="#FF7D00" stroke="black" stroke-width="1"/>
+    </symbol>
+
+  </defs>
+
+  <!-- ============================================================ -->
+  <!-- SKIZZE: Miniserver Gen. 2                                      -->
+  <!-- ============================================================ -->
+
+  <!-- Gehaeuse -->
+  <rect x="40" y="60" width="620" height="250" rx="12" fill="white" stroke="black" stroke-width="3"/>
+
+  <!-- Namensschild -->
+  <rect x="208" y="162" width="450" height="46" rx="4" fill="none" stroke="black" stroke-width="2"/>
+  <text x="218" y="193" text-anchor="start" font-size="19" font-weight="bold" letter-spacing="1.5">LOXONE</text>
+  <text x="648" y="190" text-anchor="end" font-size="13">Miniserver Gen. 2</text>
+
+  <!-- ===================== oben: 8er gruene Buchse + 4er orange Buchse ===================== -->
+  <!-- ===================== LAN und SD-Karte: schwarze Quadrate, gleicher Ueberstand wie die Klemmen ===================== -->
+  <rect x="70" y="50" width="40" height="40" fill="#1a1a1a" stroke="black" stroke-width="1"/>
+  <text x="90" y="96" text-anchor="end" font-size="12" transform="translate(5,0) rotate(-90 90 96)">LAN</text>
+
+  <rect x="125" y="57" width="26" height="26" fill="#1a1a1a" stroke="black" stroke-width="1"/>
+  <text x="138" y="89" text-anchor="end" font-size="12" transform="translate(5,0) rotate(-90 138 89)">SD-Karte</text>
+
+  <use href="#typical-term8-green-pins" x="310" y="33.5" width="120" height="52.9"/>
+  <text x="322" y="92" text-anchor="end" font-size="12" transform="translate(5,0) rotate(-90 322 92)">I1</text>
+  <text x="335" y="92" text-anchor="end" font-size="12" transform="translate(5,0) rotate(-90 335 92)">I2</text>
+  <text x="349" y="92" text-anchor="end" font-size="12" transform="translate(5,0) rotate(-90 349 92)">I3</text>
+  <text x="363" y="92" text-anchor="end" font-size="12" transform="translate(5,0) rotate(-90 363 92)">I4</text>
+  <text x="377" y="92" text-anchor="end" font-size="12" transform="translate(5,0) rotate(-90 377 92)">I5</text>
+  <text x="391" y="92" text-anchor="end" font-size="12" transform="translate(5,0) rotate(-90 391 92)">I6</text>
+  <text x="405" y="92" text-anchor="end" font-size="12" transform="translate(5,0) rotate(-90 405 92)">I7</text>
+  <text x="418" y="92" text-anchor="end" font-size="12" transform="translate(5,0) rotate(-90 418 92)">I8</text>
+
+  <use href="#typical-term4-orange-pins" x="490" y="33.5" width="65" height="52.9"/>
+  <text x="502" y="92" text-anchor="end" font-size="12" transform="translate(5,0) rotate(-90 502 92)">AI1</text>
+  <text x="516" y="92" text-anchor="end" font-size="12" transform="translate(5,0) rotate(-90 516 92)">AI2</text>
+  <text x="529" y="92" text-anchor="end" font-size="12" transform="translate(5,0) rotate(-90 529 92)">AI3</text>
+  <text x="543" y="92" text-anchor="end" font-size="12" transform="translate(5,0) rotate(-90 543 92)">AI4</text>
+
+  <!-- ===================== unten links: Power Supply, Link, Tree ===================== -->
+  <use href="#typical-dc2" x="55" y="275" width="34" height="50"/>
+  <text x="64" y="269" text-anchor="start" font-size="12" transform="translate(4,0) rotate(-90 64 269)">+24V</text>
+  <text x="80" y="269" text-anchor="start" font-size="12" transform="translate(4,0) rotate(-90 80 269)">GND</text>
+
+  <use href="#typical-link" x="99" y="275" width="34" height="50"/>
+  <text x="108" y="269" text-anchor="start" font-size="12" transform="translate(4,0) rotate(-90 108 269)">BU</text>
+  <text x="124" y="269" text-anchor="start" font-size="12" transform="translate(4,0) rotate(-90 124 269)">WH</text>
+
+  <use href="#typical-tree" x="143" y="275" width="34" height="50"/>
+  <text x="152" y="269" text-anchor="start" font-size="12" transform="translate(4,0) rotate(-90 152 269)">GN</text>
+  <text x="168" y="269" text-anchor="start" font-size="12" transform="translate(4,0) rotate(-90 168 269)">WH</text>
+
+  <!-- ===================== unten rechts: 2x 8er rote Buchse, rechtsbuendig ===================== -->
+  <use href="#typical-term8-red" x="276" y="275" width="167" height="58"/>
+  <text x="298" y="269" text-anchor="start" font-size="12" transform="rotate(-90 298 269)">Q1</text>
+  <text x="339" y="269" text-anchor="start" font-size="12" transform="rotate(-90 339 269)">Q2</text>
+  <text x="380" y="269" text-anchor="start" font-size="12" transform="rotate(-90 380 269)">Q3</text>
+  <text x="421" y="269" text-anchor="start" font-size="12" transform="rotate(-90 421 269)">Q4</text>
+
+  <use href="#typical-term8-red" x="463" y="275" width="167" height="58"/>
+  <text x="485" y="269" text-anchor="start" font-size="12" transform="rotate(-90 485 269)">Q5</text>
+  <text x="526" y="269" text-anchor="start" font-size="12" transform="rotate(-90 526 269)">Q6</text>
+  <text x="567" y="269" text-anchor="start" font-size="12" transform="rotate(-90 567 269)">Q7</text>
+  <text x="608" y="269" text-anchor="start" font-size="12" transform="rotate(-90 608 269)">Q8</text>
+
+</svg>
