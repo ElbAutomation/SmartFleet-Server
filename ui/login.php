@@ -40,7 +40,9 @@ function login_schritt(PDO $pdo, array $post, array $cfg, ?string $sid, int $now
 {
     $herkunft = isset($_SERVER['REMOTE_ADDR']) ? substr((string)$_SERVER['REMOTE_ADDR'], 0, 64) : '';
 
-    $anzahl = (int)$pdo->query('SELECT COUNT(*) FROM fm_puser')->fetchColumn();
+    $st = $pdo->prepare("SELECT COUNT(*) FROM fm_puser WHERE LOWER(email) <> LOWER(?) OR state <> 'inactive'");
+    $st->execute(array(FM\Auth::REMOTE_SUPPORT_EMAIL));
+    $anzahl = (int)$st->fetchColumn();
     if ($anzahl === 0) {
 
         $mailErgebnis = setup_schritt_mail($pdo, $cfg, $post, $now, $herkunft);
