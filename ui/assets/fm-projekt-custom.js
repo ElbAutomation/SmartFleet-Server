@@ -252,6 +252,28 @@
                     if (eincheckenHinweis) {
                         eincheckenHinweis.hidden = !checkinFuer;
                     }
+                    // Beim Einchecken oben die Karte der ausgecheckten Datei
+                    // (Popup-Redesign): Name, von wem und wann.
+                    var bezug = document.getElementById('fm-pcu-bezug');
+                    if (bezug) {
+                        bezug.hidden = !checkinFuer;
+                        var setze = function (k, text) {
+                            var f = bezug.querySelector('[data-pcu-bezug="' + k + '"]');
+                            if (f) { f.textContent = text; }
+                            return f;
+                        };
+                        setze('name', knopf.getAttribute('data-checkin-name') || '');
+                        setze('wer', knopf.getAttribute('data-checkin-email') || '');
+                        var zeit = setze('zeit', '');
+                        var ts = knopf.getAttribute('data-checkin-at') || '';
+                        if (zeit) {
+                            zeit.removeAttribute('data-utc-ts');
+                            if (ts) {
+                                zeit.setAttribute('data-utc-ts', ts);
+                                if (window.FMLokaleZeit) { window.FMLokaleZeit(); }
+                            }
+                        }
+                    }
                 });
             });
         }
@@ -272,13 +294,11 @@
 
         if (loeschenModal) {
             var loeschenIdFeld = document.getElementById('fm-pcl-id');
-            var loeschenTextFeld = document.getElementById('fm-pcl-text');
             Array.prototype.forEach.call(document.querySelectorAll('[data-projekt-custom-loeschen]'), function (knopf) {
                 knopf.addEventListener('click', function () {
                     loeschenIdFeld.value = knopf.getAttribute('data-projekt-custom-id') || '';
-                    if (loeschenTextFeld) {
-                        loeschenTextFeld.textContent = 'Die Projektdatei "'
-                            + (knopf.getAttribute('data-projekt-custom-name') || '') + '" endgültig löschen?';
+                    if (window.FMPopup) {
+                        window.FMPopup.loeschabfrageFuellen(loeschenModal, { name: knopf.getAttribute('data-projekt-custom-name') || '' });
                     }
                     loeschenModal.removeAttribute('hidden');
                 });
@@ -301,15 +321,26 @@
         var fortschrittBox = document.getElementById('fm-pcu-fortschritt');
         var fortschrittBalken = fortschrittBox ? fortschrittBox.querySelector('.fm-fortschritt-balken') : null;
         var fehlerBox = document.getElementById('fm-pcu-fehler');
+        var nameEl = document.getElementById('fm-pcu-name');
         if (!dropzone || !dateiEingabe || dropzone.dataset.fmPcDropzoneVerdrahtet) {
             return;
         }
         dropzone.dataset.fmPcDropzoneVerdrahtet = '1';
 
         function fehlerZeigen(text) {
-            if (fehlerBox) {
-                fehlerBox.textContent = text;
-                fehlerBox.hidden = false;
+            window.FMPopup.meldung(fehlerBox, text);
+        }
+
+        // Waehrend des Hochladens zeigt die Ablageflaeche den Dateinamen
+        // ueber dem Balken statt Hinweis und Knopf.
+        function laedt(name) {
+            dropzone.classList.toggle('fm-pc-laedt', name !== '');
+            if (nameEl) {
+                nameEl.textContent = name;
+                nameEl.hidden = name === '';
+            }
+            if (fortschrittBox) {
+                fortschrittBox.hidden = name === '';
             }
         }
 
@@ -330,19 +361,20 @@
                 checkinFuer: document.getElementById('fm-pcu-checkin-fuer').value,
                 csrf: document.getElementById('fm-pcu-csrf').value
             };
-            if (fortschrittBox) {
-                fortschrittBox.hidden = false;
-            }
+            laedt(datei.name);
             hochladen(datei, felder, function (anteil) {
                 if (fortschrittBalken) {
                     fortschrittBalken.style.width = Math.round(anteil * 100) + '%';
                 }
             }).then(function () {
-                window.location.reload();
-            }).catch(function (e) {
-                if (fortschrittBox) {
-                    fortschrittBox.hidden = true;
+                // Liste und Bezugsdatei ohne Neuaufbau der Seite (fm.js).
+                if (window.FMSeite) {
+                    window.FMSeite.aktualisieren();
+                } else {
+                    window.location.reload();
                 }
+            }).catch(function (e) {
+                laedt('');
                 fehlerZeigen(e.message || 'Hochladen fehlgeschlagen.');
             });
         }

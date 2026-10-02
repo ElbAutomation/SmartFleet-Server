@@ -40,6 +40,74 @@ final class Lang
         return $args ? vsprintf($text, $args) : $text;
     }
 
+    public static function fuerAnfrage(string $sprache): void
+    {
+        if (isset(self::SPRACHEN[$sprache])) {
+            self::$aktuelleSprache = $sprache;
+        }
+    }
+
+    public static function mitSprache(string $sprache, callable $fn)
+    {
+        $vorher = self::$aktuelleSprache;
+        self::$aktuelleSprache = isset(self::SPRACHEN[$sprache]) ? $sprache : self::STANDARD;
+        try {
+            return $fn();
+        } finally {
+            self::$aktuelleSprache = $vorher;
+        }
+    }
+
+    public static function fuerAdresse(\PDO $pdo, string $email, ?string $rueckfall = null): string
+    {
+        $rueckfall = ($rueckfall !== null && isset(self::SPRACHEN[$rueckfall])) ? $rueckfall : self::STANDARD;
+        $st = $pdo->prepare('SELECT sprache FROM fm_puser WHERE LOWER(email) = ? AND sprache IS NOT NULL ORDER BY id LIMIT 1');
+        $st->execute(array(mb_strtolower(trim($email), 'UTF-8')));
+        $s = $st->fetchColumn();
+        return ($s !== false && isset(self::SPRACHEN[(string)$s])) ? (string)$s : $rueckfall;
+    }
+
+    public static function ausBrowser(string $kopf, string $rueckfall = 'en'): string
+    {
+        $beste = null;
+        $besteQ = 0.0;
+        foreach (explode(',', $kopf) as $teil) {
+            $stuecke = explode(';', trim($teil));
+            $tag = strtolower(trim($stuecke[0]));
+            $code = substr($tag, 0, 2);
+            if ($tag === '' || !isset(self::SPRACHEN[$code]) || (strlen($tag) > 2 && $tag[2] !== '-')) {
+                continue;
+            }
+            $q = 1.0;
+            for ($i = 1; $i < count($stuecke); $i++) {
+                if (preg_match('/^\s*q\s*=\s*([01](?:\.\d{0,3})?)\s*$/i', $stuecke[$i], $m) === 1) {
+                    $q = (float)$m[1];
+                }
+            }
+            if ($q > $besteQ) {
+                $beste = $code;
+                $besteQ = $q;
+            }
+        }
+        return $beste !== null ? $beste : (isset(self::SPRACHEN[$rueckfall]) ? $rueckfall : self::STANDARD);
+    }
+
+    public static function tIn(string $sprache, string $schluessel): string
+    {
+        return self::mitSprache($sprache, function () use ($schluessel) {
+            return self::t($schluessel);
+        });
+    }
+
+    public static function spracheSetzen(\PDO $pdo, int $userId, string $sprache): bool
+    {
+        if (!isset(self::SPRACHEN[$sprache])) {
+            return false;
+        }
+        $pdo->prepare('UPDATE fm_puser SET sprache = ? WHERE id = ?')->execute(array($sprache, $userId));
+        return true;
+    }
+
     private static function laden(string $sprache): array
     {
         if (isset(self::$cache[$sprache])) {

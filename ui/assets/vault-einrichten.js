@@ -49,6 +49,14 @@
     return { ok: bits >= SCHWELLE_BIT, grund: bits >= SCHWELLE_BIT ? '' : 'schwach', bits: bits };
   }
 
+  // Staerkebalken (Popup-Redesign): Anteil bis 80 Bit, Stufe ab der
+  // Schwelle "stark", darunter ab 30 Bit "mittel".
+  function staerkeStufe(bits, leer) {
+    if (leer) { return { anteil: 0, stufe: 'leer' }; }
+    var anteil = Math.min(100, Math.round(bits / 80 * 100));
+    return { anteil: anteil, stufe: bits >= SCHWELLE_BIT ? 'stark' : (bits >= 30 ? 'mittel' : 'schwach') };
+  }
+
   // Reihenfolge wie beim Passwort-Aendern: erst Uebereinstimmung, dann Staerke.
   function pruefen(pw, pw2, zx) {
     if (!pw) { return { ok: false, code: 'leer' }; }
@@ -88,9 +96,25 @@
       var i = f.parentNode && f.parentNode.querySelector ? f.parentNode.querySelector('.fm-status-icon') : null;
       if (i) { i.setAttribute('data-status', z); }
     }
+    // Staerkebalken unter dem Feld (abh.staerkeAnzeige: Element mit
+    // [data-vault-staerke-balken] und [data-vault-staerke-text];
+    // abh.staerkeTexte: { stark, schwach } mit %d fuer die Bits).
+    var sa = (abh && abh.staerkeAnzeige) || null;
+    var stx = (abh && abh.staerkeTexte) || {};
+    function balken(bits, leer) {
+      if (!sa) { return; }
+      var s = staerkeStufe(bits, leer);
+      var b = sa.querySelector('[data-vault-staerke-balken]');
+      var t = sa.querySelector('[data-vault-staerke-text]');
+      sa.setAttribute('data-stufe', s.stufe);
+      if (b) { b.style.width = s.anteil + '%'; }
+      if (t) { t.textContent = leer ? '' : String(s.stufe === 'stark' ? (stx.stark || '') : (stx.schwach || '')).replace('%d', String(Math.round(bits))); }
+    }
     function aktualisieren() {
-      if (feld.value === '') { setze(feld, 'leer'); setze(feld2, 'leer'); return; }
-      setze(feld, st(feld.value).ok ? 'gueltig' : 'ungueltig');
+      if (feld.value === '') { setze(feld, 'leer'); setze(feld2, 'leer'); balken(0, true); return; }
+      var ergebnis = st(feld.value);
+      balken(ergebnis.bits || 0, false);
+      setze(feld, ergebnis.ok ? 'gueltig' : 'ungueltig');
       setze(feld2, (feld2.value !== '' && feld2.value === feld.value) ? 'gueltig' : 'ungueltig');
     }
     function maskieren() { feld.type = 'password'; feld2.type = 'password'; }
@@ -123,6 +147,11 @@
         feld.value = v; feld2.value = v;
         feld.type = 'text'; feld2.type = 'text';
         aktualisieren();
+        // Popup-Bausteine (popup.js) werten bei input aus: "Wiederholen"
+        // wird frei, der Fussknopf auch.
+        if (feld.dispatchEvent && typeof global.Event === 'function') {
+          feld.dispatchEvent(new global.Event('input', { bubbles: true }));
+        }
       });
     }
     aktualisieren();
@@ -139,6 +168,8 @@
     var g = global;
     if (!karte || !g.getComputedStyle) { return; }
     karte.style.minHeight = '';
+    // Popup-Bausteine: feste Hoehe, keine Reserve (Popup-Regeln).
+    if (karte.classList && karte.classList.contains('fm-pop')) { return; }
     var cs = g.getComputedStyle(karte);
     var reserve = parseFloat(cs.getPropertyValue('--fm-vault-reserve')) || 0;
     var h = karte.getBoundingClientRect().height;
@@ -150,7 +181,7 @@
 
   var api = {
     SCHWELLE_BIT: SCHWELLE_BIT, KDF_RUNDEN: KDF_RUNDEN,
-    vorschlag: vorschlag, staerke: staerke, pruefen: pruefen, einrichten: einrichten, zufallsindex: zufallsindex, pwAnzeige: pwAnzeige, meldungsplatz: meldungsplatz
+    vorschlag: vorschlag, staerke: staerke, staerkeStufe: staerkeStufe, pruefen: pruefen, einrichten: einrichten, zufallsindex: zufallsindex, pwAnzeige: pwAnzeige, meldungsplatz: meldungsplatz
   };
   global.FMVaultEinrichten = api;
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; }
@@ -169,19 +200,22 @@
   var formular = modal.querySelector('form');
   var knopfSenden = modal.querySelector('[data-vault-senden]');
   var siteId = '', erledigt = false;
-  var anzeige = pwAnzeige(feld, feld2, modal.querySelector('[data-vault-vorschlag]'), { kopierKnopf: modal.querySelector('[data-vault-kopieren]') });
+  var anzeige = pwAnzeige(feld, feld2, modal.querySelector('[data-vault-vorschlag]'), {
+    kopierKnopf: modal.querySelector('[data-vault-kopieren]'),
+    staerkeAnzeige: modal.querySelector('[data-vault-staerke]'),
+    staerkeTexte: { stark: L('staerke-stark'), schwach: L('staerke-schwach') }
+  });
 
   function L(name) { return modal.getAttribute('data-l-' + name) || name; }
   function meldung(text, fehler) {
-    status.textContent = text || '';
-    status.className = 'fm-banner ' + (fehler ? 'fm-banner-danger' : 'fm-banner-info');
-    if (text) { status.removeAttribute('hidden'); } else { status.setAttribute('hidden', 'hidden'); }
+    window.FMPopup.meldung(status, text, fehler ? 'danger' : 'info');
   }
   function leeren() { anzeige.zuruecksetzen(); }
   function schliessen() {
     modal.setAttribute('hidden', 'hidden');
     leeren();
-    if (erledigt) { global.location.reload(); }
+    // Tabelle und Knoepfe zeigen danach den Tresor - ohne Neuaufbau (fm.js).
+    if (erledigt) { if (global.FMSeite) { global.FMSeite.aktualisieren(); } else { global.location.reload(); } }
   }
 
   Array.prototype.forEach.call(doc.querySelectorAll('[data-vault-einrichten]'), function (k) {

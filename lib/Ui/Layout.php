@@ -15,9 +15,11 @@ use FM\Rollen;
 use FM\Auth;
 use FM\Totp;
 
+require_once __DIR__ . '/Popup.php';
 require_once __DIR__ . '/../Session.php';
 require_once __DIR__ . '/../Rollen.php';
 require_once __DIR__ . '/../Lang.php';
+require_once __DIR__ . '/../Version.php';
 require_once __DIR__ . '/../Auth.php';
 require_once __DIR__ . '/../Totp.php';
 
@@ -25,6 +27,8 @@ final class Layout
 {
 
     const SID_COOKIE = 'fm_sid';
+
+    private static $updateHinweis = '';
 
     const THEME_COOKIE = 'fm_theme';
 
@@ -34,11 +38,11 @@ final class Layout
         'settings'   => array('lang' => 'nav.einstellungen', 'mindestrolle' => 'inhaber'),
     );
 
-    public static function funktionHinweise(bool $lizenzOk, bool $rolleOk, string $mindestRolle): string
+    public static function funktionHinweise(bool $lizenzOk, bool $rolleOk, string $mindestRolle, string $lizenzSchluessel = 'lizenz.nur_gold'): string
     {
         $html = '';
         if (!$lizenzOk) {
-            $html .= '<div class="fm-banner fm-banner-info">' . self::esc(\FM\Lang::t('lizenz.nur_gold')) . '</div>' . "\n";
+            $html .= '<div class="fm-banner fm-banner-info">' . self::esc(\FM\Lang::t($lizenzSchluessel)) . '</div>' . "\n";
         }
         if (!$rolleOk) {
             $html .= '<div class="fm-banner fm-banner-info">'
@@ -104,6 +108,21 @@ final class Layout
         return $mtime !== false ? (string)$mtime : '0';
     }
 
+    public static function spracheCookie(string $sprache): void
+    {
+        if (!isset(Lang::SPRACHEN[$sprache]) || headers_sent()) {
+            return;
+        }
+        setcookie(Lang::COOKIE, $sprache, array(
+            'expires'  => time() + 31536000,
+            'path'     => '/',
+            'httponly' => true,
+            'samesite' => 'Lax',
+            'secure'   => isset($_SERVER['HTTPS']),
+        ));
+        $_COOKIE[Lang::COOKIE] = $sprache;
+    }
+
     public static function head(
         string $titel,
         string $aktiv,
@@ -114,13 +133,23 @@ final class Layout
         ?array $kontoFlash = null,
         bool $remoteSupportAktiv = false,
         ?array $securityCfg = null,
-        bool $ohneKopf = false
+        bool $ohneKopf = false,
+        string $elementBanner = '',
+        string $eigenerKopf = ''
     ): string {
         $theme = self::currentTheme();
         $bodyClass = ($theme === 'dark') ? ' class="fm-dark"' : '';
         $bodyAttrs = $bodyClass . ($autoReload ? ' data-auto-reload="15"' : '');
         $email = isset($user['email']) ? (string)$user['email'] : '';
         $eigeneId = isset($user['id']) ? (int)$user['id'] : 0;
+
+        if (isset($user['sprache']) && is_string($user['sprache']) && isset(Lang::SPRACHEN[$user['sprache']])) {
+            Lang::fuerAnfrage($user['sprache']);
+            $cookie = isset($_COOKIE[Lang::COOKIE]) ? (string)$_COOKIE[Lang::COOKIE] : '';
+            if ($cookie !== $user['sprache']) {
+                self::spracheCookie($user['sprache']);
+            }
+        }
         $sprache = Lang::aktuell();
 
         $html = '<!DOCTYPE html>' . "\n";
@@ -132,9 +161,12 @@ final class Layout
         $html .= '<title>' . self::esc($titel) . ' - SmartFleet</title>' . "\n";
         $html .= '<link rel="stylesheet" href="assets/fm.css?v=' . self::assetVersion('fm.css') . '">' . "\n";
         $html .= '<script src="assets/fm.js?v=' . self::assetVersion('fm.js') . '" defer></script>' . "\n";
+        $html .= '<script src="assets/popup.js?v=' . self::assetVersion('popup.js') . '" defer></script>' . "\n";
         $html .= $extraHead;
         $html .= '</head>' . "\n";
         $html .= '<body' . $bodyAttrs . '>' . "\n";
+
+        $html .= '<template id="fm-icon-x">' . self::iconX() . '</template>' . "\n";
 
         $kontoOffen = ($kontoFlash !== null) && !empty($kontoFlash['offen']);
         if (!$ohneKopf) {
@@ -178,10 +210,21 @@ final class Layout
         $html .= '</div>' . "\n";
         $html .= '</header>' . "\n";
 
+        if ($elementBanner !== '') {
+            $html .= $elementBanner;
+        }
+
         $html .= self::eigenesKontoModal($user, $kontoOffen ? $kontoFlash : null, $securityCfg);
         }
 
+        if ($eigenerKopf !== '') {
+            $html .= $eigenerKopf;
+        }
+
         $html .= '<main class="fm-main">' . "\n";
+        if (!$ohneKopf) {
+            $html .= self::$updateHinweis;
+        }
         if (!$ohneKopf && $kontoFlash !== null && !$kontoOffen) {
             $banner = self::kontoMsgBanner(isset($kontoFlash['msg']) ? (string)$kontoFlash['msg'] : '');
             if ($banner['text'] !== '') {
@@ -261,49 +304,60 @@ final class Layout
 
         $fehlerImSchritt = ($schritt !== '' && $fehlertext !== '');
 
-        $html = '<div class="fm-modal-overlay" id="fm-eigenes-konto-modal"' . ($flash !== null ? '' : ' hidden') . '>' . "\n";
-        $html .= '<div class="fm-modal-karte fm-modal-karte-breit" role="dialog" aria-modal="true">' . "\n";
-        $html .= '<button type="button" class="fm-modal-schliessen" data-modal-schliessen '
-            . 'aria-label="' . self::esc(Lang::t('kopf.schliessen')) . '"></button>' . "\n";
-        $html .= '<h3 class="fm-modal-titel">' . self::esc(Lang::t('kopf.mein_konto')) . '</h3>' . "\n";
+        $pwFehler = $flash !== null && isset($flash['msg'])
+            && in_array((string)$flash['msg'], array('passwort_zu_kurz', 'passwort_wiederholung', 'aktuelles_passwort'), true);
+        $aktiv = $pwFehler ? 'passwort' : 'profil';
+        $gespeicherteAdresse = isset($user['email']) ? (string)$user['email'] : '';
 
-        if ($fehlertext !== '' && !$fehlerImSchritt) {
-            $html .= '<div class="fm-banner ' . $fehlerKlasse . '" id="fm-ek-fehler">' . self::esc($fehlertext) . '</div>' . "\n";
-        }
+        $meldung = ($fehlertext !== '' && !$fehlerImSchritt)
+            ? '<div class="fm-banner ' . $fehlerKlasse . '" id="fm-ek-fehler">' . self::esc($fehlertext) . '</div>'
+            : '';
+        $html = '';
 
         if ($schritt === '') {
+            $html .= Popup::reiter('konto', array(
+                'profil' => array(Lang::t('kopf.reiter_profil'), Popup::icon('person')),
+                'passwort' => array(Lang::t('kopf.reiter_passwort'), Popup::icon('schluessel')),
+                'zweifaktor' => array(Lang::t('kopf.reiter_zweifaktor'), Popup::icon('schild')),
+            ), $aktiv);
 
             $html .= '<form id="fm-ek-form" method="post" action="settings.php" class="fm-form-row">' . "\n";
             $html .= '<input type="hidden" name="aktion" value="eigenes_konto_bearbeiten">' . "\n";
             $html .= '<input type="hidden" name="csrf" value="' . self::esc($csrf) . '">' . "\n";
             $html .= '<input type="hidden" name="zurueck" class="fm-ek-zurueck" value="">' . "\n";
-            $html .= '<label class="fm-form-label"><span class="fm-form-label-text">' . self::esc(Lang::t('kopf.name')) . '</span>'
-                . '<span class="fm-form-control"><input type="text" name="name" value="' . self::esc($name) . '"></span></label>' . "\n";
-            $html .= '<label class="fm-form-label"><span class="fm-form-label-text">E-Mail</span>'
-                . '<span class="fm-form-control"><input type="email" name="email" value="' . self::esc($email) . '"'
-                . ($istRemoteSupport ? ' readonly' : '') . ' required></span></label>' . "\n";
+            $profil = Popup::zeile(Lang::t('kopf.name'), '<input type="text" name="name" value="' . self::esc($name) . '">');
+            $profil .= Popup::zeile('E-Mail', '<input type="email" name="email" id="fm-ek-email" value="' . self::esc($email) . '"'
+                . ($istRemoteSupport ? ' readonly' : '') . ' required data-pop-pflicht>', array('pflicht' => true));
+
+            $spracheWahl = (isset($user['sprache']) && is_string($user['sprache']) && isset(Lang::SPRACHEN[$user['sprache']]))
+                ? $user['sprache'] : Lang::aktuell();
+            $optionen = '';
+            foreach (Lang::SPRACHEN as $code => $anzeige) {
+                $optionen .= '<option value="' . self::esc($code) . '"' . ($code === $spracheWahl ? ' selected' : '') . '>'
+                    . self::esc($anzeige) . '</option>';
+            }
+            $profil .= Popup::zeile(Lang::t('kopf.sprache'), '<select name="sprache">' . $optionen . '</select>');
 
             if ($mfa === 'totp') {
-                $html .= '<label class="fm-form-label"><span class="fm-form-label-text">'
-                    . self::esc(Lang::t('kopf.zwei_faktor_code')) . '</span>'
-                    . '<span class="fm-form-control"><input type="text" name="zwei_faktor_code" autocomplete="one-time-code"></span></label>' . "\n";
-                $html .= '<span class="fm-form-help">' . self::esc(Lang::t('kopf.zwei_faktor_code_hilfe_totp')) . '</span>' . "\n";
+                $profil .= Popup::zeile(Lang::t('kopf.zwei_faktor_code'),
+                    '<input type="text" name="zwei_faktor_code" autocomplete="one-time-code">',
+                    array('attr' => ' data-pop-wenn="fm-ek-email!=' . self::esc($gespeicherteAdresse) . '"'));
             }
-            $html .= '<label class="fm-form-label"><span class="fm-form-label-text">' . self::esc(Lang::t('kopf.aktuelles_passwort')) . '</span>'
-                . '<span class="fm-form-control"><input type="password" name="aktuelles" autocomplete="current-password"></span></label>' . "\n";
-            $html .= '<span class="fm-form-help">' . self::esc(Lang::t('kopf.aktuelles_passwort_hilfe')) . '</span>' . "\n";
-            $html .= '<label class="fm-form-label"><span class="fm-form-label-text">' . self::esc(Lang::t('kopf.neues_passwort')) . '</span>'
-                . '<span class="fm-eingabe-mit-status">'
-                . '<input type="password" name="neues_passwort" id="fm-ek-pw" autocomplete="new-password">'
-                . '<span class="fm-status-icon" aria-hidden="true"></span>'
-                . '</span></label>' . "\n";
-            $html .= '<span class="fm-form-help">' . self::esc(Lang::t('kopf.leer_unveraendert')) . ', mind. ' . Auth::MIN_LEN
-                . ' Zeichen</span>' . "\n";
-            $html .= '<label class="fm-form-label"><span class="fm-form-label-text">' . self::esc(Lang::t('kopf.passwort_wiederholen')) . '</span>'
-                . '<span class="fm-eingabe-mit-status">'
+            $pw = Popup::zeile(Lang::t('kopf.neues_passwort'), '<span class="fm-pop-kombi"><span class="fm-eingabe-mit-status">'
+                . '<input type="password" name="neues_passwort" id="fm-ek-pw" autocomplete="new-password" placeholder="'
+                . self::esc(Lang::t('kopf.passwort_mindestens', Auth::MIN_LEN)) . '">'
+                . '<span class="fm-status-icon" aria-hidden="true"></span></span>'
+                . Popup::passwortKnoepfe('fm-ek-pw', 'fm-ek-pw-wdh') . '</span>');
+            $pw .= Popup::zeile(Lang::t('kopf.passwort_wiederholen'), '<span class="fm-pop-kombi"><span class="fm-eingabe-mit-status">'
                 . '<input type="password" name="neues_passwort_wdh" id="fm-ek-pw-wdh" autocomplete="new-password">'
-                . '<span class="fm-status-icon" aria-hidden="true"></span>'
-                . '</span></label>' . "\n";
+                . '<span class="fm-status-icon" aria-hidden="true"></span></span>' . Popup::knopfPlatz(2) . '</span>',
+                array('attr' => ' data-pop-sperre="fm-ek-pw="'));
+
+            $pw .= Popup::zeile(Lang::t('kopf.aktuelles_passwort'),
+                '<input type="password" name="aktuelles" autocomplete="current-password" data-pop-pflicht>',
+                array('pflicht' => true, 'attr' => ' data-pop-wenn="fm-ek-pw"'));
+            $html .= Popup::reiterInhalt('konto', 'profil', $profil, $aktiv === 'profil');
+            $html .= Popup::reiterInhalt('konto', 'passwort', $pw, $aktiv === 'passwort');
             $html .= '</form>' . "\n";
         }
 
@@ -326,7 +380,7 @@ final class Layout
             $html .= '<label class="fm-form-label"><span class="fm-form-label-text">' . self::esc(Lang::t('kopf.zwei_faktor_code_app')) . '</span>'
                 . '<span class="fm-form-control"><input type="text" name="code" autocomplete="one-time-code" required></span></label>' . "\n";
             $html .= '</form>' . "\n";
-            $html .= '<button type="submit" form="fm-ek-schritt-form" class="fm-btn">' . self::esc(Lang::t('kopf.bestaetigen')) . '</button>' . "\n";
+            $html .= Popup::fuss('<button type="submit" form="fm-ek-schritt-form" class="fm-btn">' . self::esc(Lang::t('kopf.bestaetigen')) . '</button>');
         } elseif ($schritt === 'email_code') {
             $html .= '<p>' . self::esc(Lang::t('kopf.zwei_faktor_code_gesendet')) . '</p>' . "\n";
             if ($fehlerImSchritt) {
@@ -340,7 +394,7 @@ final class Layout
             $html .= '<label class="fm-form-label"><span class="fm-form-label-text">' . self::esc(Lang::t('kopf.zwei_faktor_code_mail')) . '</span>'
                 . '<span class="fm-form-control"><input type="text" name="code" autocomplete="one-time-code" required></span></label>' . "\n";
             $html .= '</form>' . "\n";
-            $html .= '<button type="submit" form="fm-ek-schritt-form" class="fm-btn">' . self::esc(Lang::t('kopf.bestaetigen')) . '</button>' . "\n";
+            $html .= Popup::fuss('<button type="submit" form="fm-ek-schritt-form" class="fm-btn">' . self::esc(Lang::t('kopf.bestaetigen')) . '</button>');
         } elseif ($schritt === 'email_aendern_code') {
 
             $html .= '<p>' . self::esc(Lang::t('kopf.email_aendern_code_gesendet')) . '</p>' . "\n";
@@ -354,8 +408,9 @@ final class Layout
             $html .= '<label class="fm-form-label"><span class="fm-form-label-text">' . self::esc(Lang::t('kopf.zwei_faktor_code_mail')) . '</span>'
                 . '<span class="fm-form-control"><input type="text" name="code" autocomplete="one-time-code" required></span></label>' . "\n";
             $html .= '</form>' . "\n";
-            $html .= '<button type="submit" form="fm-ek-schritt-form" class="fm-btn">' . self::esc(Lang::t('kopf.bestaetigen')) . '</button>' . "\n";
+            $html .= Popup::fuss('<button type="submit" form="fm-ek-schritt-form" class="fm-btn">' . self::esc(Lang::t('kopf.bestaetigen')) . '</button>');
         } else {
+            $zfAnfang = strlen($html);
 
             $html .= '<form method="post" action="settings.php" class="fm-form-row">' . "\n";
             $html .= '<input type="hidden" name="csrf" value="' . self::esc($csrf) . '">' . "\n";
@@ -377,30 +432,32 @@ final class Layout
                 }
             } elseif ($mfa === 'email' && $erzwungen) {
 
-                $html .= '<span>' . self::esc(Lang::t('kopf.status_aktiv_email')) . '</span>';
+                $html .= '<span>' . self::esc(Lang::t('kopf.status_aktiv_email_pflicht')) . '</span>';
             } else {
                 $html .= '<span>' . self::esc($mfa === 'email' ? Lang::t('kopf.status_aktiv_email') : Lang::t('kopf.status_aktiv_totp')) . '</span> '
                     . '<button type="submit" name="aktion" value="mfa_deaktivieren" class="fm-btn-ghost">'
                     . self::esc(Lang::t('kopf.zweiten_faktor_abschalten')) . '</button>';
             }
             $html .= '</span></label>' . "\n";
-            if ($mfa === 'email' && $erzwungen) {
-                $html .= '<span class="fm-form-help">' . self::esc(Lang::t('kopf.zwei_faktor_erzwungen_hinweis')) . '</span>' . "\n";
-            }
             $html .= '</form>' . "\n";
+            $html = substr($html, 0, $zfAnfang)
+                . Popup::reiterInhalt('konto', 'zweifaktor', substr($html, $zfAnfang), $aktiv === 'zweifaktor');
         }
 
         if ($schritt === '') {
-            $html .= '<button type="submit" form="fm-ek-form" class="fm-btn">' . self::esc(Lang::t('kopf.speichern')) . '</button>' . "\n";
+            $html .= '<div class="fm-modal-speichern-zeile" data-pop-nur-reiter="konto:profil,konto:passwort"'
+                . ($aktiv === 'zweifaktor' ? ' hidden' : '') . '>'
+                . '<button type="submit" form="fm-ek-form" class="fm-btn" data-pop-absenden>' . self::esc(Lang::t('kopf.speichern')) . '</button></div>' . "\n";
         }
         $html .= self::passwortPruefungSkript('fm-ek-pw', 'fm-ek-pw-wdh', Auth::MIN_LEN, true);
 
-        $html .= '</div>' . "\n";
-        $html .= '</div>' . "\n";
-        return $html;
+        return Popup::karte('fm-eigenes-konto-modal', Lang::t('kopf.mein_konto'), $html, '', array(
+            'offen' => $flash !== null,
+            'meldung' => $meldung,
+        ));
     }
 
-    private static function kopierenKnopf(string $zielId): string
+    public static function kopierenKnopf(string $zielId): string
     {
         return '<button type="button" class="fm-btn-icon" data-copy-target="' . self::esc($zielId) . '" '
             . 'title="Kopieren" aria-label="In die Zwischenablage kopieren">'
@@ -488,6 +545,8 @@ final class Layout
     public static function foot(): string
     {
         $html = '</main>' . "\n";
+
+        $html .= '<footer class="fm-version">SmartFleet ' . self::esc(\FM\Version::aktuell()) . '</footer>' . "\n";
         $html .= '</body>' . "\n";
         $html .= '</html>' . "\n";
         return $html;
@@ -527,6 +586,14 @@ final class Layout
         if (!self::sessionOk($chk)) {
             header('Location: login.php');
             exit;
+        }
+
+        try {
+            require_once __DIR__ . '/UpdateHinweis.php';
+            self::$updateHinweis = UpdateHinweis::html($pdo, (int)$chk['user_id'],
+                isset($_COOKIE['fm_upd_weg']) ? (string)$_COOKIE['fm_upd_weg'] : '');
+        } catch (\Throwable $e) {
+            self::$updateHinweis = '';
         }
         return $chk;
     }
@@ -639,9 +706,48 @@ final class Layout
         return self::aktionIconSvg('<path d="M12 21V9"/><path d="M7 14l5-5 5 5"/><path d="M4 5h16"/>');
     }
 
+    public static function iconKamera(): string
+    {
+        return self::aktionIconSvg(
+            '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>'
+            . '<circle cx="12" cy="13" r="4"/>'
+        );
+    }
+
+    public static function iconBereichZoom(): string
+    {
+        return self::aktionIconSvg('<rect x="3" y="3" width="18" height="18" rx="1" stroke-dasharray="3 3"/>');
+    }
+
     public static function iconUndo(): string
     {
         return self::aktionIconSvg('<path d="M3 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L3 10"/>');
+    }
+
+    public static function iconAktualisieren(): string
+    {
+        return self::aktionIconSvg(
+            '<path d="M23 4v6h-6"/><path d="M1 20v-6h6"/>'
+            . '<path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10"/>'
+            . '<path d="M20.49 15a9 9 0 0 1-14.85 3.36L1 14"/>'
+        );
+    }
+
+    public static function iconTeilen(): string
+    {
+        return self::aktionIconSvg(
+            '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>'
+            . '<polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/>'
+        );
+    }
+
+    public static function iconSanduhr(): string
+    {
+        return self::aktionIconSvg(
+            '<path d="M6 3h12"/><path d="M6 21h12"/>'
+            . '<path d="M6 3c0 5 5 5 5 9c0 4-5 4-5 9"/>'
+            . '<path d="M18 3c0 5-5 5-5 9c0 4 5 4 5 9"/>'
+        );
     }
 
     public static function iconTrash(): string
@@ -687,6 +793,65 @@ final class Layout
         );
     }
 
+    public static function iconChevronUnten(): string
+    {
+        return self::aktionIconSvg('<path d="M6 9l6 6 6-6"/>');
+    }
+
+    public static function iconPlus(): string
+    {
+        return self::aktionIconSvg('<path d="M12 5v14"/><path d="M5 12h14"/>');
+    }
+
+    public static function iconBild(): string
+    {
+        return self::aktionIconSvg(
+            '<rect x="3" y="4" width="18" height="16" rx="2"/>'
+            . '<circle cx="8.5" cy="9.5" r="1.5"/>'
+            . '<path d="M21 16l-5-5-6 6-3-3-4 4"/>'
+        );
+    }
+
+    public static function shareKopf(
+        string $partnerName, string $titel, string $unter, string $werkzeug = '', string $mitte = ''
+    ): string {
+        $html = '<header class="fm-share-kopf">' . "\n";
+        $html .= '<div class="fm-share-marke">' . self::iconSvg(28) . '<span>SmartFleet</span></div>' . "\n";
+
+        if ($mitte !== '') {
+            $html .= $mitte;
+        }
+        if ($partnerName !== '') {
+            $html .= '<div class="fm-share-partner">' . self::esc($partnerName) . '</div>' . "\n";
+        }
+        $html .= '<div class="fm-share-kopf-rechts">' . "\n";
+        $teile = array();
+        if ($titel !== '') { $teile[] = $titel; }
+        if ($unter !== '') { $teile[] = $unter; }
+        if (count($teile) > 0) {
+            $html .= '<h1 class="fm-share-titel">' . self::esc(implode(' · ', $teile)) . '</h1>' . "\n";
+        }
+        if ($werkzeug !== '') {
+            $html .= '<div class="fm-share-werkzeug">' . $werkzeug . '</div>' . "\n";
+        }
+        $html .= '</div>' . "\n";
+        $html .= '</header>' . "\n";
+        return $html;
+    }
+
+    public static function iconX(): string
+    {
+        return self::aktionIconSvg('<path d="M6 6l12 12"/><path d="M18 6L6 18"/>');
+    }
+
+    public static function iconStift(): string
+    {
+        return self::aktionIconSvg(
+            '<path d="M12 20h9"/>'
+            . '<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'
+        );
+    }
+
     public static function iconUnlock(): string
     {
         return self::aktionIconSvg(
@@ -716,6 +881,17 @@ final class Layout
     public static function iconPfeilRechts(): string
     {
         return self::aktionIconSvg('<path d="M9 6l6 6-6 6"/>');
+    }
+
+    public static function iconZahnrad(): string
+    {
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
+            . 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+            . '<circle cx="12" cy="12" r="3"></circle>'
+            . '<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 '
+            . '1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 '
+            . '1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>'
+            . '</svg>';
     }
 
     private static function nav(string $aktiv, array $user): string

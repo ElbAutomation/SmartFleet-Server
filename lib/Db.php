@@ -48,45 +48,84 @@ final class Db
         return $out;
     }
 
-    public static function migrate(PDO $pdo): array
+    public static function migrate(PDO $pdo, int $warten = 2, ?string $schemaDir = null): array
+    {
+        self::metaTabelle($pdo);
+        $name = self::migrationsSperre($pdo);
+        $st = $pdo->prepare('SELECT GET_LOCK(?, ?)');
+        $st->execute(array($name, $warten));
+        if ((int)$st->fetchColumn() !== 1) {
+            return array();
+        }
+        try {
+            $done = self::angewandt($pdo);
+            $applied = array();
+            foreach (self::schemaDateien($schemaDir) as $f) {
+                $datei = basename($f);
+                if (in_array($datei, $done, true)) {
+                    continue;
+                }
+                $sql = file_get_contents($f);
+                if ($sql === false) {
+                    throw new RuntimeException('Schemadatei nicht lesbar: ' . $datei);
+                }
+
+                foreach (self::splitStatements($sql) as $stmt) {
+                    $pdo->exec($stmt);
+                }
+                $done[]    = $datei;
+                $applied[] = $datei;
+                $ins = $pdo->prepare('INSERT INTO fm_meta (k, v) VALUES (?, ?) '
+                                   . 'ON DUPLICATE KEY UPDATE v = VALUES(v)');
+                $ins->execute(array('schema_applied', json_encode(array_values($done))));
+            }
+            return $applied;
+        } finally {
+            $pdo->prepare('DO RELEASE_LOCK(?)')->execute(array($name));
+        }
+    }
+
+    public static function ausstehend(PDO $pdo, ?string $schemaDir = null): array
+    {
+        self::metaTabelle($pdo);
+        $done = self::angewandt($pdo);
+        $out = array();
+        foreach (self::schemaDateien($schemaDir) as $f) {
+            if (!in_array(basename($f), $done, true)) {
+                $out[] = basename($f);
+            }
+        }
+        return $out;
+    }
+
+    public static function migrationsSperre(PDO $pdo): string
+    {
+        $db = $pdo->query('SELECT DATABASE()')->fetchColumn();
+        return 'fm_mig_' . substr(sha1((string)$db), 0, 16);
+    }
+
+    private static function metaTabelle(PDO $pdo): void
     {
         $pdo->exec('CREATE TABLE IF NOT EXISTS fm_meta ('
             . 'k VARCHAR(64) NOT NULL PRIMARY KEY, v TEXT NOT NULL'
             . ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci');
+    }
 
-        $done = array();
-        $st = $pdo->query("SELECT v FROM fm_meta WHERE k = 'schema_applied'");
-        $row = $st->fetch();
-        if ($row && $row['v'] !== '') {
-            $done = json_decode($row['v'], true);
-            if (!is_array($done)) {
-                $done = array();
-            }
+    private static function angewandt(PDO $pdo): array
+    {
+        $row = $pdo->query("SELECT v FROM fm_meta WHERE k = 'schema_applied'")->fetch();
+        if (!$row || $row['v'] === '') {
+            return array();
         }
+        $done = json_decode($row['v'], true);
+        return is_array($done) ? $done : array();
+    }
 
-        $files = glob(__DIR__ . '/../schema/*.sql');
+    private static function schemaDateien(?string $schemaDir): array
+    {
+        $files = glob(($schemaDir !== null ? rtrim($schemaDir, '/') : __DIR__ . '/../schema') . '/*.sql');
+        $files = ($files === false) ? array() : $files;
         sort($files);
-        $applied = array();
-        foreach ($files as $f) {
-            $name = basename($f);
-            if (in_array($name, $done, true)) {
-                continue;
-            }
-            $sql = file_get_contents($f);
-            if ($sql === false) {
-                throw new RuntimeException('Schemadatei nicht lesbar: ' . $name);
-            }
-
-            foreach (self::splitStatements($sql) as $stmt) {
-                $pdo->exec($stmt);
-            }
-            $done[]    = $name;
-            $applied[] = $name;
-        }
-
-        $ins = $pdo->prepare('INSERT INTO fm_meta (k, v) VALUES (?, ?) '
-                           . 'ON DUPLICATE KEY UPDATE v = VALUES(v)');
-        $ins->execute(array('schema_applied', json_encode(array_values($done))));
-        return $applied;
+        return $files;
     }
 }

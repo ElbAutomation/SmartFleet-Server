@@ -172,6 +172,69 @@ final class Projektmodell
         return $modell;
     }
 
+    private const BESCHREIBUNGEN_VERSION = 1;
+
+    public static function beschreibungenAusDatei(string $pfad): array
+    {
+        $ergebnis = array();
+        if (!is_file($pfad) || !class_exists('XMLReader')) {
+            return $ergebnis;
+        }
+        $r = new \XMLReader();
+        libxml_use_internal_errors(true);
+        try {
+            if (!@$r->open($pfad, null, LIBXML_NONET | LIBXML_COMPACT)) {
+                return array();
+            }
+            while (@$r->read()) {
+                if ($r->nodeType !== \XMLReader::ELEMENT || !$r->hasAttributes) {
+                    continue;
+                }
+                $u = $r->getAttribute('U');
+                $d = $r->getAttribute('Desc');
+                if ($u !== null && $u !== '' && $d !== null && trim($d) !== '') {
+                    $ergebnis[$u] = $d;
+                }
+            }
+
+            if (libxml_get_errors()) {
+                $ergebnis = array();
+            }
+        } catch (\Throwable $e) {
+            $ergebnis = array();
+        }
+        libxml_clear_errors();
+        libxml_use_internal_errors(false);
+        $r->close();
+        return $ergebnis;
+    }
+
+    public static function beschreibungenGecacht(string $pfad, string $cachePfad, string $quelleSha256): array
+    {
+        if (is_file($cachePfad)) {
+            $roh = @file_get_contents($cachePfad);
+            $d = $roh === false ? null : json_decode($roh, true);
+            if (is_array($d) && isset($d['quelle_sha256'], $d['version'], $d['beschreibungen'])
+                && $d['quelle_sha256'] === $quelleSha256 && $d['version'] === self::BESCHREIBUNGEN_VERSION
+                && is_array($d['beschreibungen'])) {
+                return $d['beschreibungen'];
+            }
+        }
+        $b = self::beschreibungenAusDatei($pfad);
+        $json = json_encode(
+            array('quelle_sha256' => $quelleSha256, 'version' => self::BESCHREIBUNGEN_VERSION, 'beschreibungen' => (object)$b),
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+        );
+        if ($json !== false) {
+            @mkdir(dirname($cachePfad), 0750, true);
+            $tmp = $cachePfad . '.tmp-' . bin2hex(random_bytes(8));
+            if (@file_put_contents($tmp, $json) === false || !@rename($tmp, $cachePfad)) {
+                @unlink($tmp);
+            }
+        }
+        return $b;
+    }
+
     private static function ladeCache(string $cachePfad, string $quelleSha256): ?array
     {
         if (!is_file($cachePfad)) {
@@ -242,7 +305,11 @@ final class Projektmodell
 
     private static function miniserverModellLabel(SimpleXMLElement $knoten): string
     {
-        $code = (string)$knoten['Miniserver'];
+        return self::modellName((string)$knoten['Miniserver']);
+    }
+
+    public static function modellName(string $code): string
+    {
         return self::MINISERVER_MODELL[$code] ?? ('Miniserver (Typ ' . $code . ')');
     }
 

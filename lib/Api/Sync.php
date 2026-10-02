@@ -9,18 +9,33 @@ declare(strict_types=1);
 namespace FM\Api;
 
 require_once __DIR__ . '/../Lizenz.php';
+require_once __DIR__ . '/../AlarmPruefung.php';
+require_once __DIR__ . '/../AlarmLauf.php';
+require_once __DIR__ . '/../AlarmVersand.php';
+require_once __DIR__ . '/../AlarmStandard.php';
+require_once __DIR__ . '/../Chart.php';
+require_once __DIR__ . '/../ElementkatalogUpdate.php';
+require_once __DIR__ . '/../ElementAnalyse.php';
+require_once __DIR__ . '/../UpdatePlaner.php';
+require_once __DIR__ . '/../Fernwartung.php';
 
-use FM\Alarm;
-use FM\AlarmMail;
+use FM\AlarmLauf;
+use FM\AlarmPruefung;
+use FM\AlarmVersand;
 use FM\Audit;
 use FM\Auth;
+use FM\Fernwartung;
 use FM\B64;
 use FM\Backup;
 use FM\BackupStore;
 use FM\Challenge;
+use FM\Chart;
 use FM\Ed;
+use FM\ElementAnalyse;
+use FM\ElementkatalogUpdate;
 use FM\Events;
 use FM\Lizenz;
+use FM\UpdatePlaner;
 use FM\Metrics;
 use FM\Request;
 use FM\Session;
@@ -39,6 +54,7 @@ final class Sync
 
     const NONCE_TTL = 900;
 
+    const ELEMENTE_START_BIS = 10.0;
     const ROLLUP_BUDGET = 2.0;
     const PRUNE_BUDGET  = 1.0;
 
@@ -52,6 +68,7 @@ final class Sync
 
     public static function handle(array $req, array $cfg, PDO $pdo): array
     {
+        $pollStart = microtime(true);
         if ($req['method'] !== 'POST') {
             return array('status' => 405, 'data' => array('error' => 'method'));
         }
@@ -113,6 +130,23 @@ final class Sync
             $ingest = Metrics::ingest($pdo, $siteId, $in['samples'], $now);
         }
 
+        $chartAuswahl = null;
+        $chartAnforderungen = null;
+        try {
+            $chartAuswahl = Chart::syncSchritt($pdo, $siteId, $in, (int)$ingest['records'], $now, Lizenz::stufeDesPartners($pdo));
+        } catch (\Throwable $e) {
+            error_log('FM Sync: Charts uebersprungen: ' . $e->getMessage());
+            $chartAuswahl = null;
+        }
+        if ($chartAuswahl !== null) {
+            try {
+                $chartAnforderungen = Chart::anforderungenFuerAgent($pdo, $siteId, $now);
+            } catch (\Throwable $e) {
+                error_log('FM Sync: Chart-Anforderungen uebersprungen: ' . $e->getMessage());
+                $chartAnforderungen = null;
+            }
+        }
+
         $vaultOk = array();
         $vaultWiderruf = false;
         $vaultInfo = null;
@@ -151,7 +185,14 @@ final class Sync
                     if (isset($m['devtree']) && is_array($m['devtree'])) {
                         $info['devicetree'] = json_encode($m['devtree']);
                     }
-                    $store->upsertMiniserver($siteId, (int)$msnoNum, $info, $now);
+                    if ($store->upsertMiniserver($siteId, (int)$msnoNum, $info, $now)) {
+
+                        try {
+                            \FM\AlarmStandard::anwenden($pdo, $siteId, array('ms'), (int)$msnoNum, $now, null, null, $cfg);
+                        } catch (Throwable $e) {
+                            error_log('fm sync: Standardregeln fehlgeschlagen: ' . $e->getMessage());
+                        }
+                    }
                 }
             }
         }
@@ -210,21 +251,21 @@ final class Sync
         try {
             Metrics::rollup($pdo, $now, microtime(true) + self::ROLLUP_BUDGET);
             Metrics::prune($pdo, $now, microtime(true) + self::PRUNE_BUDGET, $cfg);
+            try {
+                Chart::hintergrund($pdo, $now, $cfg, Lizenz::stufeDesPartners($pdo));
+            } catch (Throwable $e) {
+                error_log('fm sync: Chart-Hintergrundarbeit fehlgeschlagen: ' . $e->getMessage());
+            }
 
             if (isset($in['events']) && is_array($in['events'])) {
                 Events::ingest($pdo, $siteId, $in['events'], $now);
 
-                foreach ($in['events'] as $e) {
-                    if (is_array($e) && isset($e['src']) && $e['src'] === Events::TUNNEL_CLOSED_SRC) {
-                        Events::forgetTunnelUrl($pdo, $siteId);
-                        break;
-                    }
-                }
+                Fernwartung::nachIngest($pdo, $siteId, $in['events'], $now);
             }
-            Events::prune(
-                $pdo, $siteId, Events::keepDaysFor($store->config($siteId), $cfg),
-                $now, microtime(true) + self::EVENTS_PRUNE_BUDGET
-            );
+            $meldungenTage = Events::keepDaysFor($store->config($siteId), $cfg);
+            Events::prune($pdo, $siteId, $meldungenTage, $now, microtime(true) + self::EVENTS_PRUNE_BUDGET);
+
+            $store->pruneJobs($siteId, $meldungenTage, $now, microtime(true) + self::EVENTS_PRUNE_BUDGET);
 
             Session::prune($pdo, $now);
 
@@ -234,11 +275,16 @@ final class Sync
 
             Challenge::prune($pdo, $now);
 
-            if (Lizenz::hat(Lizenz::stufeDesPartners($pdo), 'alarme') && self::alarmlaufErlaubt($pdo, $now)) {
+            if (self::alarmlaufErlaubt($pdo, $now)) {
                 $alarmStart = microtime(true);
-                $changes = Alarm::bewerten($pdo, Fleet::rows($pdo, $now), $now);
-                AlarmMail::melden($pdo, $changes, $cfg, $now);
 
+                $fleetRows = Fleet::rows($pdo, $now);
+                AlarmPruefung::laufen($pdo, $now, $fleetRows);
+                if (Lizenz::hat(Lizenz::stufeDesPartners($pdo), 'alarme')) {
+                    AlarmVersand::senden($pdo, AlarmLauf::laufen($pdo, $now, $fleetRows), $cfg, $now);
+                } else {
+                    AlarmLauf::cursorNachziehen($pdo, $now);
+                }
                 $alarmDauer = microtime(true) - $alarmStart;
                 if ($alarmDauer > self::ALARM_BUDGET) {
                     error_log('fm sync: Alarmlauf ' . round($alarmDauer, 3)
@@ -248,6 +294,39 @@ final class Sync
         } catch (Throwable $e) {
             error_log('fm sync: Hintergrundarbeit (rollup/prune/events) fehlgeschlagen: ' . $e->getMessage());
             Metrics::recordBgFailure($pdo, $e->getMessage());
+        }
+
+        try {
+            if (microtime(true) - $pollStart < self::ELEMENTE_START_BIS
+                && ElementkatalogUpdate::aktiv($cfg)
+                && Chart::erlaubt(Lizenz::stufeDesPartners($pdo))
+                && ElementkatalogUpdate::faellig($pdo, $now)) {
+                ElementkatalogUpdate::pruefen($pdo, $cfg, $now);
+            }
+        } catch (Throwable $e) {
+            error_log('fm sync: Elementkatalog-Aktualisierung fehlgeschlagen: ' . $e->getMessage());
+        }
+
+        try {
+            UpdatePlaner::imPoll($pdo, $cfg, $now, $pollStart);
+        } catch (Throwable $e) {
+            error_log('fm sync: Update-Planer fehlgeschlagen: ' . $e->getMessage());
+        }
+
+        $elementPruefung = null;
+        try {
+            if (Chart::erlaubt(Lizenz::stufeDesPartners($pdo))) {
+                if (isset($in['samples']) && is_array($in['samples'])) {
+                    ElementAnalyse::ausSamples($pdo, $cfg, $siteId, $in['samples'], $now);
+                }
+                if (microtime(true) - $pollStart < self::ELEMENTE_START_BIS) {
+                    ElementAnalyse::anstossen($pdo, $cfg, $siteId, $now);
+                }
+                $elementPruefung = ElementAnalyse::fuerAgent($pdo, $cfg, $siteId, $now);
+            }
+        } catch (Throwable $e) {
+            error_log('fm sync: Elementanalyse uebersprungen: ' . $e->getMessage());
+            $elementPruefung = null;
         }
 
         $desired = $store->desired($siteId);
@@ -273,6 +352,16 @@ final class Sync
             'vault_ok'          => $vaultOk,
             'vault_widerruf_ok' => $vaultWiderruf,
         );
+        if ($chartAuswahl !== null) {
+            $antwort['charts_auswahl'] = $chartAuswahl;
+        }
+        if ($chartAnforderungen !== null) {
+            $antwort['chart_anforderungen'] = $chartAnforderungen;
+        }
+
+        if ($elementPruefung !== null) {
+            $antwort['element_pruefung'] = $elementPruefung;
+        }
         if ($vaultInfo !== null) {
             $antwort['vault'] = $vaultInfo;
 

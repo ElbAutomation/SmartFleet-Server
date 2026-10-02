@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
 FM\ErrorHandler::install('html');
+require_once __DIR__ . '/../lib/Wartung.php';
+FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 

@@ -255,7 +255,10 @@ final class Metrics
                         $live += $r[0]; $hist += $r[1]; $skipped += $r[2];
                     }
 
-                    self::pruefeGeraeteSchwellen($pdo, $siteId, $msno, self::miniserverWerte($m['v']), $now);
+                    $werteMs = self::mitCpuBewertung(
+                        $pdo, $siteId, $msno, $b, self::miniserverWerte($m['v']), self::mstypeVon($pdo, $siteId, $msno)
+                    );
+                    self::pruefeGeraeteSchwellen($pdo, $siteId, $msno, $werteMs, $now);
                 }
             } elseif (isset($s['ms'])) {
                 $skipped++;
@@ -268,10 +271,17 @@ final class Metrics
 
     const GERAETE_GRENZEN = array(
         'cpu'      => array('warn' => 60, 'fehler' => 80),
+
+        'cpu_gen1' => array('warn' => 85, 'fehler' => 95),
         'speicher' => array('warn' => 80, 'fehler' => 95),
         'temp'     => array('min' => 0, 'max' => 100, 'warn' => 65, 'fehler' => 80),
-        'bus'      => array('warn' => 5, 'fehler' => 20),
+
+        'bus'      => array('warn' => 25, 'fehler' => 100),
     );
+
+    const CPU_STICHPROBEN = 6;
+
+    const CPU_FENSTER_MAX_S = 21600;
 
     const EVENT_SRC_CPU          = 'ms_cpu';
     const EVENT_SRC_SPEICHER     = 'ms_speicher';
@@ -337,7 +347,8 @@ final class Metrics
     {
         if ($werte['cpu'] !== null) {
             self::pruefeEinzelneSchwelle(
-                $pdo, $siteId, $msno, self::EVENT_SRC_CPU, $werte['cpu'], self::GERAETE_GRENZEN['cpu'], 'CPU-Auslastung', '%', $now
+                $pdo, $siteId, $msno, self::EVENT_SRC_CPU, $werte['cpu'],
+                isset($werte['cpu_grenzen']) ? $werte['cpu_grenzen'] : self::GERAETE_GRENZEN['cpu'], 'CPU-Auslastung', '%', $now
             );
         }
         if ($werte['speicher_pct'] !== null) {
@@ -383,6 +394,52 @@ final class Metrics
             $text = $bezeichnung . ' mindestens ' . $grenzen['warn'] . $einheit . ' erreicht.';
             Events::note($pdo, $siteId, 'warn', $src, $text, $now, $msno);
         }
+    }
+
+    public static function istGen1($mstype): bool
+    {
+        return is_scalar($mstype) && in_array(trim((string)$mstype), array('0', '1'), true);
+    }
+
+    public static function cpuGrenzen($mstype): array
+    {
+        return self::istGen1($mstype) ? self::GERAETE_GRENZEN['cpu_gen1'] : self::GERAETE_GRENZEN['cpu'];
+    }
+
+    public static function mstypeVon(PDO $pdo, string $siteId, int $msno): string
+    {
+        $st = $pdo->prepare('SELECT mstype FROM fm_miniserver WHERE site_id = ? AND msno = ?');
+        $st->execute(array($siteId, $msno));
+        $v = $st->fetchColumn();
+        return $v === false || $v === null ? '' : (string)$v;
+    }
+
+    public static function cpuMittel(PDO $pdo, string $siteId, int $msno, int $bucket): ?float
+    {
+        $st = $pdo->prepare(
+            'SELECT bucket, vsum, n FROM fm_metric_hist '
+            . "WHERE site_id = ? AND scope = 'ms' AND msno = ? AND mkey = 'sys_cpu' AND step = 300 "
+            . 'AND bucket <= ? AND bucket > ? ORDER BY bucket DESC LIMIT ' . (int)self::CPU_STICHPROBEN
+        );
+        $st->execute(array($siteId, $msno, $bucket, $bucket - self::CPU_FENSTER_MAX_S));
+        $summe = 0.0;
+        $anzahl = 0;
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $n = (int)$row['n'];
+            if ($n <= 0) {
+                continue;
+            }
+            $summe += (float)$row['vsum'] / $n;
+            $anzahl++;
+        }
+        return $anzahl === self::CPU_STICHPROBEN ? round($summe / $anzahl, 1) : null;
+    }
+
+    public static function mitCpuBewertung(PDO $pdo, string $siteId, int $msno, int $bucket, array $werte, string $mstype): array
+    {
+        $werte['cpu_grenzen'] = self::cpuGrenzen($mstype);
+        $werte['cpu'] = $werte['cpu'] === null ? null : self::cpuMittel($pdo, $siteId, $msno, $bucket);
+        return $werte;
     }
 
     private static function countValues($s): int

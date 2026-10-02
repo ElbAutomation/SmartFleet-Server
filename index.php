@@ -5,6 +5,8 @@
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
 declare(strict_types=1);
+require_once __DIR__ . '/lib/Wartung.php';
+FM\Wartung::sperre('ui');
 
 $ziel = is_file(__DIR__ . '/config.php') ? 'ui/login.php' : 'setup.php';
 

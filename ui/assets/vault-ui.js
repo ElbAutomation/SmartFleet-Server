@@ -122,9 +122,15 @@
     })).then(function () { leerlauf(); if (!stumm) { render(); } });
   }
 
-  function kopieren(text) {
+  // Rueckmeldung nur ueber Farbe (fm-btn-icon-ok, 500 ms), wie bei allen
+  // Kopieren-Knoepfen (initCopyButtons() in fm.js).
+  function kopieren(text, knopf) {
     if (!navigator.clipboard) { return; }
     navigator.clipboard.writeText(text).then(function () {
+      if (knopf) {
+        knopf.classList.add('fm-btn-icon-ok');
+        setTimeout(function () { knopf.classList.remove('fm-btn-icon-ok'); }, 500);
+      }
       clearTimeout(clipTimer);
       clipTimer = setTimeout(function () {
         navigator.clipboard.writeText('').catch(function () {});
@@ -228,7 +234,7 @@
   }
 
   function kopierKnopf(text) {
-    return iconKnopf('copy', L('kopieren'), function () { kopieren(text); leerlauf(); }, 'fm-vault-kopieren');
+    return iconKnopf('copy', L('kopieren'), function (ev) { kopieren(text, ev.currentTarget); leerlauf(); }, 'fm-vault-kopieren');
   }
 
   function wertZelle(klasse, text, kopierbar) {
@@ -352,9 +358,7 @@
   function popupMeldung(p, text, fehler) {
     var b = p.querySelector('[data-vault-status]');
     if (!b) { return; }
-    b.textContent = text || '';
-    b.className = 'fm-banner ' + (fehler ? 'fm-banner-danger' : 'fm-banner-info');
-    if (text) { b.removeAttribute('hidden'); } else { b.setAttribute('hidden', 'hidden'); }
+    window.FMPopup.meldung(b, text, fehler ? 'danger' : 'info');
   }
 
   function reserve(p) {
@@ -414,8 +418,7 @@
   function loeschenOeffnen(e) {
     if (!popupLoeschen) { return; }
     dialogKey = e.entry_key;
-    popupLoeschen.querySelector('[data-vault-loeschen-text]').textContent =
-      L('eintrag-loeschen-frage').replace('{name}', String((e.klar && e.klar.name) || ''));
+    if (window.FMPopup) { window.FMPopup.loeschabfrageFuellen(popupLoeschen, { name: String((e.klar && e.klar.name) || '') }); }
     popupAuf(popupLoeschen);
   }
 
@@ -434,6 +437,17 @@
         var f = pf('pass');
         f.type = f.type === 'password' ? 'text' : 'password';
       });
+      // Wuerfel (Popup-Redesign): 20 Zeichen aus demselben Zeichenvorrat wie
+      // die Eintragskennung, sichtbar eingetragen.
+      var wuerfel = popupHinzu.querySelector('[data-vault-wuerfel]');
+      if (wuerfel) {
+        wuerfel.addEventListener('click', function () {
+          var f = pf('pass');
+          f.value = zufallsId() + zufallsId().slice(0, 4);
+          f.type = 'text';
+          if (f.dispatchEvent && typeof Event === 'function') { f.dispatchEvent(new Event('input', { bubbles: true })); }
+        });
+      }
       var senden = popupHinzu.querySelector('[data-vault-senden]');
       popupHinzu.querySelector('[data-vault-hinzu-form]').addEventListener('submit', function (ev) {
         ev.preventDefault();
@@ -509,6 +523,21 @@
 
   root.addEventListener('click', leerlauf);
   root.addEventListener('keydown', leerlauf);
+
+  // Popup "Fernwartung" (fernwartung.js): Ist der Tresor in diesem Tab
+  // entsperrt, liefert er das Fernwartungspasswort direkt - sonst null, und
+  // das Popup fragt selbst nach dem Masterpasswort. Nur lesend; der
+  // Schluesselbund verlaesst diese Datei nicht.
+  window.FMVaultUi = {
+    tunnelPasswort: function () {
+      if (!ring) { return null; }
+      for (var i = 0; i < eintraege.length; i++) {
+        var k = eintraege[i].klar;
+        if (k && k.typ === 'tunnel' && k.pass) { leerlauf(); return String(k.pass); }
+      }
+      return null;
+    }
+  };
 
   api('status').then(function (r) {
     vorhanden = !!(r.ok && r.data && r.data.vorhanden);

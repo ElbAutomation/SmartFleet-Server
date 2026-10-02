@@ -100,10 +100,19 @@
     }
 
     var instanzen = {};
+    // Je Diagramm optional eine Funktion, die seine Option NEU rechnet, wenn
+    // sich der Kasten geaendert hat. Nur die Gauges brauchen sie: Ihre
+    // Bandbreiten und Schriftgroessen stehen als Pixelzahlen in der Option,
+    // und chart.resize() ruehrt die Option nicht an.
+    var anpasser = {};
     // Zuletzt angezeigter Wert je Diagramm-Element (ueberlebt einen DOM-
     // Tausch durch das automatische Neuladen, weil diese Datei selbst dabei
     // nicht neu geladen wird) - siehe init() fuer die Animation.
     var letzteWerte = {};
+    // Welche Verlaufs-Kachel schon einmal gezeichnet wurde. Nur die ERSTE
+    // Zeichnung animiert, siehe verlaufMini(). Ueberlebt den DOM-Tausch aus
+    // demselben Grund wie letzteWerte.
+    var schonGezeichnet = {};
 
     // Wie JSON.parse(JSON.stringify(x)), aber Funktionen (detail.formatter
     // in gaugeOption()/temperaturGaugeOption(), seit Nutzervorgabe "immer
@@ -131,6 +140,93 @@
     // zum aktuellen Wert, statt bei jedem Neuladen wieder bei 0 anzufangen
     // (Nutzerfeedback). Beim allerersten Aufruf (kein bekannter alter Wert)
     // bleibt es bei der Standardanimation von 0 zum ersten Wert.
+    // Jedes Diagramm beobachtet seinen EIGENEN Kasten. Der reine
+    // window-resize-Zuhoerer weiter unten reicht nicht: Er feuert nur beim
+    // Fenster, und ob er vor oder nach dem Layout des Rasters laeuft, ist
+    // nicht festgelegt - gemessen kam echarts dabei an die alte Groesse und
+    // blieb darauf stehen, bis die Seite neu geladen wurde (Nutzerbefund:
+    // "erst ein Reload im resizeden Fenster skaliert die Elemente wieder
+    // richtig"). Ein ResizeObserver misst den Kasten selbst, nach dem
+    // Layout - und deckt zugleich jede Groessenaenderung OHNE Fensterwechsel
+    // ab, etwa das Ziehen einer Dashboard-Kachel.
+    //
+    // Keine Rueckkopplung: Die Kaesten werden vom Raster bemessen, nie vom
+    // Inhalt - ein groesser gezeichnetes Diagramm macht seinen Kasten also
+    // nicht groesser.
+    // Zuletzt VERARBEITETE Groesse je Diagramm. Ohne diesen Riegel kann die
+    // Beobachtung zur Endlosschleife werden: Der Rueckruf zeichnet, das
+    // Zeichnen meldet eine Groesse, der Rueckruf laeuft wieder - gemessen,
+    // die Seite fror ein und liess sich nicht einmal mehr abfotografieren.
+    // Gleiche Groesse wie beim letzten Mal heisst deshalb: nichts tun.
+    var letzteGroesse = {};
+    var beobachter = (typeof ResizeObserver !== 'undefined') ? new ResizeObserver(function (eintraege) {
+        eintraege.forEach(function (e) {
+            var id = e.target.id;
+            if (!instanzen[id]) { return; }
+            var breite = Math.round(e.contentRect.width);
+            var hoehe = Math.round(e.contentRect.height);
+            // Ein Kasten ohne Ausdehnung (verstecktes Popup, Kachel im
+            // Aufbau) ist keine Groessenaenderung, auf die man zeichnen
+            // koennte - echarts wuerde daraus eine 0x0-Leinwand machen.
+            if (!breite || !hoehe) { return; }
+            var alt = letzteGroesse[id];
+            if (alt && alt.breite === breite && alt.hoehe === hoehe) { return; }
+            letzteGroesse[id] = { breite: breite, hoehe: hoehe };
+            // Ausserhalb des Rueckrufs zeichnen: Der Browser fasst mehrere
+            // Aenderungen desselben Frames zusammen, und was hier passiert,
+            // loest keine weitere Runde im selben Durchgang aus.
+            global.requestAnimationFrame(function () {
+                var c = instanzen[id];
+                if (!c || typeof c.resize !== 'function') { return; }
+                c.resize();
+                if (anpasser[id]) { anpasser[id](); }
+            });
+        });
+    }) : null;
+
+    // Die Content-Box eines Elements, gerechnet wie der ResizeObserver sie
+    // meldet (contentRect: ohne Innenabstand und Rahmen). clientWidth allein
+    // reichte nicht - es zaehlt den Innenabstand mit, und ein Container mit
+    // Padding haette bei jedem Zeichnen eine scheinbare Groessenaenderung
+    // ergeben.
+    function contentGroesse(el) {
+        var px = function (v) { return parseFloat(v) || 0; };
+        var b = el.clientWidth || 0;
+        var h = el.clientHeight || 0;
+        var cs = global.getComputedStyle ? global.getComputedStyle(el) : null;
+        if (cs) {
+            b -= px(cs.paddingLeft) + px(cs.paddingRight);
+            h -= px(cs.paddingTop) + px(cs.paddingBottom);
+        }
+        return { breite: Math.round(Math.max(0, b)), hoehe: Math.round(Math.max(0, h)) };
+    }
+
+    function beobachten(el) {
+        if (!beobachter || !el) { return; }
+        // Die Groesse BEIM ZEICHNEN als Ausgangswert eintragen. Ein
+        // ResizeObserver meldet sich unmittelbar nach observe() einmal mit
+        // der aktuellen Groesse, ganz ohne Aenderung - und weil <main> beim
+        // Auto-Reload ausgetauscht wird, passiert das bei JEDEM Neuzeichnen
+        // erneut. Ohne diesen Eintrag galt dieses Anfangs-Ereignis als
+        // Groessenaenderung, und das resize() im naechsten Frame brach die
+        // gerade begonnene Animation ab: Der Zeiger stand sofort auf dem
+        // Zielwert, waehrend die Zahl darunter weiterzaehlte (valueAnimation
+        // haengt am Text, nicht am Layout) - genau der Nutzerbefund "nur der
+        // Zahlenwert zaehlt hoch, aber nicht der Graph".
+        //
+        // Gemessen mit virtueller Uhr (Frames von Hand getaktet, weil Chrome
+        // Timer in einem Hintergrund-Tab auf 1 Hz drosselt): drei Frames
+        // nach dem Zeichnen stand der Zeiger mitten in der Bewegung, direkt
+        // nach resize() auf dem Endwert, danach bewegte er sich nicht mehr.
+        //
+        // Ein Element ohne Ausdehnung (verstecktes Panel, Kachel im Aufbau)
+        // bekommt KEINEN Eintrag: Dort ist das erste echte Ereignis die
+        // Groesse, mit der ueberhaupt erst gezeichnet werden kann.
+        var g = contentGroesse(el);
+        if (g.breite && g.hoehe) { letzteGroesse[el.id] = g; }
+        beobachter.observe(el);
+    }
+
     function init(domId, option, wert) {
         var el = document.getElementById(domId);
         if (!el || typeof echarts === 'undefined') {
@@ -141,6 +237,7 @@
             delete instanzen[domId];
         }
         var chart = echarts.init(el);
+        beobachten(el);
         if (Object.prototype.hasOwnProperty.call(letzteWerte, domId)) {
             // Zwei setOption()-Aufrufe im selben Skript-Durchlauf fasst
             // ECharts zu einem einzigen Render-Durchgang zusammen - der
@@ -168,6 +265,20 @@
             });
             startOption.animation = false;
             chart.setOption(startOption);
+            // animation ausdruecklich WIEDER einschalten. setOption() fuehrt
+            // Optionen zusammen, und gaugeOption()/temperaturGaugeOption()/
+            // busPolarOption()/loadGaugeOption() tragen selbst kein
+            // animation-Feld - das false des Seed-Frames blieb dadurch
+            // stehen, und der Zeiger stand ohne jede Bewegung beim neuen
+            // Wert. Gemessen mit echarts 5.6.0: nach dem zweiten
+            // setOption() ohne dieses Feld meldet getOption().animation
+            // weiter false.
+            //
+            // Sichtbar war der Fehler nur ab dem ersten Auto-Reload: Beim
+            // allerersten Zeichnen ist kein alter Wert bekannt, dieser
+            // Zweig laeuft also nicht, und die Gauge baut sich mit der
+            // Standardanimation von 0 auf.
+            option.animation = true;
             requestAnimationFrame(function () {
                 chart.setOption(option);
             });
@@ -193,30 +304,65 @@
     // Grau und die Farbe der Werte auf der Skala - das ist kein tiefschwarz
     // sondern dunkles grau", an der ECharts-Vorlage abgelesen, die dort
     // #999 verwendet - hier ueber --fm-text-muted, damit es ein Token bleibt).
-    function gaugeOption(wert, min, max, warnAb, fehlerAb, einheit) {
+    // Groessenmassstab EINER Gauge. Die Pixelzahlen weiter unten (Bandbreite,
+    // Abstaende, Schriftgroessen) sind fuer einen Kasten von GAUGE_BASIS
+    // Pixeln gezeichnet - auf der Geraeteseite hat jede Gauge diese Groesse.
+    // Auf einer Dashboard-Kachel bestimmt sie der Partner, und dort standen
+    // dieselben Zahlen quer ueber dem Zeiger (Nutzerbefund: "bei kleinen
+    // Kacheln ist die Schrift viel zu gross").
+    //
+    // Gerechnet wird mit der KLEINEREN Seite: Eine breite, flache Kachel hat
+    // fuer eine Gauge genauso wenig Platz wie eine schmale, hohe.
+    var GAUGE_BASIS = 200;
+    function gaugeMass(domId) {
+        var el = document.getElementById(domId);
+        var seite = el ? Math.min(el.clientWidth || 0, el.clientHeight || 0) : 0;
+        if (!seite) { return { s: 1, klein: false }; }
+        return {
+            s: Math.max(0.4, Math.min(1.4, seite / GAUGE_BASIS)),
+            // Darunter ist fuer die Skalenbeschriftung kein Platz - sie waere
+            // laenger als der Zeiger. Lieber weglassen als uebereinander
+            // schreiben (Nutzerwunsch: "da muss die Skala ausgeblendet sein").
+            klein: seite < 150
+        };
+    }
+    function gpx(m, wert) { return Math.max(1, Math.round(wert * m.s)); }
+
+    // zone (optional): der Wert, nach dem die Farbe bestimmt wird, wenn er vom
+    // angezeigten abweicht - die CPU-Auslastung faerbt sich nach dem Mittelwert
+    // der letzten sechs Stichproben, angezeigt wird der aktuelle Wert.
+    function gaugeOption(wert, min, max, warnAb, fehlerAb, einheit, m, zone) {
+        m = m || { s: 1, klein: false };
         var text = token('--fm-text-muted', '#5c6d65');
         var f = zonenfarben();
         var fVoll = zonenfarbenVoll();
         var spanne = (max - min) || 1;
         var farbe = fVoll.ok;
-        if (wert >= fehlerAb) {
+        var zw = (zone === undefined || zone === null) ? wert : zone;
+        if (zw >= fehlerAb) {
             farbe = fVoll.fehler;
-        } else if (wert >= warnAb) {
+        } else if (zw >= warnAb) {
             farbe = fVoll.warn;
         }
         return {
             series: [{
                 type: 'gauge',
-                center: ['50%', '54%'],
-                radius: '87%',
+                // Eingezogen und hoeher gesetzt (Nutzerbefund 2026-09-24:
+                // "die Skala ist nicht komplett lesbar"): Bei 87% lagen die
+                // aeussersten Zahlen 0 und 100 am Rand der Box, und der
+                // grosse Wert in der Mitte stand zwischen ihnen. Mit 80%
+                // und dem Wert UNTER dem Zifferblatt (detail.offsetCenter)
+                // hat beides Platz.
+                center: ['50%', '48%'],
+                radius: '80%',
                 min: min,
                 max: max,
                 itemStyle: { color: farbe },
                 progress: { show: false },
-                pointer: { itemStyle: { color: farbe }, length: '55%', width: 5 },
+                pointer: { itemStyle: { color: farbe }, length: '55%', width: gpx(m, 5) },
                 axisLine: {
                     lineStyle: {
-                        width: 22,
+                        width: gpx(m, 22),
                         color: [
                             [Math.max(0, Math.min(1, (warnAb - min) / spanne)), f.ok],
                             [Math.max(0, Math.min(1, (fehlerAb - min) / spanne)), f.warn],
@@ -224,12 +370,12 @@
                         ]
                     }
                 },
-                axisTick: { distance: -22, length: 6, lineStyle: { color: text, width: 1 } },
-                splitLine: { distance: -22, length: 18, lineStyle: { color: text, width: 2 } },
+                axisTick: { show: !m.klein, distance: -gpx(m, 22), length: gpx(m, 6), lineStyle: { color: text, width: 1 } },
+                splitLine: { show: !m.klein, distance: -gpx(m, 22), length: gpx(m, 18), lineStyle: { color: text, width: 2 } },
                 // distance deutlich groesser als zuvor (26) - Nutzerwunsch:
                 // "Abstand zwischen der Beschriftung der Skala zur Skala
                 // groesser - ueberschneidet sich aktuell".
-                axisLabel: { color: text, distance: 38, fontSize: 11 },
+                axisLabel: { show: !m.klein, color: text, distance: gpx(m, 32), fontSize: gpx(m, 11), formatter: zahlLokal },
                 // formatter als FUNKTION statt Platzhalter-Text (Nutzer-
                 // vorgabe: CPU-Auslastung immer als volle Zahl, keine
                 // Nachkommastelle). "precision: 0" allein reichte nicht -
@@ -241,8 +387,12 @@
                 // Animations-Frame mit dem aktuellen Zwischenwert aufgerufen
                 // und rundet deshalb immer, nicht erst am Ziel-Wert.
                 detail: {
-                    valueAnimation: true, color: farbe, fontSize: 22,
-                    formatter: function (value) { return Math.round(value) + ' ' + einheit; }
+                    // UNTER dem Zifferblatt statt darin: In der Mitte stiess die
+                    // Zahl an die Skalenbeschriftungen 0 und 100. Prozent-
+                    // angabe, waechst also mit dem Radius mit.
+                    offsetCenter: [0, '78%'],
+                    valueAnimation: true, color: farbe, fontSize: gpx(m, 22),
+                    formatter: function (value) { return zahlLokal(Math.round(value)) + '\u00a0' + einheit; }
                 },
                 data: [{ value: wert }]
             }]
@@ -262,7 +412,8 @@
     // gruen/gelb/rot - unabhaengig vom aktuellen Wert, in der blassen
     // Fassung der Zustandsfarben (Nutzerwunsch: "gleichen Farben wie im
     // Diagramm CPU Auslastung", "die hellen Farben").
-    function temperaturGaugeOption(wert, min, max, warnAb, fehlerAb, einheit) {
+    function temperaturGaugeOption(wert, min, max, warnAb, fehlerAb, einheit, m) {
+        m = m || { s: 1, klein: false };
         einheit = einheit || '°C';
         var grau = token('--fm-text-muted', '#5c6d65');
         var spur = token('--fm-border', '#dde5e0');
@@ -295,8 +446,13 @@
         ];
         var basis = {
             type: 'gauge',
-            center: ['50%', '62%'],
-            radius: '72%', // eingezogen, sonst schneidet die Box 0/100 an
+            center: ['50%', '56%'],
+            // Weiter eingezogen als die 72% von frueher: Die Beschriftung
+            // liegt bei dieser Bauart AUSSEN (axisLabel.distance negativ),
+            // und 0 wie 100 wurden vom Kastenrand angeschnitten
+            // (Nutzerbefund 2026-09-24). Gemessen an einem Kasten von
+            // 243x266: bei 66% steht die ganze Skala frei.
+            radius: '66%',
             startAngle: 200,
             endAngle: -20,
             min: min,
@@ -309,19 +465,19 @@
                 // unten - Nutzerfeedback: "der Wertbalken ueberdeckt wieder
                 // den Grenzwertbalken. der Radius des Wertebalkens muss
                 // kleiner". Traegt bewusst KEINE Ticks/Skala - die bleiben
-                // unten am Grenzring (Radius 72%, Breite 26 - die Breite
+                // unten am Grenzring (Radius 66%, Breite 26 - die Breite
                 // durfte nicht kleiner werden, weil eine schmalere axisLine
                 // an dieser Stelle die Beschriftung rotieren liess).
                 Object.assign({}, basis, {
-                    radius: '66%',
+                    radius: '60%',
                     splitNumber: 10,
                     itemStyle: { color: innenFarbe },
-                    progress: { show: true, width: 18 },
+                    progress: { show: true, width: gpx(m, 18) },
                     pointer: { show: false },
                     // Kein sichtbarer Hintergrund/Spur (Nutzerwunsch: "der
                     // Hintergrund muss 100% transparent sein") - nur der
                     // gefuellte Wertbalken selbst ist zu sehen.
-                    axisLine: { lineStyle: { width: 18, color: [[1, 'transparent']] } },
+                    axisLine: { lineStyle: { width: gpx(m, 18), color: [[1, 'transparent']] } },
                     axisTick: { show: false },
                     splitLine: { show: false },
                     axisLabel: { show: false },
@@ -340,9 +496,9 @@
                     // mit dem aktuellen Zwischenwert aufgerufen und rundet
                     // deshalb immer, nicht erst am Ziel-Wert.
                     detail: {
-                        valueAnimation: true, width: '60%', lineHeight: 34, borderRadius: 8,
-                        offsetCenter: [0, '-8%'], fontSize: 30, fontWeight: 'bolder',
-                        formatter: function (value) { return Math.round(value) + ' ' + einheit; },
+                        valueAnimation: true, width: '60%', lineHeight: gpx(m, 34), borderRadius: 8,
+                        offsetCenter: [0, '-8%'], fontSize: gpx(m, 30), fontWeight: 'bolder',
+                        formatter: function (value) { return zahlLokal(Math.round(value)) + '\u00a0' + einheit; },
                         color: 'inherit'
                     }
                 }),
@@ -355,10 +511,10 @@
                     splitNumber: 10,
                     progress: { show: false },
                     pointer: { show: false },
-                    axisLine: { lineStyle: { width: 26, color: grenzenFarben } },
-                    axisTick: { distance: -38, splitNumber: 5, lineStyle: { width: 1, color: grau } },
-                    splitLine: { distance: -44, length: 12, lineStyle: { width: 2, color: grau } },
-                    axisLabel: { distance: -6, color: grau, fontSize: 11 },
+                    axisLine: { lineStyle: { width: gpx(m, 26), color: grenzenFarben } },
+                    axisTick: { show: !m.klein, distance: -gpx(m, 38), splitNumber: 5, lineStyle: { width: 1, color: grau } },
+                    splitLine: { show: !m.klein, distance: -gpx(m, 44), length: gpx(m, 12), lineStyle: { width: 2, color: grau } },
+                    axisLabel: { show: !m.klein, distance: -gpx(m, 4), color: grau, fontSize: gpx(m, 11) },
                     anchor: { show: false },
                     title: { show: false },
                     detail: { show: false }
@@ -429,7 +585,7 @@
                 axisTick: { show: false },
                 axisLabel: {
                     color: muted, fontSize: 10,
-                    formatter: function (value, idx) { return (idx % 2 === 0 && value > 0) ? value : ''; }
+                    formatter: function (value, idx) { return (idx % 2 === 0 && value > 0) ? zahlLokal(value) : ''; }
                 },
                 splitLine: { lineStyle: { color: token('--fm-border', '#dde5e0') } }
             },
@@ -558,6 +714,43 @@
         return lang.indexOf('de') === 0;
     }
 
+    // Jede Zahl, die in einem Diagramm erscheint, in der Sprache der Seite -
+    // aus demselben Grund wie die Zeitachse darueber. ECharts formatiert eine
+    // Achsenbeschriftung ohne eigenen formatter selbst, und zwar IMMER nach
+    // englischer Konvention: "12,345" statt des deutschen "12.345"
+    // (Nutzerfund an der Y-Achse). Wo eine Formatierfunktion die Zahl bisher
+    // roh zurueckgab, fehlte der Tausenderpunkt ganz UND das Dezimalkomma
+    // ("12.5" statt "12,5") - derselbe Fehler, nur anders sichtbar.
+    //
+    // Die Nachkommastellen werden NICHT festgelegt, sondern aus der Zahl
+    // uebernommen: eine Achse mit den Schritten 0,5 / 1 / 1,5 darf nicht auf
+    // 0 / 1 / 2 zusammenfallen, und ein Messwert soll seine Genauigkeit
+    // behalten. Der Deckel bei 10 Stellen faengt Gleitkomma-Artefakte ab
+    // (0.30000000000000004), wie sie beim Berechnen von Achsenschritten
+    // entstehen koennen.
+    function zahlLokal(wert) {
+        var n = Number(wert);
+        if (!isFinite(n)) {
+            return String(wert);
+        }
+        // toFixed(10) kappt das Artefakt, das erneute Number() wirft die
+        // dabei angehaengten Nullen wieder weg - erst DANACH zaehlen die
+        // Nachkommastellen. Ein blosses Deckeln ueber minimumFractionDigits
+        // taete das Gegenteil und fuellte auf "0,3000000000" auf (vom Test
+        // gefunden).
+        var s = String(Number(n.toFixed(10)));
+        // Exponentialschreibweise (1e-7) hat keine Nachkommastellen in
+        // diesem Sinn - solche Werte bleiben, wie sie sind.
+        if (s.indexOf('e') !== -1 || s.indexOf('E') !== -1) {
+            return s;
+        }
+        var punkt = s.indexOf('.');
+        var stellen = punkt === -1 ? 0 : s.length - punkt - 1;
+        return Number(s).toLocaleString(verlaufDeutsch() ? 'de-DE' : 'en-US', {
+            minimumFractionDigits: stellen, maximumFractionDigits: stellen
+        });
+    }
+
     function verlaufTooltipFormatter(einheit) {
         var deutsch = verlaufDeutsch();
         return function (params) {
@@ -568,7 +761,11 @@
                 day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'
             });
             var zeilen = params.map(function (p) {
-                return p.marker + ' ' + p.seriesName + ': <b>' + p.value[1] + (einheit || '') + '</b>';
+                // Einheit mit GESCHUETZTEM Leerzeichen zum Wert (U+00A0,
+                // Nutzervorgabe 2026-09-25/27) - dieselbe Schreibweise wie
+                // im Kartenkopf, auf der Kachel und in der Wertspalte.
+                return p.marker + ' ' + p.seriesName + ': <b>' + zahlLokal(p.value[1])
+                    + (einheit ? '\u00a0' + einheit : '') + '</b>';
             });
             return zeit + '<br>' + zeilen.join('<br>');
         };
@@ -580,44 +777,55 @@
     // genau das ab, siehe https://echarts.apache.org/en/option.html#xAxis.axisLabel.formatter.
     // Nutzerfund: ohne eigene Vorlage zeigte die Tages-Ebene nur "10" statt
     // "10.09." - ECharts' eingebaute Vorgabe nennt dort nur den Tag.
+    //
+    // {HH} (Grossbuchstaben), NICHT {hh}: ECharts unterscheidet bei diesen
+    // Zeit-Tokens zwischen 24-Stunden ({HH}/{H}, 00-23) und 12-Stunden
+    // ({hh}/{h}, 1-12) OHNE jede AM/PM-Kennzeichnung. Mit {hh} zeigte die
+    // Achse fuer 20:00 Uhr schlicht "08:00" (Nutzerfund) - kein Zeitzonen-
+    // oder Locale-Problem, ein falsches Formatzeichen.
     function verlaufZeitachsenFormat() {
         return verlaufDeutsch()
             ? { year: '{MM}.{yyyy}', month: '{dd}.{MM}.', day: '{dd}.{MM}.',
-                hour: '{hh}:{mm}', minute: '{hh}:{mm}', second: '{hh}:{mm}:{ss}',
-                none: '{dd}.{MM}. {hh}:{mm}' }
+                hour: '{HH}:{mm}', minute: '{HH}:{mm}', second: '{HH}:{mm}:{ss}',
+                none: '{dd}.{MM}. {HH}:{mm}' }
             : { year: '{yyyy}-{MM}', month: '{MM}-{dd}', day: '{MM}-{dd}',
-                hour: '{hh}:{mm}', minute: '{hh}:{mm}', second: '{hh}:{mm}:{ss}',
-                none: '{yyyy}-{MM}-{dd} {hh}:{mm}' };
+                hour: '{HH}:{mm}', minute: '{HH}:{mm}', second: '{HH}:{mm}:{ss}',
+                none: '{yyyy}-{MM}-{dd} {HH}:{mm}' };
     }
 
     // Vereinfachte Verlaufs-Kachel (Uebersicht-Reiter, unter dem Live-Grid) -
     // Nutzerwunsch: "kleiner", "im Stil der schon bestehenden Live Gauge
     // Diagramme". Keine Achsen, keine Legende (die steht als HTML unter der
     // Kachel, siehe ms_verlauf_kachel_rendern() in miniserver.php), nur
-    // Linie + Tooltip. animation:false statt der Gauge-Technik (init()s
-    // "vom letzten Wert animieren"): die passt auf EINEN Datenpunkt, nicht
-    // auf eine ganze Zeitreihe - ein sofortiges Neuzeichnen bei jedem
-    // Auto-Reload ist fuer eine Sparkline das uebliche Verhalten, keine
-    // Animation noetig oder erwartet.
+    // Linie + Tooltip.
+    //
+    // Die Linie waechst BEIM OEFFNEN ein und bei jedem weiteren Zeichnen
+    // NICHT mehr (Nutzervorgabe 2026-09-27) - verlaufMini() entscheidet das
+    // je Kachel, siehe dort. Die Option selbst traegt kein animation-Feld:
+    // Ein festes animation:false hatte die Kachel auch beim Oeffnen stumm
+    // gestellt, ein festes true liess sie alle 15 Sekunden neu einwachsen.
+    // Die Gauge-Technik aus init() ("vom letzten Wert animieren") passt hier
+    // nicht: Sie seedet EINEN Datenpunkt, nicht eine ganze Zeitreihe.
     var MS_JE_TAG = 24 * 60 * 60 * 1000;
 
-    function verlaufMiniOption(serien) {
+    function verlaufMiniOption(serien, typ) {
+        var eTyp = typ === 'balken' ? 'bar' : 'line';
         var border = token('--fm-border', '#dde5e0');
         var achseX = verlaufXAchse(MS_JE_TAG);
         var achseY = verlaufYAchse(serien);
         var eSerien = serien.map(function (s) {
             var farbe = verlaufFarbe(s.rolle);
             var eintrag = {
-                name: s.name, type: 'line', data: s.daten, showSymbol: false,
-                lineStyle: { width: s.rolle === 'sekundaer' ? 1.5 : 2, color: farbe }
+                name: s.name, type: eTyp, data: s.daten, showSymbol: false,
+                lineStyle: { width: s.rolle === 'sekundaer' ? 1.5 : 2, color: farbe },
+                itemStyle: eTyp === 'bar' ? { color: farbe } : undefined
             };
-            if (s.rolle !== 'sekundaer') {
+            if (s.rolle !== 'sekundaer' && eTyp === 'line') {
                 eintrag.areaStyle = { color: alpha(farbe, 0.12) };
             }
             return eintrag;
         });
         return {
-            animation: false,
             grid: { left: 2, right: 4, top: 4, bottom: 2 },
             xAxis: { type: 'time', show: false, boundaryGap: false, min: achseX.min, max: achseX.max },
             yAxis: { type: 'value', show: false, min: achseY.min, max: achseY.max },
@@ -629,10 +837,17 @@
         };
     }
 
-    // Vollbild-Verlauf (chart.php) - echte Achsen, Legende ab
+    // Vollbild-Verlauf (systemchart.php) - echte Achsen, Legende ab
     // zwei Reihen, Zoom per Schieberegler (unten) und Mausrad/Ziehen (im
     // Diagramm selbst) - Vorbild die ECharts-Vorlage "line-aqi".
-    function verlaufGrossOption(serien, einheit, spanneMs) {
+    //
+    // ohneZoom: ohne den Schieberegler unten (Dashboard-Kachel,
+    // Nutzerwunsch 2026-09-24). Er kostet dort 36 Pixel Hoehe - auf einer
+    // kleinen Kachel ein Viertel des Diagramms -, und wer ein Dashboard auf
+    // einen Monitor haengt, zieht dort keinen Ausschnitt auf. Das Zoomen im
+    // Diagramm selbst (Mausrad, Ziehen) bleibt, es kostet keinen Platz.
+    function verlaufGrossOption(serien, einheit, spanneMs, typ, ohneZoom) {
+        var eTyp = typ === 'balken' ? 'bar' : 'line';
         var text = token('--fm-text', '#182620');
         var muted = token('--fm-text-muted', '#5c6d65');
         var border = token('--fm-border', '#dde5e0');
@@ -641,17 +856,21 @@
         var eSerien = serien.map(function (s) {
             var farbe = verlaufFarbe(s.rolle);
             var eintrag = {
-                name: s.name, type: 'line', data: s.daten, showSymbol: false,
-                lineStyle: { width: s.rolle === 'sekundaer' ? 1.5 : 2, color: farbe }
+                name: s.name, type: eTyp, data: s.daten, showSymbol: false,
+                lineStyle: { width: s.rolle === 'sekundaer' ? 1.5 : 2, color: farbe },
+                itemStyle: eTyp === 'bar' ? { color: farbe } : undefined
             };
-            if (s.rolle !== 'sekundaer') {
+            if (s.rolle !== 'sekundaer' && eTyp === 'line') {
                 eintrag.areaStyle = { color: alpha(farbe, 0.08) };
             }
             return eintrag;
         });
         var option = {
             color: serien.map(function (s) { return verlaufFarbe(s.rolle); }),
-            grid: { left: 52, right: 24, top: serien.length > 1 ? 36 : 16, bottom: 76 },
+            // Ohne Schieberegler faellt unten dessen Platz weg (Regler 24
+            // hoch, 32 ueber dem Rand) - uebrig bleibt, was die Zeitachse
+            // selbst braucht.
+            grid: { left: 52, right: 24, top: serien.length > 1 ? 36 : 16, bottom: ohneZoom ? 34 : 76 },
             xAxis: {
                 type: 'time', min: achseX.min, max: achseX.max,
                 axisLine: { lineStyle: { color: border } },
@@ -665,19 +884,38 @@
                 // normalen Zwischenstrichen ein Label GENAU an der (nicht
                 // "schoenen") Achsengrenze, sichtbar als kaputte Zahl oder
                 // als eng gequetschter Extra-Schritt am Rand.
-                axisLabel: { color: muted, fontSize: 11, showMinLabel: false, showMaxLabel: false },
+                axisLabel: {
+                    color: muted, fontSize: 11, showMinLabel: false, showMaxLabel: false,
+                    formatter: zahlLokal
+                },
                 splitLine: { lineStyle: { color: border } }, min: achseY.min, max: achseY.max
             },
             tooltip: {
                 trigger: 'axis', axisPointer: { type: 'cross', lineStyle: { color: border } },
                 textStyle: { fontSize: 12 }, formatter: verlaufTooltipFormatter(einheit)
             },
-            dataZoom: [
+            dataZoom: ohneZoom ? [{ type: 'inside', start: 0, end: 100 }] : [
                 { type: 'inside', start: 0, end: 100 },
                 { type: 'slider', start: 0, end: 100, height: 24, bottom: 32,
                     borderColor: border, fillerColor: alpha(verlaufFarbe('primaer'), 0.12),
                     handleStyle: { color: verlaufFarbe('primaer') }, textStyle: { color: muted, fontSize: 10 } }
             ],
+            // Fuer den Bereich-Zoom-Knopf (Nutzerwunsch: "ein Fenster mit der
+            // Maus aufziehen", zoomt X UND Y zugleich - das eingebaute
+            // dataZoom oben zoomt nur X). Kein eigenes Toolbox-Icon (siehe
+            // bereichZoomAktivieren() unten) - die Brush-Komponente selbst
+            // ist nur die Infrastruktur, aktiviert wird sie ueber
+            // dispatchAction() vom eigenen Knopf aus. Die blosse Anwesenheit
+            // einer brush-Komponente laesst ECharts von sich aus eine
+            // toolbox-Komponente mit dem eingebauten "Box Select"-Knopf
+            // einblenden (gemessen, auch bei brush.toolbox: []) - deshalb
+            // die toolbox unten explizit abschalten.
+            brush: {
+                xAxisIndex: 0, yAxisIndex: 0,
+                brushStyle: { borderWidth: 1, color: alpha(verlaufFarbe('primaer'), 0.15), borderColor: verlaufFarbe('primaer') },
+                removeOnClick: true
+            },
+            toolbox: { show: false },
             series: eSerien
         };
         if (serien.length > 1) {
@@ -687,11 +925,42 @@
     }
 
     global.FMCharts = {
-        prozentGauge: function (domId, wert, warnAb, fehlerAb, einheit) {
-            return init(domId, gaugeOption(wert, 0, 100, warnAb, fehlerAb, einheit || '%'), wert);
+        // $kompakt schaltet die Groessenanpassung EIN. Ohne sie bleibt es bei
+        // den handverlesenen Pixelzahlen aus gaugeOption() - genau so, wie
+        // die Gauges auf der Geraeteseite seit jeher aussehen.
+        //
+        // Die Trennung ist Absicht (Nutzerbefund 2026-09-24: "durch
+        // Aenderungen an den Dashboards skalieren die Gauges in den
+        // Uebersichten nicht mehr richtig"): Auf der Geraeteseite bestimmt
+        // das Raster die Kastengroesse, dort waren die Zahlen schon richtig.
+        // Auf einer Dashboard-Kachel bestimmt sie der Partner, und nur dort
+        // muessen sie mitgehen.
+        prozentGauge: function (domId, wert, warnAb, fehlerAb, einheit, kompakt, zone) {
+            var mass = function () { return kompakt ? gaugeMass(domId) : null; };
+            var c = init(domId, gaugeOption(wert, 0, 100, warnAb, fehlerAb, einheit || '%', mass(), zone), wert);
+            // Beim Aendern der Kastengroesse reicht chart.resize() nicht: Die
+            // Bandbreiten und Schriftgroessen stehen als Pixelzahlen in der
+            // Option und wuerden mitwandern, nicht mitwachsen. Deshalb hier
+            // ein Anpasser, den der Groessenbeobachter aufruft - nur im
+            // kompakten Betrieb, sonst gaebe es nichts anzupassen.
+            if (kompakt) {
+                anpasser[domId] = function () {
+                    var akt = instanzen[domId];
+                    if (akt) { akt.setOption(gaugeOption(wert, 0, 100, warnAb, fehlerAb, einheit || '%', mass(), zone)); }
+                };
+            }
+            return c;
         },
-        temperaturGauge: function (domId, wert, min, max, warnAb, fehlerAb, einheit) {
-            return init(domId, temperaturGaugeOption(wert, min, max, warnAb, fehlerAb, einheit), wert);
+        temperaturGauge: function (domId, wert, min, max, warnAb, fehlerAb, einheit, kompakt) {
+            var mass = function () { return kompakt ? gaugeMass(domId) : null; };
+            var c = init(domId, temperaturGaugeOption(wert, min, max, warnAb, fehlerAb, einheit, mass()), wert);
+            if (kompakt) {
+                anpasser[domId] = function () {
+                    var akt = instanzen[domId];
+                    if (akt) { akt.setOption(temperaturGaugeOption(wert, min, max, warnAb, fehlerAb, einheit, mass())); }
+                };
+            }
+            return c;
         },
         // Nutzt dieselbe init()-Technik wie die Gauges: nur beim allerersten
         // Laden von 0 aufbauen, jedes weitere Neuladen animiert nur die
@@ -709,11 +978,23 @@
         },
         // Kein init()/letzteWerte() - dieselbe Begruendung wie bei busPolar()
         // oben: eine ganze Zeitreihe je Aufruf, keine "vom letzten Einzelwert
-        // animieren"-Situation. Wird ausserdem nur einmal pro Seitenaufruf
-        // gerufen (miniserver.php hat kein Auto-Reload fuer diese Kacheln
-        // ueber diesen Weg, und chart.php ist eine einmalig
-        // geladene Seite ohne Neuladen).
-        verlaufMini: function (domId, serien) {
+        // animieren"-Situation.
+        //
+        // Animiert wird NUR beim ersten Zeichnen dieser Kachel, also wenn der
+        // Partner die Seite oeffnet (Nutzervorgabe 2026-09-27: "die Charts
+        // sollen bei Aktualisierung nicht animiert werden, nur wenn man den
+        // Reiter oeffnet"). fm.js zeichnet die Kachel bei JEDEM Auto-Reload
+        // neu (initCharts() liest den Datenblock des ausgetauschten <main>
+        // erneut) - ohne diese Unterscheidung waechst dieselbe Linie alle 15
+        // Sekunden von vorn ein.
+        //
+        // Der Merker liegt im Modul, nicht am Element: <main> wird beim
+        // Auto-Reload ausgetauscht, das Element ist danach ein anderes -
+        // eine Markierung daran waere bei jedem Reload wieder weg. Diese
+        // Datei selbst wird dabei nicht neu geladen, der Merker ueberlebt
+        // also genau so lange wie die Seite (ein echter Seitenaufruf setzt
+        // ihn zurueck, und genau dann soll die Kachel ja einwachsen).
+        verlaufMini: function (domId, serien, typ) {
             var el = document.getElementById(domId);
             if (!el || typeof echarts === 'undefined') {
                 return null;
@@ -723,11 +1004,15 @@
                 delete instanzen[domId];
             }
             var chart = echarts.init(el);
-            chart.setOption(verlaufMiniOption(serien));
+            beobachten(el);
+            var opt = verlaufMiniOption(serien, typ);
+            opt.animation = !Object.prototype.hasOwnProperty.call(schonGezeichnet, domId);
+            schonGezeichnet[domId] = true;
+            chart.setOption(opt);
             instanzen[domId] = chart;
             return chart;
         },
-        verlaufGross: function (domId, serien, einheit, spanneMs) {
+        verlaufGross: function (domId, serien, einheit, spanneMs, typ, ohneZoom) {
             var el = document.getElementById(domId);
             if (!el || typeof echarts === 'undefined') {
                 return null;
@@ -737,9 +1022,246 @@
                 delete instanzen[domId];
             }
             var chart = echarts.init(el);
-            chart.setOption(verlaufGrossOption(serien, einheit, spanneMs), true); // true: Optionen NICHT mit der vorigen Stufe zusammenfuehren
+            beobachten(el);
+            chart.setOption(verlaufGrossOption(serien, einheit, spanneMs, typ, ohneZoom), true); // true: Optionen NICHT mit der vorigen Stufe zusammenfuehren
             instanzen[domId] = chart;
             return chart;
+        },
+        // CSV-Download der gerade angezeigten Reihe(n) - Nutzerwunsch
+        // (chart.php/systemchart.php, Download-Knopf oben rechts). Rein
+        // clientseitig: die Daten liegen als Serien (dasselbe Format wie an
+        // verlaufGross()) schon im Browser, kein Server-Endpunkt noetig.
+        // Semikolon als Trennzeichen (deutsches Excel oeffnet eine Komma-
+        // CSV bei deutschem Gebietsschema sonst als eine einzige Spalte),
+        // UTF-8-BOM voran, damit Excel unter Windows Umlaute in den
+        // Reihennamen (z.B. "Aussentemperatur") richtig erkennt.
+        csvExport: function (dateiname, serien) {
+            var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+            var zeitText = function (ms) {
+                var d = new Date(ms);
+                return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' '
+                    + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+            };
+            var alleZeiten = {};
+            serien.forEach(function (s) {
+                s.daten.forEach(function (p) { alleZeiten[p[0]] = true; });
+            });
+            var zeitListe = Object.keys(alleZeiten).map(Number).sort(function (a, b) { return a - b; });
+            var werteJeReihe = serien.map(function (s) {
+                var karte = {};
+                s.daten.forEach(function (p) { karte[p[0]] = p[1]; });
+                return karte;
+            });
+            var zeile = function (teile) { return teile.join(';'); };
+            var zeilen = [zeile(['Zeitpunkt'].concat(serien.map(function (s) { return s.name; })))];
+            zeitListe.forEach(function (t) {
+                var werte = werteJeReihe.map(function (karte) {
+                    return Object.prototype.hasOwnProperty.call(karte, t) ? String(karte[t]) : '';
+                });
+                zeilen.push(zeile([zeitText(t)].concat(werte)));
+            });
+            var blob = new Blob(['﻿' + zeilen.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = dateiname;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        },
+        // Bild-Export ueber die vorhandene ECharts-Instanz (Nutzerwunsch:
+        // eigener Knopf im selben Design wie der CSV-Download statt
+        // ECharts' eingebauter Toolbox, die anders aussah und mitten im
+        // Diagramm sass). backgroundColor explizit, sonst exportiert
+        // ECharts einen transparenten Hintergrund - im Dunkelmodus waere
+        // dunkler Text auf transparent kaum lesbar, wenn das Bild spaeter
+        // auf hellem Grund landet (E-Mail, Dokument).
+        bildExport: function (domId, dateiname) {
+            var chart = instanzen[domId];
+            if (!chart) {
+                return;
+            }
+            var url = chart.getDataURL({
+                type: 'png', pixelRatio: 2, backgroundColor: token('--fm-card-bg', '#ffffff')
+            });
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = dateiname;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        },
+        // Sichtbarer Zeitbereich der X-Achse gerade jetzt - kombiniert die
+        // ZWEI unabhaengigen Zoom-Wege dieses Diagramms: xAxis.min/max
+        // selbst (vom Bereich-Zoom-Knopf direkt gesetzt, siehe
+        // bereichZoomAktivieren()) als AEUSSERE Grenze, und dataZoom[0].
+        // start/end (Mausrad/Schieberegler, ein Prozentsatz DAVON) als
+        // zusaetzliche Einschraenkung darin. null = kein Diagramm/keine
+        // Achsengrenzen bekannt, dann zeigt der Aufrufer alles.
+        sichtbarerZeitbereich: function (domId) {
+            var chart = instanzen[domId];
+            if (!chart) {
+                return null;
+            }
+            var opt = chart.getOption();
+            var xAxisOpt = opt.xAxis && opt.xAxis[0];
+            if (!xAxisOpt || typeof xAxisOpt.min !== 'number' || typeof xAxisOpt.max !== 'number') {
+                return null;
+            }
+            var dz = opt.dataZoom && opt.dataZoom[0];
+            var start = dz && typeof dz.start === 'number' ? dz.start : 0;
+            var end = dz && typeof dz.end === 'number' ? dz.end : 100;
+            var spanne = xAxisOpt.max - xAxisOpt.min;
+            return { von: xAxisOpt.min + spanne * start / 100, bis: xAxisOpt.min + spanne * end / 100 };
+        },
+        // Nutzerwunsch: der CSV-Download soll nur den gerade sichtbaren
+        // (gezoomten) Ausschnitt exportieren, nicht die komplette Reihe -
+        // bei mehrjaehrigen Stundenwerten waere "alles" sonst unnoetig
+        // riesig. Ohne erkennbaren Zoom (sichtbarerZeitbereich() liefert
+        // null) bleiben die Reihen unveraendert.
+        serienImSichtbarenBereich: function (domId, serien) {
+            var bereich = this.sichtbarerZeitbereich(domId);
+            if (!bereich) {
+                return serien;
+            }
+            return serien.map(function (s) {
+                return {
+                    name: s.name, rolle: s.rolle,
+                    daten: s.daten.filter(function (p) { return p[0] >= bereich.von && p[0] <= bereich.bis; })
+                };
+            });
+        },
+        // Bereich-Zoom per Maus (Nutzerfrage: "bietet ECharts eine Funktion
+        // zum Zoomen, indem man ein Fenster mit der Maus aufzieht" - ja,
+        // ueber die Brush-Komponente, hier ohne deren eigene Toolbox-Optik,
+        // ausgeloest vom eigenen Knopf im selben Design wie Download/
+        // Kamera). Ein Klick aktiviert den Ziehen-Cursor; das naechste
+        // gezogene Rechteck setzt xAxis/yAxis min/max auf den markierten
+        // Datenbereich (BEIDE Achsen, anders als das eingebaute dataZoom
+        // oben, das nur die Zeitachse zoomt) und schaltet sich danach
+        // selbst wieder ab - kein Dauerzustand, der normale Klicks im
+        // Diagramm (Tooltip) sonst staendig als Rechteck-Ziehen missdeuten
+        // wuerde. Zurueck zur vollen Ansicht: Stufe wechseln (24 Std./
+        // Stundenwerte baut das Diagramm ohnehin komplett neu auf).
+        bereichZoomAktivieren: function (domId) {
+            var chart = instanzen[domId];
+            if (!chart) {
+                return;
+            }
+            chart.dispatchAction({
+                type: 'takeGlobalCursor', key: 'brush',
+                brushOption: { brushType: 'rect', brushMode: 'single' }
+            });
+            var handler = function (params) {
+                chart.off('brushEnd', handler);
+                chart.dispatchAction({ type: 'brush', areas: [] });
+                chart.dispatchAction({ type: 'takeGlobalCursor', key: 'brush', brushOption: { brushType: false } });
+                var area = params.areas && params.areas[0];
+                if (!area || !area.coordRange) {
+                    return;
+                }
+                var xr = area.coordRange[0], yr = area.coordRange[1];
+                chart.setOption({ xAxis: { min: xr[0], max: xr[1] }, yAxis: { min: yr[0], max: yr[1] } });
+            };
+            chart.on('brushEnd', handler);
+        },
+
+        // Alle gehaltenen Instanzen neu vermessen. Gebraucht vom Dashboard:
+        // Gridstack aendert die Pixelgroesse einer Kachel, ohne dass sich das
+        // Fenster aendert - echarts hoert aber nur auf resize des FENSTERS
+        // (siehe der Listener weiter oben), und das Diagramm bliebe sonst in
+        // der alten Groesse stehen.
+        resizeAlle: function () {
+            Object.keys(instanzen).forEach(function (k) {
+                if (instanzen[k] && typeof instanzen[k].resize === 'function') {
+                    instanzen[k].resize();
+                }
+            });
+        },
+
+        // Eine Instanz entsorgen und vergessen. Gebraucht vom Dashboard,
+        // wenn eine Kachel VERSCHWINDET (entfernt oder Raster neu aufgebaut):
+        // init() entsorgt nur beim Wiederverwenden derselben domId, ein
+        // ersatzlos entfernter Knoten bliebe sonst als Instanz stehen - und
+        // der globale resize-Listener oben liefe fuer immer auf einem
+        // abgehaengten Element.
+        entsorge: function (domId) {
+            if (instanzen[domId]) {
+                // Den Beobachter VOR dem dispose() abmelden: getDom() liefert
+                // danach nichts mehr, und ein weiter beobachteter Knoten
+                // riefe resize() auf einer entsorgten Instanz.
+                if (beobachter && typeof instanzen[domId].getDom === 'function') {
+                    var el = instanzen[domId].getDom();
+                    if (el) { beobachter.unobserve(el); }
+                }
+                instanzen[domId].dispose();
+                delete instanzen[domId];
+            }
+            delete letzteWerte[domId];
+            delete anpasser[domId];
+            delete letzteGroesse[domId];
+        },
+
+        // Ein/Aus-Schalter fuer eine Daueranzeige auf einem Monitor
+        // (Nutzerwunsch). Ein voller Seiten-Reload statt eines AJAX-Nachladens
+        // - einfacher als ein zweiter JSON-Endpunkt fuer dieselben Daten, und
+        // ein Reload setzt Zoom/Zeitraum ohnehin wieder auf die 24-Std.-
+        // Ausgangsansicht zurueck, was fuer eine Daueranzeige eher erwuenscht
+        // ist als ein staendig staerker verschobener Ausschnitt. Der
+        // Ein/Aus-Zustand selbst braucht keinen eigenen Speicher: Ist der
+        // Schalter beim Auslösen AUS, steht hier laengst kein Timer mehr, der
+        // Reload findet also gar nicht erst statt - nach einem Reload greift
+        // wieder die servergesetzte Vorgabe (Standard: ein).
+        autoRefreshEinrichten: function (knopf, intervallMs) {
+            if (!knopf) {
+                return;
+            }
+            var timer = null;
+            function starten() {
+                if (timer) {
+                    return;
+                }
+                timer = setInterval(function () { window.location.reload(); }, intervallMs);
+            }
+            function stoppen() {
+                if (timer) {
+                    clearInterval(timer);
+                    timer = null;
+                }
+            }
+            if (knopf.classList.contains('fm-aktiv')) {
+                starten();
+            }
+            knopf.addEventListener('click', function () {
+                var aktiv = knopf.classList.toggle('fm-aktiv');
+                knopf.setAttribute('aria-pressed', aktiv ? 'true' : 'false');
+                if (aktiv) {
+                    starten();
+                } else {
+                    stoppen();
+                }
+            });
         }
     };
+
+    // zahlLokal() gehoert in die OEFFENTLICHE Schnittstelle, nicht nur in den
+    // Testexport darunter: Jede Stelle ausserhalb eines Diagramms, die einen
+    // Messwert hinschreibt, braucht dieselbe Schreibweise wie die Achsen und
+    // der Tooltip daneben. dashboard.js fragte sie ab, fand sie nicht und
+    // fiel auf String(wert) zurueck - der aktuelle Wert oben rechts in einer
+    // Kachel stand deshalb als "20.56" da statt "20,56" (Nutzerfund).
+    global.FMCharts.zahlLokal = zahlLokal;
+
+    // Nur fuer tests/js/fm-charts-typ.test.mjs: die IIFE laeuft dort in einer
+    // VM-Sandbox mit window.__FM_CHARTS_TEST__ = true, gesetzt VOR diesem
+    // Skript. Im echten Browser existiert diese Variable nicht, der Zweig
+    // bleibt tot - kein zusaetzliches Objekt im Produktionscode.
+    if (global.__FM_CHARTS_TEST__) {
+        global.FMChartsIntern = {
+            verlaufMiniOption: verlaufMiniOption, verlaufGrossOption: verlaufGrossOption,
+            zahlLokal: zahlLokal, gaugeOption: gaugeOption, init: init,
+            verlaufTooltipFormatter: verlaufTooltipFormatter
+        };
+    }
 })(window);

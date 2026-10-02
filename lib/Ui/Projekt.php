@@ -41,7 +41,7 @@ final class Projekt
     }
 
     public static function rendern(
-        ?array $projekt, string $siteId, int $msno, array $custom, string $rolle, string $csrf, int $eigeneNutzerId = 0
+        ?array $projekt, string $siteId, int $msno, array $custom, string $rolle, string $csrf, int $eigeneNutzerId = 0, bool $eigeneErlaubt = true
     ): void {
         echo '<h3 class="fm-projekt-abschnitt">' . Layout::esc(\FM\Lang::t('ms.projekt_ueberschrift')) . '</h3>' . "\n";
         echo '<p class="fm-form-help">' . Layout::esc(\FM\Lang::t('ms.projekt_hinweis')) . '</p>' . "\n";
@@ -52,11 +52,16 @@ final class Projekt
         if ($projekt === null) {
             echo '<p>' . Layout::esc(\FM\Lang::t('ms.projekt_keiner')) . '</p>' . "\n";
         } else {
-            self::automatischeZeileRendern($projekt, $siteId, $msno, $istAdmin, $csrf);
+            self::automatischeZeileRendern($projekt, $siteId, $msno, $istAdmin && $eigeneErlaubt, $csrf);
         }
 
         if ($istAdmin) {
-            self::customTabelleRendern($custom, $siteId, $msno, $istInhaber, $csrf, $eigeneNutzerId);
+            if ($eigeneErlaubt) {
+                self::customTabelleRendern($custom, $siteId, $msno, $istInhaber, $csrf, $eigeneNutzerId);
+            } else {
+                echo '<h3 class="fm-projekt-abschnitt">' . Layout::esc(\FM\Lang::t('ms.projekt_custom_ueberschrift')) . '</h3>' . "\n";
+                echo Layout::funktionHinweise(false, true, 'administrator');
+            }
         }
     }
 
@@ -187,7 +192,9 @@ final class Projekt
             echo '<td>';
             self::customAktionenRendern(
                 (string)$zeile['id'], $siteId, $msno, $gesperrt, $vonMirGesperrt, $istInhaber, $csrf,
-                (string)$zeile['anzeigename'], isset($zeile['bemerkung']) ? (string)$zeile['bemerkung'] : ''
+                (string)$zeile['anzeigename'], isset($zeile['bemerkung']) ? (string)$zeile['bemerkung'] : '',
+                isset($zeile['ausgecheckt_at']) ? (int)$zeile['ausgecheckt_at'] : 0,
+                isset($zeile['ausgecheckt_email']) ? (string)$zeile['ausgecheckt_email'] : ''
             );
             echo '</td>';
             echo '</tr>' . "\n";
@@ -197,7 +204,7 @@ final class Projekt
 
     private static function customAktionenRendern(
         string $id, string $siteId, int $msno, bool $gesperrt, bool $vonMirGesperrt, bool $istInhaber, string $csrf,
-        string $anzeigename, string $bemerkung
+        string $anzeigename, string $bemerkung, int $ausgechecktAt = 0, string $ausgechecktEmail = ''
     ): void {
         $verstecktFelder = '<input type="hidden" name="id" value="' . Layout::esc($id) . '">'
             . '<input type="hidden" name="site" value="' . Layout::esc($siteId) . '">'
@@ -212,13 +219,13 @@ final class Projekt
                 . 'title="' . Layout::esc(\FM\Lang::t('ms.projekt_custom_auschecken')) . '">'
                 . Layout::iconDownload() . '</button> ';
             echo '<span class="fm-pc-gesperrt-ich" hidden>';
-            self::einCheckenKnopfRendern($id, $siteId, $msno);
+            self::einCheckenKnopfRendern($id, $siteId, $msno, $anzeigename, 0, '');
             echo ' ';
             self::zurueckziehenFormularRendern($verstecktFelder);
             echo '</span> ';
         } elseif ($vonMirGesperrt) {
             echo '<span class="fm-pc-gesperrt-ich">';
-            self::einCheckenKnopfRendern($id, $siteId, $msno);
+            self::einCheckenKnopfRendern($id, $siteId, $msno, $anzeigename, $ausgechecktAt, $ausgechecktEmail);
             echo ' ';
             self::zurueckziehenFormularRendern($verstecktFelder);
             echo '</span> ';
@@ -260,11 +267,13 @@ final class Projekt
         }
     }
 
-    private static function einCheckenKnopfRendern(string $id, string $siteId, int $msno): void
+    private static function einCheckenKnopfRendern(string $id, string $siteId, int $msno, string $name = '', int $at = 0, string $email = ''): void
     {
         echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-modal-oeffnen="fm-projekt-custom-upload-modal" '
             . 'data-upload-site="' . Layout::esc($siteId) . '" data-upload-msno="' . (string)$msno . '" '
             . 'data-checkin-fuer="' . Layout::esc($id) . '" '
+            . 'data-checkin-name="' . Layout::esc($name) . '" data-checkin-at="' . ($at > 0 ? (string)$at : '') . '" '
+            . 'data-checkin-email="' . Layout::esc($email) . '" '
             . 'aria-label="' . Layout::esc(\FM\Lang::t('ms.projekt_custom_einchecken')) . '" '
             . 'title="' . Layout::esc(\FM\Lang::t('ms.projekt_custom_einchecken')) . '">'
             . Layout::iconUpload() . '</button>';

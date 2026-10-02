@@ -218,8 +218,13 @@
         // naechsten erneut versuchen - die Aktionsknoepfe im Popup schliessen
         // es selbst vor dem Absenden (initMeldungModal()), sodass ein
         // eigenes Quittieren/Loeschen nicht endlos aufgeschoben wird.
-        var modal = document.getElementById('fm-meldung-modal');
-        if (modal && !modal.hasAttribute('hidden')) {
+        //
+        // Dasselbe gilt fuer JEDES offene Popup (Fund 2026-09-30: das Popup
+        // "Fernwartung" schloss sich nach spaetestens 15 s von selbst, weil
+        // sein Markup in <main> liegt und durch frisches, verborgenes ersetzt
+        // wurde). Deshalb nicht mehr nur das Meldungs-Detail pruefen.
+        var modal = document.querySelector('.fm-modal-overlay:not([hidden])');
+        if (modal) {
             planeAutoReload();
             return;
         }
@@ -273,6 +278,191 @@
         stelleFilterZustandWiederHer(filterZustand);
         stelleDevicebaumZustandWiederHer(devicebaumZustand);
         return true;
+    }
+
+    /**
+     * Popups ohne Seitenneuaufbau (Nutzerwunsch 2026-09-30: jedes Schliessen
+     * und jeder Wechsel in ein Folge-Popup baute die ganze Seite neu auf,
+     * sichtbar als "Zucken"). Ein POST-Formular in einem Popup geht per
+     * fetch() ab (initPopupFormulare()), die Antwort - dieselbe Seite, die
+     * sonst der Browser geladen haette - tauscht hier nur ein:
+     *
+     * - mitMain: <main> wie beim automatischen Neuladen, danach laufen die
+     *   Inline-Skripte darin neu (Passwortpruefung u.a., binden per id) und
+     *   externe mit data-fm-neu-binden (Tresor, Updates, Projektdatei:
+     *   binden sich beim Laden fest an ihre Elemente). Alle anderen
+     *   externen (echarts, fm-charts) bleiben geladen - ein zweiter Lauf
+     *   verdoppelte ihre Fenster-Listener; initInhalt() bedient sie.
+     * - immer: Popups AUSSERHALB von <main> ("Mein Konto" im Kopf), deren
+     *   Stand der Server gerendert hat (naechster Zwei-Faktor-Schritt,
+     *   Meldung).
+     *
+     * false = nicht einsetzbar (andere Sprache, kein <main>): der Aufrufer
+     * laedt dann wie frueher.
+     */
+    function skripteAusfuehren(wurzel) {
+        Array.prototype.forEach.call(wurzel.querySelectorAll('script'), function (alt) {
+            if (!window.FMPopup || !window.FMPopup.ausfuehrbar(alt.getAttribute('type'))) {
+                return;
+            }
+            if (alt.hasAttribute('src') && !alt.hasAttribute('data-fm-neu-binden')) {
+                return;
+            }
+            var neu = document.createElement('script');
+            Array.prototype.forEach.call(alt.attributes, function (a) {
+                neu.setAttribute(a.name, a.value);
+            });
+            // Eingefuegte externe Skripte laufen sonst in Ladereihenfolge,
+            // nicht in Dokumentreihenfolge (vault-krypto.js vor
+            // vault-einrichten.js).
+            neu.async = false;
+            neu.textContent = alt.textContent;
+            alt.parentNode.replaceChild(neu, alt);
+        });
+    }
+
+    function tauscheAussenPopups(dok) {
+        Array.prototype.forEach.call(dok.querySelectorAll('.fm-modal-overlay[id]'), function (neu) {
+            if (neu.closest('main.fm-main')) {
+                return;
+            }
+            var alt = document.getElementById(neu.id);
+            if (!alt || alt.closest('main.fm-main')) {
+                return;
+            }
+            var importiert = document.importNode(neu, true);
+            alt.parentNode.replaceChild(importiert, alt);
+            skripteAusfuehren(importiert);
+        });
+    }
+
+    function seiteAusHtml(html, mitMain) {
+        var dok = new DOMParser().parseFromString(html, 'text/html');
+        if ((dok.documentElement.getAttribute('lang') || '') !== (document.documentElement.getAttribute('lang') || '')) {
+            return false;
+        }
+        if (mitMain) {
+            if (!ersetzeMainAusHtml(html)) {
+                return false;
+            }
+            skripteAusfuehren(document.querySelector('main.fm-main'));
+        }
+        tauscheAussenPopups(dok);
+        initEigenesKontoModal();
+        initCopyButtons();
+        initModalOeffner();
+        initLocalTime();
+        // Offen eingesetzte Popups: Pflichtfelder und Sperren auswerten wie
+        // beim Laden der Seite (popup.js wertet sonst nur beim Oeffnen aus).
+        if (window.FMPopup) {
+            Array.prototype.forEach.call(document.querySelectorAll('.fm-modal-overlay:not([hidden]) .fm-modal-karte'), function (k) {
+                window.FMPopup.schnappschuss(k);
+                window.FMPopup.auswerten(k);
+            });
+        }
+        return true;
+    }
+
+    /**
+     * Holt die aktuelle Seite neu und setzt sie ohne Neuaufbau ein - fuer
+     * Skripte, die nach einer erfolgreichen Aktion bisher neu luden
+     * (Tresor einrichten/entfernen, Projektdatei hochgeladen).
+     */
+    function seiteAktualisieren() {
+        return fetch(window.location.href, { credentials: 'same-origin', cache: 'no-store' })
+            .then(function (r) {
+                return (r.ok && !r.redirected) ? r.text() : null;
+            })
+            .then(function (html) {
+                if (html === null || !seiteAusHtml(html, true)) {
+                    window.location.reload();
+                }
+            })
+            .catch(function () {
+                window.location.reload();
+            });
+    }
+
+    function sendePopupFormular(form, knopf) {
+        if (form.dataset.fmSendet) {
+            return;
+        }
+        form.dataset.fmSendet = '1';
+        var daten;
+        try {
+            daten = new FormData(form, knopf || undefined);
+        } catch (e) {
+            // Aeltere Browser kennen den zweiten Parameter nicht.
+            daten = new FormData(form);
+            if (knopf && knopf.name) {
+                daten.append(knopf.name, knopf.value);
+            }
+        }
+        // "Mein Konto" liegt ausserhalb von <main>: dort nur das Popup
+        // tauschen, <main> einer beliebigen Seite (Dashboard, Schema) bliebe
+        // sonst ohne die Initialisierung ihrer eigenen Skripte.
+        var mitMain = !!form.closest('main.fm-main');
+        fetch(form.action, { method: 'POST', body: daten, credentials: 'same-origin' })
+            .then(function (r) {
+                if (!r.ok) {
+                    throw new Error('http ' + r.status);
+                }
+                if (!window.FMPopup.gleicheSeite(r.url, window.location.href)) {
+                    // Andere Seite (Login nach abgelaufener Sitzung):
+                    // dorthin wechseln statt fremden Inhalt einzusetzen.
+                    window.location.href = r.url;
+                    return null;
+                }
+                return r.text();
+            })
+            .then(function (html) {
+                delete form.dataset.fmSendet;
+                if (html !== null && !seiteAusHtml(html, mitMain)) {
+                    window.location.reload();
+                }
+            })
+            .catch(function () {
+                // Netzwerkfehler: der gewoehnliche Weg bleibt als Ausweg.
+                delete form.dataset.fmSendet;
+                form.setAttribute('data-voll-laden', '');
+                if (form.requestSubmit) {
+                    form.requestSubmit(knopf || undefined);
+                } else {
+                    HTMLFormElement.prototype.submit.call(form);
+                }
+            });
+    }
+
+    // Einmal, am Dokument: erfasst auch Formulare, die spaeter durch einen
+    // Tausch hinzukommen. Formulare mit eigenem Submit-Handler (action.php
+    // ueber initAktionsFormulare(), Skript-Popups) haben preventDefault()
+    // schon gerufen und bleiben unberuehrt.
+    function initPopupFormulare() {
+        document.addEventListener('submit', function (ev) {
+            var form = ev.target;
+            if (ev.defaultPrevented || !window.FMPopup || !form || form.tagName !== 'FORM') {
+                return;
+            }
+            var f = {
+                methode: form.getAttribute('method'),
+                aktion: form.action,
+                imPopup: !!form.closest('.fm-modal-overlay'),
+                vollLaden: form.hasAttribute('data-voll-laden')
+            };
+            if (!window.FMPopup.perFetch(f, window.location.href)) {
+                return;
+            }
+            ev.preventDefault();
+            // initFormularScrollErhalt() hat sich die Position fuer den
+            // naechsten Seitenaufbau gemerkt - den gibt es hier nicht; sonst
+            // spraenge ein spaeterer, fremder Aufbau dorthin.
+            try {
+                sessionStorage.removeItem('fm-scroll-restore');
+            } catch (e) {
+                // ohne Storage nichts zu tun
+            }
+            sendePopupFormular(form, ev.submitter || null);
+        });
     }
 
     /**
@@ -400,6 +590,7 @@
         initClickableRows();
         initNutzerAktiviertModal();
         initMeldungModal();
+        initAuftragModal();
         initNutzerModal();
         initStandortModal();
         initMiniserverModal();
@@ -407,6 +598,29 @@
         initCharts();
         initDeviceTree();
         initDokumentationAkkordeon();
+        if (window.FMSystemwerte && typeof window.FMSystemwerte.init === 'function') {
+            window.FMSystemwerte.init();
+        }
+        if (window.FMTabellen === undefined) {
+            // Sortierung und Zeilenklick sind hier verdrahtet, werden aber
+            // auch von Skripten gebraucht, die ihre Zeilen ERST im Browser
+            // erzeugen (dashboard-liste.js). Beide Funktionen sind seit der
+            // Bindungssperre oben mehrfach aufrufbar; nachbauen muesste sie
+            // sonst jeder selbst, mit eigener Sortierlogik daneben.
+            window.FMTabellen = { sortierbar: initSortableTables, zeilenKlick: initClickableRows };
+        }
+        if (window.FMChartsView && typeof window.FMChartsView.init === 'function') {
+            window.FMChartsView.init();
+        }
+        if (window.FMDashboards && typeof window.FMDashboards.init === 'function') {
+            window.FMDashboards.init();
+        }
+        if (window.FMSchemaListe && typeof window.FMSchemaListe.init === 'function') {
+            window.FMSchemaListe.init();
+        }
+        if (window.FMAlarme && typeof window.FMAlarme.init === 'function') {
+            window.FMAlarme.init();
+        }
     }
 
     /**
@@ -433,7 +647,7 @@
             if (Array.isArray(daten)) {
                 daten.forEach(function (g) {
                     if (g.typ === 'prozent') {
-                        window.FMCharts.prozentGauge(g.dom, g.wert, g.warn, g.fehler, g.einheit);
+                        window.FMCharts.prozentGauge(g.dom, g.wert, g.warn, g.fehler, g.einheit, false, g.zone);
                     } else if (g.typ === 'temperatur') {
                         window.FMCharts.temperaturGauge(g.dom, g.wert, g.min, g.max, g.warn, g.fehler);
                     } else if (g.typ === 'ring') {
@@ -576,10 +790,12 @@
             return;
         }
         Array.prototype.forEach.call(knoepfe, function (knopf) {
-            var ziel = document.getElementById(knopf.getAttribute('data-copy-target'));
-            if (!ziel) {
+            // Einmal je Knopf: initInhalt() laeuft nach jedem Tausch von
+            // <main> erneut (auch ueber Popup-Formulare, seiteAusHtml()).
+            if (knopf.dataset.fmKopierenVerdrahtet) {
                 return;
             }
+            knopf.dataset.fmKopierenVerdrahtet = '1';
 
             function zeigeErfolg() {
                 knopf.classList.add('fm-btn-icon-ok');
@@ -607,7 +823,20 @@
             }
 
             knopf.addEventListener('click', function () {
-                var text = ziel.textContent;
+                // Ein Eingabefeld traegt seinen Inhalt in .value, NICHT in
+                // .textContent - letzteres ist bei <input> immer leer, der
+                // Knopf kopierte also nichts (gefunden am Link-Feld des
+                // Freigabe-Popups, dem ersten <input> als Kopierziel; alle
+                // frueheren Ziele waren <pre>/<code>). Die Abfrage auf den
+                // Typ statt auf den Tag-Namen deckt kuenftige Feldarten mit
+                // ab, und <pre>/<code> haben gar keine value-Eigenschaft.
+                // Das Ziel erst beim Klick suchen: nach einem Tausch kann es
+                // ein neues Element mit derselben id sein.
+                var ziel = document.getElementById(knopf.getAttribute('data-copy-target'));
+                if (!ziel) {
+                    return;
+                }
+                var text = (typeof ziel.value === 'string') ? ziel.value : ziel.textContent;
                 if (navigator.clipboard && navigator.clipboard.writeText) {
                     navigator.clipboard.writeText(text).then(zeigeErfolg, function () {
                         fallback(text);
@@ -860,11 +1089,21 @@
     function initSortableTables() {
         var tabellen = document.querySelectorAll('table.fm-table');
         Array.prototype.forEach.call(tabellen, function (tabelle) {
+            // Genau einmal je Tabelle binden. Beim Auto-Reload ist das
+            // ohnehin ein frisches Element, aber der Reiter "Dashboards"
+            // ruft diese Funktion nach JEDEM Fuellen seiner Tabelle erneut
+            // (die Zeilen entstehen erst im Browser) - ein zweiter Listener
+            // am selben Spaltenkopf drehte die Sortierung zweimal um und
+            // damit sichtbar gar nicht.
+            if (tabelle.getAttribute('data-sortier-gebunden') === '1') {
+                return;
+            }
             var kopf = tabelle.querySelector('thead');
             var koerper = tabelle.querySelector('tbody');
             if (!kopf || !koerper) {
                 return;
             }
+            tabelle.setAttribute('data-sortier-gebunden', '1');
             var zellen = kopf.querySelectorAll('tr:last-child th');
             Array.prototype.forEach.call(zellen, function (th, index) {
                 if (th.hasAttribute('data-nosort') || th.querySelector('a') || th.textContent.trim() === '') {
@@ -1128,10 +1367,17 @@
                 if (!liste.length) {
                     return;
                 }
-                var confirmText = knopf.getAttribute('data-confirm');
-                if (confirmText && !confirm(confirmText)) {
+                // Nachfrage ueber die Vorlage E (popup.js); nach der
+                // Bestaetigung laeuft derselbe Klick noch einmal durch.
+                var bestaetigen = knopf.getAttribute('data-pop-bestaetigen-liste');
+                if (bestaetigen && knopf.getAttribute('data-pop-bestaetigt') !== '1' && window.FMPopup) {
+                    window.FMPopup.bestaetigen(document.getElementById(bestaetigen), { name: String(liste.length) }, function () {
+                        knopf.setAttribute('data-pop-bestaetigt', '1');
+                        knopf.click();
+                    });
                     return;
                 }
+                knopf.removeAttribute('data-pop-bestaetigt');
                 formular.elements['meldung_aktion'].value = aktion;
                 formular.elements['meldung_liste'].value = JSON.stringify(liste);
                 sendeFormularPerFetch(formular);
@@ -1154,6 +1400,10 @@
      * wirkte. Andere Sprachen (aktuell nur Englisch) bleiben bei ISO -
      * international eindeutig, nicht angefragt zu aendern.
      */
+    // Fuer Skripte, die Zeiten nachtraeglich einsetzen (z.B. Passwort
+    // Tresor verwalten): alle [data-utc-ts] neu formatieren.
+    window.FMLokaleZeit = function () { initLocalTime(); };
+
     function initLocalTime() {
         var elemente = document.querySelectorAll('[data-utc-ts]');
         if (!elemente.length) {
@@ -1181,6 +1431,115 @@
     }
 
     /**
+     * Streifen "Neue Bausteindaten" (FM\Ui\ElementBanner, Spec
+     * 2026-09-21-elementdatei Abschnitt 6) - "Ja" baut die E-Mail, "Nein"
+     * merkt sich den abgelehnten Stand.
+     *
+     * Der Streifen liegt AUSSERHALB von <main> (siehe Ui\Layout::head()) und
+     * ueberlebt damit den 15-Sekunden-Austausch des Inhalts. Deshalb gehoert
+     * diese Funktion NICHT in initInhalt(), sondern wird einmalig beim Laden
+     * gerufen; das data-gestartet-Merkzeichen ist der Riegel dagegen, dass
+     * ein zweiter Aufruf (aus welchem Grund auch immer) die Knoepfe ein
+     * zweites Mal bindet und jede Anfrage doppelt losschickt.
+     *
+     * Der Streifen entfernt sich nach einer angenommenen Antwort selbst: Der
+     * Server wuerde ihn beim naechsten Seitenaufbau ohnehin nicht mehr
+     * ausliefern, und bis dahin soll er nicht dastehen, als waere nichts
+     * passiert.
+     */
+    function initElementBanner() {
+        var wurzel = document.getElementById('fm-elemente-banner');
+        if (!wurzel || wurzel.getAttribute('data-gestartet') === '1') {
+            return;
+        }
+        wurzel.setAttribute('data-gestartet', '1');
+
+        var csrf = wurzel.getAttribute('data-csrf') || '';
+        var texte = {};
+        try {
+            texte = JSON.parse(wurzel.getAttribute('data-texte') || '{}');
+        } catch (e) {
+            texte = {};
+        }
+        var meldung = wurzel.querySelector('[data-elemente="meldung"]');
+        var knoepfe = wurzel.querySelectorAll('button[data-elemente]');
+
+        function sperren(zu) {
+            Array.prototype.forEach.call(knoepfe, function (k) {
+                k.disabled = zu;
+            });
+        }
+
+        function fehler(code) {
+            sperren(false);
+            if (!meldung) {
+                return;
+            }
+            var text = texte[code] || texte.fehler || '';
+            if (text === '') {
+                // Lieber gar keine Meldung als ein leerer, farbiger Absatz,
+                // der aussieht, als fehle dort etwas - die Knoepfe sind
+                // bereits wieder benutzbar, das ist die eigentliche Auskunft.
+                return;
+            }
+            meldung.textContent = text;
+            meldung.removeAttribute('hidden');
+        }
+
+        function senden(aktion) {
+            sperren(true);
+            if (meldung) {
+                meldung.setAttribute('hidden', 'hidden');
+            }
+            fetch('elemente.php', {
+                method: 'POST',
+                credentials: 'same-origin',
+                cache: 'no-store',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+                body: JSON.stringify({ aktion: aktion })
+            }).then(function (r) {
+                return r.json().catch(function () { return null; });
+            }).then(function (antwort) {
+                if (!antwort || !antwort.ok) {
+                    fehler(antwort && antwort.code ? antwort.code : '');
+                    return;
+                }
+                if (aktion === 'ja' && antwort.data && antwort.data.mailto) {
+                    // Erst das Mailfenster (ein mailto: navigiert die Seite
+                    // nicht weg, es uebergibt nur an das Mailprogramm),
+                    // danach - und nur wenn der Bericht zu lang war - die
+                    // Datei zum Anhaengen. Der kleine Abstand gibt dem
+                    // Mailprogramm den Vortritt; zwei Uebergaben im selben
+                    // Wimpernschlag verschluckt mancher Browser.
+                    window.location.href = antwort.data.mailto;
+                    if (antwort.data.export) {
+                        window.setTimeout(function () {
+                            var l = document.createElement('a');
+                            l.href = 'elemente-export.php';
+                            l.setAttribute('download', '');
+                            document.body.appendChild(l);
+                            l.click();
+                            document.body.removeChild(l);
+                        }, 500);
+                    }
+                }
+                var streifen = wurzel.parentNode;
+                if (streifen && streifen.parentNode) {
+                    streifen.parentNode.removeChild(streifen);
+                }
+            }).catch(function () {
+                fehler('');
+            });
+        }
+
+        Array.prototype.forEach.call(knoepfe, function (k) {
+            k.addEventListener('click', function () {
+                senden(k.getAttribute('data-elemente'));
+            });
+        });
+    }
+
+    /**
      * Jede .fm-banner bekommt einen Schliessen-Knopf, unabhaengig davon, auf
      * welcher Seite und mit welchem Inhalt sie erzeugt wurde - Standard fuer
      * die ganze WebUI, ohne dass jede Aufrufstelle in settings.php/site.php/
@@ -1189,6 +1548,19 @@
      * (z.B. "Notzugang aktiv") aendert sich dadurch nicht und erscheint beim
      * naechsten Laden der Seite wieder, falls er weiter zutrifft.
      */
+    /**
+     * Das Kreuz als gezeichnetes SVG, aus dem <template id="fm-icon-x">, das
+     * Layout::head() auf jeder Seite ausgibt. Bis 2026-09-24 stand hier ein
+     * &times; - ein Schriftzeichen, und damit genau das, was die Projektregel
+     * "Symbole sind gezeichnet" ausschliesst. Der Rueckfall bleibt trotzdem
+     * stehen: Eine Seite ohne das Template soll ein Kreuz zeigen, keinen
+     * leeren Knopf.
+     */
+    function schliessenSymbol() {
+        var tpl = document.getElementById('fm-icon-x');
+        return tpl ? tpl.innerHTML : '&times;';
+    }
+
     function initDismissableBanners() {
         var banner = document.querySelectorAll('.fm-banner');
         Array.prototype.forEach.call(banner, function (b) {
@@ -1199,8 +1571,15 @@
             knopf.type = 'button';
             knopf.className = 'fm-banner-close';
             knopf.setAttribute('aria-label', 'Meldung schließen');
-            knopf.innerHTML = '&times;';
+            knopf.innerHTML = schliessenSymbol();
             knopf.addEventListener('click', function () {
+                // Hinweis "neue Version" (Spec 2026-09-28-server-updates):
+                // Schliessen gilt fuer diese Version, bis eine neuere kommt.
+                var v = b.getAttribute('data-update-version');
+                if (v) {
+                    document.cookie = 'fm_upd_weg=' + encodeURIComponent(v) + '; path=/; max-age=31536000; SameSite=Lax'
+                        + (location.protocol === 'https:' ? '; Secure' : '');
+                }
                 b.remove();
             });
             b.appendChild(knopf);
@@ -1217,11 +1596,29 @@
     function initClickableRows() {
         var zeilen = document.querySelectorAll('tr[data-row-href]');
         Array.prototype.forEach.call(zeilen, function (zeile) {
+            // Wie bei initSortableTables(): der Reiter "Dashboards" ruft das
+            // nach jedem Fuellen erneut, und ein zweiter Listener an
+            // derselben Zeile loeste die Navigation doppelt aus.
+            if (zeile.getAttribute('data-klick-gebunden') === '1') {
+                return;
+            }
+            zeile.setAttribute('data-klick-gebunden', '1');
             zeile.addEventListener('click', function (ev) {
                 if (ev.target.closest('a, button, input, select, textarea')) {
                     return;
                 }
-                window.location.href = zeile.getAttribute('data-row-href');
+                // data-row-target="_blank": die Zeile oeffnet einen neuen
+                // Tab statt zu navigieren. Opt-in je Tabelle, nicht als
+                // Vorgabe - die Standortuebersicht soll weiterhin IM Tab
+                // bleiben, nur der Reiter "Dashboards" setzt es (das
+                // Dashboard laeuft im Vollbild ohne Kopfzeile, der
+                // aufrufende Tab ist der einzige Rueckweg).
+                var ziel = zeile.getAttribute('data-row-href');
+                if (zeile.getAttribute('data-row-target') === '_blank') {
+                    window.open(ziel, '_blank', 'noopener');
+                    return;
+                }
+                window.location.href = ziel;
             });
         });
     }
@@ -1238,7 +1635,7 @@
      * auf drei Wegen schliessen (Hintergrund-Klick hier, der eigene X-Knopf
      * hier, UND die generische Escape-Behandlung ganz unten in dieser Datei,
      * die ueber ALLE .fm-modal-overlay-Popups iteriert und sie einzeln
-     * ueber schliesseModalOderReload() zumacht). Ein MutationObserver auf das
+     * ueber schliesseModal() zumacht). Ein MutationObserver auf das
      * hidden-Attribut faengt alle drei Wege gleich ab, statt die Escape-
      * Behandlung um einen Sonderfall fuer genau dieses eine Popup zu
      * erweitern.
@@ -1301,7 +1698,11 @@
         var beschreibung = modal.querySelector('[data-modal-beschreibung]');
         var aktionErfolg = modal.querySelector('[data-modal-aktion="erfolg"]');
         var aktionLoeschen = modal.querySelector('[data-modal-aktion="loeschen"]');
-        var labelAufgetreten = modal.getAttribute('data-label-aufgetreten') || '';
+        var sevChip = modal.querySelector('[data-modal-sev]');
+        var zuletzt = modal.querySelector('[data-modal-zuletzt]');
+        var quittiert = modal.querySelector('[data-modal-quittiert]');
+        var quittiertZeit = modal.querySelector('[data-modal-quittiert-zeit]');
+        var quittiertZeile = modal.querySelector('[data-modal-quittiert-zeile]');
 
         function schliessen() {
             modal.setAttribute('hidden', 'hidden');
@@ -1331,23 +1732,55 @@
             };
         }
 
+        // Setzt eine Zeitangabe ueber data-utc-ts (initLocalTime()), nie
+        // fest formatiert; 0/leer = keine.
+        function zeitSetzen(el, ts) {
+            if (!el) { return; }
+            el.removeAttribute('data-utc-ts');
+            el.textContent = '';
+            if (ts) {
+                el.setAttribute('data-utc-ts', ts);
+                initLocalTime();
+            }
+        }
+
         function oeffnen(zeile) {
             var sev = zeile.getAttribute('data-sev');
             var sevKlasse = (sev === 'error' || sev === 'warn' || sev === 'info') ? sev : 'ok';
-            icon.className = 'fm-modal-icon fm-modal-icon-' + sevKlasse;
-            icon.textContent = (sevKlasse === 'error' || sevKlasse === 'warn') ? '!' : 'i';
+            // Symbol im Farbkreis, gezeichnet (Vorlagen im Popup), nie ein
+            // Schriftzeichen.
+            icon.className = 'fm-pop-symbol fm-pop-symbol-' + (sevKlasse === 'error' ? 'loeschen' : (sevKlasse === 'warn' ? 'warn' : 'info'));
+            var vorlage = modal.querySelector(sevKlasse === 'error' || sevKlasse === 'warn' ? '[data-modal-icon-warn]' : '[data-modal-icon-info]');
+            icon.innerHTML = vorlage ? vorlage.innerHTML : '';
             titel.textContent = zeile.getAttribute('data-msg-titel') || '';
-            untertitel.textContent = zeile.getAttribute('data-msg-untertitel') || '';
+            if (sevChip) {
+                sevChip.textContent = zeile.getAttribute('data-sev-label') || '';
+                sevChip.className = 'fm-meldung-chip fm-meldung-chip-' + sevKlasse;
+            }
+            var teile = [zeile.getAttribute('data-quelle-text') || '', zeile.getAttribute('data-msg-untertitel') || ''];
+            untertitel.textContent = teile.filter(function (x) { return x !== ''; }).join(' · ');
 
             var zeitZelle = zeile.querySelector('.fm-col-zeitpunkt');
-            var zeitText = zeitZelle ? zeitZelle.textContent.trim() : '';
-            aufgetreten.textContent = (zeitText && labelAufgetreten) ? (labelAufgetreten + ': ' + zeitText) : '';
+            aufgetreten.textContent = zeitZelle ? zeitZelle.textContent.trim() : '';
+            zeitSetzen(zuletzt, zeile.getAttribute('data-zuletzt-ts'));
+
+            // Quittiert: der Zeilenknopf "Quittierung aufheben" (sekundaer)
+            // steht genau dann da; wer und wann nur, wenn der Server es kennt.
+            var istQuittiert = !!zeile.querySelector('.fm-btn-sekundaer');
+            var qAt = zeile.getAttribute('data-quittiert-at') || '';
+            var qName = zeile.getAttribute('data-quittiert-name') || '';
+            if (quittiert) {
+                quittiert.textContent = !istQuittiert ? (modal.getAttribute('data-label-offen') || '')
+                    : (qName ? (modal.getAttribute('data-label-quittiert') || '').replace('{name}', qName) : (modal.getAttribute('data-label-quittiert-ohne') || ''));
+            }
+            zeitSetzen(quittiertZeit, istQuittiert ? qAt : '');
+            if (quittiertZeile) { quittiertZeile.classList.toggle('an', istQuittiert); }
 
             var geraetZelle = zeile.querySelector('.fm-col-geraet');
             geraet.textContent = geraetZelle ? geraetZelle.textContent.trim() : '';
 
             var raumText = zeile.getAttribute('data-raum');
-            raum.textContent = (raumText && raumText !== '-') ? raumText : '';
+            raum.textContent = (raumText && raumText !== '-') ? raumText : '-';
 
             beschreibung.textContent = zeile.getAttribute('data-beschreibung') || '';
 
@@ -1375,6 +1808,66 @@
         if (schliessenKnopf) {
             schliessenKnopf.addEventListener('click', schliessen);
         }
+    }
+
+    /**
+     * Detail zu einem Auftrag (Reiter "Auftraege", FM\Ui\Auftraege): ein
+     * Klick auf eine Zeile befuellt das eine Popup aus den data-*-Attributen
+     * der Zeile - dasselbe Muster wie initMeldungModal(). Schliessen
+     * (Kreuz, Button, Hintergrund) erledigt popup.js.
+     */
+    function initAuftragModal() {
+        var modal = document.getElementById('fm-auftrag-modal');
+        var tabelle = document.getElementById('auftraege-tabelle');
+        if (!modal || !tabelle) {
+            return;
+        }
+        function feld(name) {
+            return modal.querySelector('[data-auftrag-' + name + ']');
+        }
+        function text(name, wert) {
+            var el = feld(name);
+            if (el) { el.textContent = wert; }
+        }
+        // Zeitangaben ueber data-utc-ts (initLocalTime()), nie fest formatiert.
+        function zeit(name, ts) {
+            var el = feld(name);
+            if (!el) { return; }
+            el.removeAttribute('data-utc-ts');
+            el.textContent = ts ? '' : (modal.getAttribute('data-label-offen') || '-');
+            if (ts) {
+                el.setAttribute('data-utc-ts', ts);
+            }
+        }
+        function oeffnen(zeile) {
+            var a = function (n) { return zeile.getAttribute('data-' + n) || ''; };
+            text('titel', a('titel'));
+            text('ziel', a('ziel'));
+            var chip = feld('zustand');
+            if (chip) {
+                chip.textContent = a('zustand-text');
+                chip.className = 'fm-badge ' + a('zustand-klasse');
+            }
+            text('von', a('von') || '-');
+            zeit('angelegt', a('angelegt'));
+            zeit('abgeholt', a('abgeholt'));
+            zeit('bestaetigt', a('bestaetigt'));
+            text('versuche', (modal.getAttribute('data-label-versuche') || '%s').replace('%s', a('versuche')));
+            text('rueck', a('rueck') || '-');
+            text('roh', a('rueck-roh'));
+            var rohZeile = feld('roh-zeile');
+            if (rohZeile) { rohZeile.hidden = a('rueck-roh') === ''; }
+            initLocalTime();
+            modal.removeAttribute('hidden');
+        }
+        Array.prototype.forEach.call(tabelle.querySelectorAll('tbody tr'), function (zeile) {
+            zeile.addEventListener('click', function (ev) {
+                if (ev.target.closest('a, button, input, select, textarea')) {
+                    return;
+                }
+                oeffnen(zeile);
+            });
+        });
     }
 
     /**
@@ -1606,11 +2099,25 @@
             };
         }
 
-        // Das Anlegen-Formular steht immer auf der Seite (kein Oeffnen-
-        // Ereignis wie beim Popup) - einmal einrichten und die Sichtbarkeit
-        // sofort auf den (server-gerenderten) Ausgangswert des Modus-Feldes
-        // abstimmen, ohne eine Sperre (es gibt noch keinen Nutzer).
+        // Popup "Neuer Nutzer": einmal einrichten und die Sichtbarkeit auf
+        // den (server-gerenderten) Ausgangswert des Modus-Feldes abstimmen,
+        // ohne eine Sperre (es gibt noch keinen Nutzer). Nach einem
+        // gescheiterten Anlegen stehen die Standort-Zuweisungen in
+        // data-standort-rollen und werden hier wieder aufgebaut.
         var standortFeldAnlegen = standortRollenFeldEinrichten('fm-na');
+        var neuModal = document.getElementById('fm-nutzer-neu-modal');
+        if (neuModal && standortFeldAnlegen.zeilenBox) {
+            var vorbelegt = {};
+            try {
+                vorbelegt = JSON.parse(neuModal.getAttribute('data-standort-rollen') || '{}') || {};
+            } catch (e) {
+                vorbelegt = {};
+            }
+            Object.keys(vorbelegt).forEach(function (sid) {
+                standortFeldAnlegen.zeilenBox.appendChild(
+                    standortFeldAnlegen.zeileErzeugen(sid, alleStandorte[sid] || sid, vorbelegt[sid]));
+            });
+        }
         standortFeldAnlegen.sichtbarkeitAktualisieren(false);
         if (standortFeldAnlegen.rolleModusFeld) {
             standortFeldAnlegen.rolleModusFeld.addEventListener('change', function () {
@@ -1686,6 +2193,10 @@
                             standortRollen = {};
                         }
                         standortFeldBearbeiten.rolleModusFeld.value = knopf.getAttribute('data-nutzer-rolle-modus') || 'global';
+                        // Umschalter (Popup-Bausteine): die gedrueckte Stellung folgt dem Wert.
+                        if (window.FMPopup) {
+                            window.FMPopup.segmentSetzen(bearbeitenModal, 'fm-nb-rolle-modus', standortFeldBearbeiten.rolleModusFeld.value);
+                        }
 
                         standortFeldBearbeiten.zeilenBox.innerHTML = '';
                         for (var sid in standortRollen) {
@@ -1727,6 +2238,18 @@
                         feldPw.dispatchEvent(new Event('input'));
                     }
 
+                    // Loeschen im Fuss: dieselben Angaben wie der Knopf der
+                    // Tabellenzeile; das Support-Konto hat keinen.
+                    var loeschenImFuss = document.getElementById('fm-nb-loeschen');
+                    if (loeschenImFuss) {
+                        loeschenImFuss.hidden = istRemoteSupport;
+                        loeschenImFuss.setAttribute('data-nutzer-id', knopf.getAttribute('data-nutzer-id') || '');
+                        loeschenImFuss.setAttribute('data-nutzer-email', knopf.getAttribute('data-nutzer-email') || '');
+                    }
+                    // Immer mit dem Reiter Konto beginnen.
+                    var ersterReiter = bearbeitenModal.querySelector('[data-pop-reiter="nb:konto"]');
+                    if (ersterReiter && window.FMPopup) { window.FMPopup.reiterZeigen(ersterReiter); }
+
                     bearbeitenModal.removeAttribute('hidden');
                 });
             });
@@ -1738,17 +2261,22 @@
             }
         }
 
+        var nbLoeschen = document.getElementById('fm-nb-loeschen');
+        if (loeschenModal && nbLoeschen && !nbLoeschen.dataset.fmVerdrahtet) {
+            nbLoeschen.dataset.fmVerdrahtet = '1';
+            nbLoeschen.addEventListener('click', function () {
+                document.getElementById('fm-nl-user-id').value = nbLoeschen.getAttribute('data-nutzer-id') || '';
+                if (bearbeitenModal) { bearbeitenModal.setAttribute('hidden', 'hidden'); }
+                loeschabfrageOeffnen(loeschenModal, nbLoeschen, nbLoeschen.getAttribute('data-nutzer-email'));
+            });
+        }
+
         if (loeschenModal) {
             var loeschenId = document.getElementById('fm-nl-user-id');
-            var loeschenText = document.getElementById('fm-nl-text');
             Array.prototype.forEach.call(tabelle.querySelectorAll('[data-nutzer-loeschen]'), function (knopf) {
                 knopf.addEventListener('click', function () {
                     loeschenId.value = knopf.getAttribute('data-nutzer-id') || '';
-                    if (loeschenText) {
-                        loeschenText.textContent = 'Den Nutzer "'
-                            + (knopf.getAttribute('data-nutzer-email') || '') + '" endgültig löschen?';
-                    }
-                    loeschenModal.removeAttribute('hidden');
+                    loeschabfrageOeffnen(loeschenModal, knopf, knopf.getAttribute('data-nutzer-email'));
                 });
             });
         }
@@ -1823,22 +2351,35 @@
                     }
                     feldAktiv.checked = knopf.getAttribute('data-standort-aktiv') === '1';
                     aktivLabelAktualisieren();
+                    var loeschenImPopup = document.getElementById('fm-sb-loeschen');
+                    if (loeschenImPopup) { loeschenImPopup.setAttribute('data-standort-id', id); }
                     bearbeitenModal.removeAttribute('hidden');
                 });
             });
         }
 
+        // "Loeschen" in der Gefahrenzone des Bearbeiten-Popups: derselbe Weg
+        // wie der Knopf der Tabellenzeile (Folgen, Namenspruefung).
+        var sbLoeschen = document.getElementById('fm-sb-loeschen');
+        if (sbLoeschen && !sbLoeschen.dataset.fmVerdrahtet) {
+            sbLoeschen.dataset.fmVerdrahtet = '1';
+            sbLoeschen.addEventListener('click', function () {
+                var id = sbLoeschen.getAttribute('data-standort-id') || '';
+                var zeilenKnopf = Array.prototype.filter.call(tabelle.querySelectorAll('[data-standort-loeschen]'), function (k) {
+                    return k.getAttribute('data-standort-id') === id;
+                })[0];
+                if (!zeilenKnopf) { return; }
+                if (bearbeitenModal) { schliessen(bearbeitenModal); }
+                zeilenKnopf.click();
+            });
+        }
+
         if (loeschenModal) {
             var loeschenId = document.getElementById('fm-sl-id');
-            var loeschenText = document.getElementById('fm-sl-text');
             Array.prototype.forEach.call(tabelle.querySelectorAll('[data-standort-loeschen]'), function (knopf) {
                 knopf.addEventListener('click', function () {
                     loeschenId.value = knopf.getAttribute('data-standort-id') || '';
-                    if (loeschenText) {
-                        loeschenText.textContent = 'Den Standort "'
-                            + (knopf.getAttribute('data-standort-name') || '') + '" endgültig löschen?';
-                    }
-                    loeschenModal.removeAttribute('hidden');
+                    loeschabfrageOeffnen(loeschenModal, knopf, knopf.getAttribute('data-standort-name'));
                 });
             });
         }
@@ -1895,6 +2436,14 @@
                     if (knopfReset) {
                         knopfReset.dataset.nameSync = knopf.getAttribute('data-ms-name-sync') || '';
                     }
+                    // Abschnitt Geraet: die gemeldeten Eckdaten der Zeile.
+                    var werte = { name: 'data-ms-name-sync', typ: 'data-ms-typ', serial: 'data-ms-serial', firmware: 'data-ms-firmware' };
+                    Object.keys(werte).forEach(function (w) {
+                        var ziel = bearbeitenModal.querySelector('[data-ms-wert="' + w + '"]');
+                        if (ziel) { ziel.textContent = knopf.getAttribute(werte[w]) || '-'; }
+                    });
+                    var loeschenImPopup = document.getElementById('fm-ms-bearbeiten-loeschen');
+                    if (loeschenImPopup) { loeschenImPopup.setAttribute('data-ms-msno', feldMsno.value); }
                     bearbeitenModal.removeAttribute('hidden');
                 });
             });
@@ -1910,17 +2459,28 @@
             }
         }
 
+        // "Miniserver loeschen" im Bearbeiten-Popup: derselbe Weg wie der
+        // Knopf der Tabellenzeile (Folgen der Loeschabfrage).
+        var msLoeschen = document.getElementById('fm-ms-bearbeiten-loeschen');
+        if (msLoeschen && !msLoeschen.dataset.fmVerdrahtet) {
+            msLoeschen.dataset.fmVerdrahtet = '1';
+            msLoeschen.addEventListener('click', function () {
+                var msno = msLoeschen.getAttribute('data-ms-msno') || '';
+                var zeilenKnopf = Array.prototype.filter.call(tabelle.querySelectorAll('[data-ms-loeschen]'), function (k) {
+                    return k.getAttribute('data-ms-msno') === msno;
+                })[0];
+                if (!zeilenKnopf) { return; }
+                if (bearbeitenModal) { schliessen(bearbeitenModal); }
+                zeilenKnopf.click();
+            });
+        }
+
         if (loeschenModal) {
             var loeschenMsno = document.getElementById('fm-ms-loeschen-msno');
-            var loeschenText = document.getElementById('fm-ms-loeschen-text');
             Array.prototype.forEach.call(tabelle.querySelectorAll('[data-ms-loeschen]'), function (knopf) {
                 knopf.addEventListener('click', function () {
                     loeschenMsno.value = knopf.getAttribute('data-ms-msno') || '';
-                    if (loeschenText) {
-                        loeschenText.textContent = 'Den Miniserver "'
-                            + (knopf.getAttribute('data-ms-name') || '') + '" endgültig löschen?';
-                    }
-                    loeschenModal.removeAttribute('hidden');
+                    loeschabfrageOeffnen(loeschenModal, knopf, knopf.getAttribute('data-ms-name'));
                 });
             });
         }
@@ -2007,39 +2567,72 @@
             });
         }
 
+        // Einmal je Popup-Element: seiteAusHtml() ruft diese Funktion nach
+        // jedem Tausch, das getauschte Popup ist dann ein neues Element.
+        if (modal.dataset.fmKontoVerdrahtet) {
+            return;
+        }
+        modal.dataset.fmKontoVerdrahtet = '1';
+
         modal.addEventListener('click', function (ev) {
             if (ev.target === modal) {
-                schliesseModalOderReload(modal);
+                schliesseModal(modal);
             }
         });
         Array.prototype.forEach.call(modal.querySelectorAll('[data-modal-schliessen]'), function (schliessenKnopf) {
             schliessenKnopf.addEventListener('click', function () {
-                schliesseModalOderReload(modal);
+                schliesseModal(modal);
             });
         });
     }
 
     /**
+     * Oeffnet eine Loeschabfrage der Vorlage E (FM\Ui\Popup::loeschabfrage)
+     * fuer die Tabellenzeile des Knopfs: Name fett in die Frage, Anzahlen
+     * fuer die Folgen aus data-pop-zahlen (vom Server beim Rendern gezaehlt).
+     */
+    function loeschabfrageOeffnen(modal, knopf, name) {
+        var zahlen = {};
+        try { zahlen = JSON.parse(knopf.getAttribute('data-pop-zahlen') || '{}'); } catch (e) { zahlen = {}; }
+        if (window.FMPopup) {
+            window.FMPopup.loeschabfrageFuellen(modal, { name: name || '', zahlen: zahlen });
+        }
+        modal.removeAttribute('hidden');
+    }
+
+    /**
      * Schliesst ein .fm-modal-overlay - IMMER moeglich, auch waehrend einer
      * laufenden Zwei-Faktor-Einrichtung im "Mein Konto"-Popup (Nutzerwunsch
-     * 2026-09-06: ein zeitweiliges Sperren des X war ein Missverstaendnis
-     * einer frueheren Fassung dieses Wunsches und wurde revidiert - das
-     * Popup muss sich immer schliessen lassen). Nur das "Mein Konto"-Popup
-     * fuehrt "schliessen" als vollen Reload aus statt nur hidden zu setzen:
-     * es ist komplett serverseitig gerendert (Boxen, Fehlermeldungen,
-     * Wiederherstellungscodes) - ein reines hidden zeigte diesen Inhalt
-     * beim naechsten Oeffnen unveraendert wieder, statt auf den
-     * Ausgangszustand zurueckzuspringen. Der Reload liest keinen zweiten
-     * Flash - FM\Session::takeFlash() hat ihn beim Aufbau der aktuellen
-     * Seite bereits geloescht. Andere Popups (Meldungen-Detail, Nutzer
-     * bearbeiten/loeschen) schliessen wie bisher rein clientseitig.
+     * 2026-09-06). "Mein Konto" ist serverseitig gerendert (Schritte,
+     * Meldungen); ein reines hidden zeigte diesen Stand beim naechsten
+     * Oeffnen wieder. Bis 2026-09-30 lud Schliessen deshalb die ganze Seite
+     * neu - sichtbar als "Zucken" (Nutzerwunsch: nirgends mehr). Jetzt holt
+     * es den Ausgangszustand still im Hintergrund und tauscht nur das Popup
+     * aus, solange es noch zu ist. Den Flash hat FM\Session::takeFlash()
+     * beim Aufbau der Seite bereits geloescht - die Anfrage liefert den
+     * Ausgangszustand.
      */
-    function schliesseModalOderReload(modal) {
-        if (modal.id === 'fm-eigenes-konto-modal') {
-            location.href = location.pathname + location.search;
+    function schliesseModal(modal) {
+        modal.setAttribute('hidden', 'hidden');
+        if (modal.id !== 'fm-eigenes-konto-modal') {
             return;
         }
-        modal.setAttribute('hidden', 'hidden');
+        fetch(window.location.href, { credentials: 'same-origin', cache: 'no-store' })
+            .then(function (r) {
+                return (r.ok && !r.redirected) ? r.text() : null;
+            })
+            .then(function (html) {
+                var aktuell = document.getElementById('fm-eigenes-konto-modal');
+                // Inzwischen wieder geoeffnet: dann nichts unter der Hand
+                // austauschen.
+                if (html !== null && aktuell && aktuell.hasAttribute('hidden')) {
+                    seiteAusHtml(html, false);
+                }
+            })
+            .catch(function () {
+                // Ohne frischen Stand zeigt das Popup beim naechsten Oeffnen
+                // den letzten - kein Grund, die Seite neu zu laden.
+            });
     }
 
     document.addEventListener('DOMContentLoaded', function () {
@@ -2047,6 +2640,13 @@
         initFormularScrollErhalt();
         initLiveReload();
         initEigenesKontoModal();
+        initPopupFormulare();
+        // Fuer Seitenskripte, die nach einer Aktion bisher neu luden.
+        window.FMSeite = { aktualisieren: seiteAktualisieren };
+        // Einmalig, NICHT in initInhalt(): der Streifen "Neue Bausteindaten"
+        // liegt ausserhalb von <main> und ueberlebt den Auto-Reload - siehe
+        // initElementBanner().
+        initElementBanner();
         initInhalt();
         // Einmalig, nicht Teil von initInhalt() - siehe dort. Sucht das
         // Popup bei jedem Tastendruck frisch (statt sich eine Referenz zu
@@ -2061,11 +2661,16 @@
             // Generisch ueber ALLE Popups dieser Art (Meldungen-Detail,
             // Nutzer bearbeiten/loeschen, Mein Konto) - dieselbe Schliessen-
             // Funktion wie bei X/Hintergrund-Klick, statt fuer jedes neue
-            // Popup eine eigene ID hier einzutragen. schliesseModalOderReload()
+            // Popup eine eigene ID hier einzutragen. schliesseModal()
             // verweigert von selbst, wenn ein Zwei-Faktor-Schritt aktiv ist.
+            // Ausnahme: data-modal-gesperrt (Update-Lauf) schliesst nur der
+            // eigene OK-Knopf.
             Array.prototype.forEach.call(document.querySelectorAll('.fm-modal-overlay'), function (modal) {
+                if (modal.hasAttribute('data-modal-gesperrt')) {
+                    return;
+                }
                 if (!modal.hasAttribute('hidden')) {
-                    schliesseModalOderReload(modal);
+                    schliesseModal(modal);
                 }
             });
         });

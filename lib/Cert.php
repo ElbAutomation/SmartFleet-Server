@@ -38,6 +38,9 @@ final class Cert
         foreach (array('v', 'nbf', 'exp') as $f) {
             $payload[$f] = (int)$payload[$f];
         }
+        if (isset($payload['upd'])) {
+            $payload['upd'] = (int)$payload['upd'];
+        }
         ksort($payload);
         $json = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         if ($json === false) {
@@ -82,6 +85,10 @@ final class Cert
         if (isset($payload['max_standorte'])
             && !is_int($payload['max_standorte']) && !is_float($payload['max_standorte'])) {
             throw new CertException("Feld 'max_standorte' muss eine Zahl sein");
+        }
+
+        if (isset($payload['upd']) && !is_int($payload['upd']) && !is_float($payload['upd'])) {
+            throw new CertException("Feld 'upd' muss eine Zahl sein");
         }
         if (!in_array($payload['typ'], self::VALID_TYP, true)) {
             throw new CertException('unbekannter typ');

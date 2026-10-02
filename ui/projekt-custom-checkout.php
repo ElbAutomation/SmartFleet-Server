@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
 FM\ErrorHandler::install('html');
+require_once __DIR__ . '/../lib/Wartung.php';
+FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
@@ -71,7 +73,7 @@ if (!defined('FM_PROJEKT_CUSTOM_CHECKOUT_TESTMODUS')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
     require_once __DIR__ . '/../lib/Lizenz.php';
-    if (!FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'projekt')) {
+    if (!FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'projekt_eigene')) {
         http_response_code(403);
         exit;
     }

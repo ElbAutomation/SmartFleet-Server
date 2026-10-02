@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 namespace FM\Api;
 
+require_once __DIR__ . '/../AlarmStandard.php';
+
 use FM\B64;
 use FM\Cert;
 use FM\Ed;
@@ -20,9 +22,6 @@ use Throwable;
 
 final class Enroll
 {
-
-    const SITE_DAYS = 400;
-
     public static function handle(array $req, array $cfg, PDO $pdo): array
     {
         if ($req['method'] !== 'POST') {
@@ -102,6 +101,12 @@ final class Enroll
         }
 
         try {
+            $caExp = (int)Cert::decode(self::resolveCaCert($cfg))['exp'];
+        } catch (Throwable $e) {
+            return array('status' => 403, 'data' => array('error' => 'lizenz_unlesbar'));
+        }
+
+        try {
             $tokenRow = $store->takeToken((string)$in['token'], $now);
         } catch (StoreException $e) {
             return array('status' => 403, 'data' => array('error' => 'enroll_denied'));
@@ -127,7 +132,7 @@ final class Enroll
             'pub' => (string)$in['pub'],
             'iss' => (string)$cfg['partner_id'],
             'nbf' => $now - 300,
-            'exp' => $now + self::SITE_DAYS * 86400,
+            'exp' => $caExp,
         ), $caKp[1]);
         $chain = $cert . '~' . $caCert;
 
@@ -139,6 +144,12 @@ final class Enroll
                 $now);
         } else {
             $store->createSite($siteId, $name, $pub, $chain, $now);
+
+            try {
+                \FM\AlarmStandard::anwenden($pdo, $siteId, array('standort', 'alle', 'lb'), null, $now, null, null, $cfg);
+            } catch (Throwable $e) {
+                error_log('fm enroll: Standardregeln fehlgeschlagen: ' . $e->getMessage());
+            }
         }
         $store->bindTokenToSite((string)$in['token'], $siteId);
 

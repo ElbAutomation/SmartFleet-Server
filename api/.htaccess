@@ -1,4 +1,4 @@
-# Sperrt in DIESEM Verzeichnis alles bis auf die sechs Endpunktdateien -
+# Sperrt in DIESEM Verzeichnis alles bis auf die echten Endpunktdateien -
 # schuetzt also vor liegengebliebenen Dateien hier im Ordner (eine
 # vergessene probe.php, ein Editor-Backup), nicht mehr und nicht weniger.
 #
@@ -10,9 +10,16 @@
 # Sperre tatsaechlich greift (auf einem Apache mit AllowOverride) - ein
 # Fehlschlag, den kein Test mit PHPs eingebautem Webserver zeigt, weil der
 # .htaccess gar nicht erst liest.
+#
+# katalog.php ist der Vertraeglichkeitsstumpf fuer Agenten bis Plugin 1.1.7
+# (chart/katalog.php, antwortet 403). Stuende er nicht in der Liste, kaeme
+# die 403 von Apache statt von ihm - fuer den alten Agenten dasselbe
+# Ergebnis, aber nur solange AllowOverride an ist. Wo es aus ist, waere es
+# ein 404 und damit der Fuenfminutentakt, gegen den der Stumpf gebaut ist.
+# Deshalb ausdruecklich freigeben; entfaellt mit ihm zusammen.
 Require all denied
 Options -Indexes
 
-<FilesMatch "^(hello|enroll|sync|chunk|complete|init)\.php$">
+<FilesMatch "^(hello|enroll|sync|chunk|complete|init|katalog)\.php$">
     Require all granted
 </FilesMatch>

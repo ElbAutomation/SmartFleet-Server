@@ -6,6 +6,8 @@
 declare(strict_types=1);
 require_once __DIR__ . '/../../lib/ErrorHandler.php';
 FM\ErrorHandler::install();
+require_once __DIR__ . '/../../lib/Wartung.php';
+FM\Wartung::sperre('api');
 date_default_timezone_set('UTC');
 
 foreach (array('B64','Ed','Cert','Roots','Sig','Config','Request','Reply','Db','Store','BackupStore','Projekt') as $m) {

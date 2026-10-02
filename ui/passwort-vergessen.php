@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
 FM\ErrorHandler::install('html');
+require_once __DIR__ . '/../lib/Wartung.php';
+FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
@@ -86,19 +88,25 @@ function pwv_anfordern_ausfuehren(PDO $pdo, array $cfg, string $email, int $now,
     $baseUrl = isset($cfg['base_url']) ? rtrim((string)$cfg['base_url'], '/') : '';
 
     $url     = $baseUrl . '/ui/passwort-vergessen.php?t=' . $token;
-    $html = FM\Ui\MailLayout::render(
-        FM\Lang::t('passwortvergessen.mail.titel'),
-        '<p style="margin:0;">' . FM\Ui\MailLayout::esc(FM\Lang::t('passwortvergessen.mail.text')) . '</p>'
-            . FM\Ui\MailLayout::button(FM\Lang::t('passwortvergessen.mail.knopf'), $url)
-            . '<p style="margin:22px 0 0;">' . FM\Ui\MailLayout::esc(FM\Lang::t('passwortvergessen.mail.gueltig')) . '</p>',
-        $baseUrl,
-        FM\MailConfig::partnerName($pdo)
-    );
-    $text = FM\Lang::t('passwortvergessen.mail.text') . "\n\n" . $url . "\n\n" . FM\Lang::t('passwortvergessen.mail.gueltig');
+    $partner = FM\MailConfig::partnerName($pdo);
+
+    list($html, $text, $betreff) = FM\Lang::mitSprache(FM\Lang::fuerAdresse($pdo, (string)$user['email'], FM\Lang::aktuell()),
+        function () use ($url, $baseUrl, $partner) {
+            $html = FM\Ui\MailLayout::render(
+                FM\Lang::t('passwortvergessen.mail.titel'),
+                '<p style="margin:0;">' . FM\Ui\MailLayout::esc(FM\Lang::t('passwortvergessen.mail.text')) . '</p>'
+                    . FM\Ui\MailLayout::button(FM\Lang::t('passwortvergessen.mail.knopf'), $url)
+                    . '<p style="margin:22px 0 0;">' . FM\Ui\MailLayout::esc(FM\Lang::t('passwortvergessen.mail.gueltig')) . '</p>',
+                $baseUrl,
+                $partner
+            );
+            $text = FM\Lang::t('passwortvergessen.mail.text') . "\n\n" . $url . "\n\n" . FM\Lang::t('passwortvergessen.mail.gueltig');
+            return array($html, $text, FM\Lang::t('passwortvergessen.mail.betreff'));
+        });
 
     $mailerCfg = FM\MailConfig::effective($pdo, $cfg);
     $versand   = ($sender !== null) ? $sender : array('FM\\Mailer', 'send');
-    call_user_func($versand, $mailerCfg, $email, FM\Lang::t('passwortvergessen.mail.betreff'), $text, $html);
+    call_user_func($versand, $mailerCfg, $email, $betreff, $text, $html);
 }
 
 function pwv_schritt_einloesen(PDO $pdo, string $token, array $post, int $now): array
@@ -214,8 +222,7 @@ function pwv_seite_ausgeben(array $ergebnis, array $post, string $token = ''): v
     }
 
     echo '</div>' . "\n";
-    echo '</main>' . "\n";
-    echo "</body>\n</html>\n";
+    echo FM\Ui\Layout::foot();
 }
 
 if (!defined('FM_PWRESET_TESTMODUS')) {

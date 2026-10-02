@@ -10,6 +10,8 @@ namespace FM\Ui;
 use FM\Lang;
 use FM\Rollen;
 
+require_once __DIR__ . '/Popup.php';
+
 final class VaultPanel
 {
     public static function rendern(array $site, array $user, string $csrf, bool $aktiv): void
@@ -41,40 +43,35 @@ final class VaultPanel
         echo '<div id="fm-vault-inhalt"></div>' . "\n";
 
         $schliessen = Layout::esc(Lang::t('kopf.schliessen'));
-        $feldZeile = function (string $labelKey, string $f, string $typ, string $auto, bool $auge = false) use ($vl): string {
-            $h = '<label class="fm-form-label"><span class="fm-form-label-text">' . $vl($labelKey) . '</span>'
-                . '<span class="fm-form-control"><input type="' . $typ . '" data-vault-f="' . $f . '" autocomplete="' . $auto . '">';
-            if ($auge) {
-                $h .= '<button type="button" class="fm-btn-icon" data-vault-auge title="' . $vl('anzeigen') . '" aria-label="' . $vl('anzeigen') . '">'
-                    . Layout::iconEye() . '</button>';
-            }
-            return $h . '</span></label>' . "\n";
+
+        $feld = function (string $f, string $typ, string $auto, bool $pflicht): string {
+            return '<input type="' . $typ . '" data-vault-f="' . $f . '" autocomplete="' . $auto . '"' . ($pflicht ? ' data-pop-pflicht' : '') . '>';
         };
-        echo '<div class="fm-modal-overlay" data-vault-popup="hinzu" hidden>' . "\n";
-        echo '<div class="fm-modal-karte fm-modal-karte-breit fm-vault-einrichten-karte" data-vault-karte role="dialog" aria-modal="true">' . "\n";
-        echo '<button type="button" class="fm-modal-schliessen" data-modal-schliessen aria-label="' . $schliessen . '"></button>' . "\n";
-        echo '<h3 class="fm-modal-titel" data-vault-hinzu-titel>' . $vl('eintrag_hinzufuegen') . '</h3>' . "\n";
-        echo '<div class="fm-vault-meldungsplatz"><div class="fm-banner fm-banner-danger" role="status" data-vault-status hidden></div></div>' . "\n";
-        echo '<form class="fm-form-row fm-vault-einrichten-form" autocomplete="off" data-vault-hinzu-form>' . "\n";
-        echo $feldZeile('bezeichnung', 'name', 'text', 'off');
-        echo $feldZeile('benutzer', 'user', 'text', 'off');
-        echo $feldZeile('kennwort', 'pass', 'password', 'new-password', true);
-        echo $feldZeile('notiz', 'note', 'text', 'off');
-        echo '<div class="fm-vault-einrichten-knoepfe fm-vault-senden"><button type="submit" class="fm-btn" data-vault-senden>' . $vl('speichern') . '</button></div>' . "\n";
-        echo '</form>' . "\n";
-        echo '</div>' . "\n";
-        echo '</div>' . "\n";
-        echo '<div class="fm-modal-overlay" data-vault-popup="loeschen" hidden>' . "\n";
-        echo '<div class="fm-modal-karte" role="dialog" aria-modal="true">' . "\n";
-        echo '<button type="button" class="fm-modal-schliessen" data-modal-schliessen aria-label="' . $schliessen . '"></button>' . "\n";
-        echo '<h3 class="fm-modal-titel">' . $vl('eintrag_loeschen_titel') . '</h3>' . "\n";
-        echo '<p class="fm-modal-beschreibung" data-vault-loeschen-text></p>' . "\n";
-        echo '<div class="fm-modal-aktionen">' . "\n";
-        echo '<button type="button" class="fm-modal-aktion-zeile fm-modal-aktion-loeschen" data-vault-loeschen-ja>' . $vl('endgueltig_loeschen') . '</button>' . "\n";
-        echo '<button type="button" class="fm-modal-aktion-zeile" data-modal-schliessen>' . $vl('abbrechen') . '</button>' . "\n";
-        echo '</div>' . "\n";
-        echo '</div>' . "\n";
-        echo '</div>' . "\n";
+        $inhalt = '<form id="fm-vh-form" class="fm-form-row" autocomplete="off" data-vault-hinzu-form><div class="fm-pop-reiter-inhalt">'
+            . Popup::abschnitt(Lang::t('site.vault_abschnitt_eintrag'), Popup::icon('text'))
+            . Popup::zeile(Lang::t('site.vault_bezeichnung'), $feld('name', 'text', 'off', true), array('pflicht' => true))
+            . Popup::zeile(Lang::t('site.vault_notiz'), '<textarea data-vault-f="note" rows="2"></textarea>', array('oben' => true))
+            . Popup::abschnitt(Lang::t('site.vault_abschnitt_zugang'), Popup::icon('schloss'))
+            . Popup::zeile(Lang::t('site.vault_benutzer'), $feld('user', 'text', 'off', false))
+            . Popup::zeile(Lang::t('site.vault_kennwort'), '<span class="fm-pop-kombi">' . $feld('pass', 'password', 'new-password', true)
+                . '<button type="button" class="fm-btn-icon" data-vault-auge title="' . $vl('anzeigen') . '" aria-label="' . $vl('anzeigen') . '">' . Layout::iconEye() . '</button>'
+                . '<button type="button" class="fm-btn-icon" data-vault-wuerfel title="' . $vl('zufall') . '" aria-label="' . $vl('zufall') . '">' . Popup::icon('wuerfel') . '</button>'
+                . '</span>', array('pflicht' => true))
+            . '</div></form>' . "\n";
+        echo Popup::karte('fm-vault-eintrag-modal', Lang::t('site.vault_eintrag_hinzufuegen'), $inhalt,
+            Popup::fuss('<button type="submit" form="fm-vh-form" class="fm-btn" data-pop-absenden data-vault-senden>' . $vl('speichern') . '</button>'),
+            array(
+                'overlayAttr' => ' data-vault-popup="hinzu"',
+                'titelAttr' => ' data-vault-hinzu-titel',
+                'meldung' => Popup::meldung(' data-vault-status'),
+            ));
+        echo Popup::loeschabfrage('fm-vault-eintrag-loeschen-modal', array(
+            'titel' => Lang::t('site.vault_eintrag_loeschen_titel'),
+            'frage' => Lang::t('loeschen.frage_eintrag'),
+            'knopf' => Lang::t('site.vault_endgueltig_loeschen'),
+            'knopfAttr' => ' data-vault-loeschen-ja',
+            'overlayAttr' => ' data-vault-popup="loeschen"',
+        ));
         echo '</div>' . "\n";
         echo '</div>' . "\n";
     }

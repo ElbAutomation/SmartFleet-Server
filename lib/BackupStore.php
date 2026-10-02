@@ -129,9 +129,32 @@ final class BackupStore
         return self::segment($siteId) . '/ms' . $msno . '/projekt/LoxAPP3.json';
     }
 
+    public function neuerSchemaBildName(string $siteId, string $endung): string
+    {
+        $name = bin2hex(random_bytes(16)) . '.' . $endung;
+        $voll = $this->path(self::segment($siteId) . '/schema/' . $name);
+        if ($voll !== '') {
+            @mkdir(dirname($voll), 0750, true);
+        }
+        return $name;
+    }
+
+    public function pfadSchemaBild(string $siteId, string $datei): string
+    {
+        if (preg_match('/\A[0-9a-f]{32}\.(png|jpg)\z/', $datei) !== 1) {
+            return '';
+        }
+        return self::segment($siteId) . '/schema/' . $datei;
+    }
+
     public function pfadDokumentationCache(string $siteId, int $msno): string
     {
         return self::segment($siteId) . '/ms' . $msno . '/dokumentation/modell.json';
+    }
+
+    public function pfadBeschreibungenCache(string $siteId, int $msno): string
+    {
+        return self::segment($siteId) . '/ms' . $msno . '/dokumentation/beschreibungen.json';
     }
 
     public function remove(string $name): bool

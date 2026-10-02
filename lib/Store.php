@@ -17,6 +17,9 @@ class StoreException extends Exception
 
 final class Store
 {
+
+    const JOB_PRUNE_BATCH = 1000;
+
     private $pdo;
 
     public function __construct(PDO $pdo)
@@ -122,6 +125,8 @@ final class Store
 
     public function deleteSite(string $id): void
     {
+
+        $bremsen = $this->metaSchluesselJeMs($id, null);
         foreach (array(
             'fm_site_desired', 'fm_site_config', 'fm_nonce', 'fm_job',
             'fm_metric_live', 'fm_metric_hist', 'fm_miniserver', 'fm_event',
@@ -133,10 +138,64 @@ final class Store
             'fm_puser_site_rolle',
 
             'fm_vault_entry', 'fm_vault',
+
+            'fm_chart_data', 'fm_chart_sel', 'fm_chart_katalog',
+            'fm_chart_katalog_stand', 'fm_chart_wert', 'fm_chart_anforderung',
+
+            'fm_chart_site_order',
+
+            'fm_element_pruefung',
+
+            'fm_chart_freigabe',
+
+            'fm_dashboard_kachel', 'fm_dashboard',
+
+            'fm_schema_element', 'fm_schema',
+
+            'fm_alarm_regel',
         ) as $tabelle) {
+            if ($tabelle === 'fm_alarm_regel') {
+                foreach (array('fm_alarm_zustand', 'fm_alarm_empfaenger') as $abh) {
+                    $this->pdo->prepare('DELETE a FROM ' . $abh . ' a JOIN fm_alarm_regel r ON r.id = a.regel_id WHERE r.site_id = ?')
+                        ->execute(array($id));
+                }
+            }
             $this->pdo->prepare('DELETE FROM ' . $tabelle . ' WHERE site_id = ?')->execute(array($id));
         }
         $this->pdo->prepare('DELETE FROM fm_site WHERE id = ?')->execute(array($id));
+        $this->metaSchluesselLoeschen($bremsen);
+    }
+
+    private function metaSchluesselJeMs(string $siteId, ?int $msno): array
+    {
+        require_once __DIR__ . '/ChartKatalog.php';
+        require_once __DIR__ . '/ElementAnalyse.php';
+        $nummern = array();
+        if ($msno !== null) {
+            $nummern[$msno] = true;
+        } else {
+            foreach (array('fm_miniserver', 'fm_chart_sel', 'fm_chart_katalog_stand',
+                           'fm_ms_projekt', 'fm_element_pruefung') as $tabelle) {
+                $st = $this->pdo->prepare('SELECT DISTINCT msno FROM ' . $tabelle . ' WHERE site_id = ?');
+                $st->execute(array($siteId));
+                foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $n) {
+                    $nummern[(int)$n] = true;
+                }
+            }
+        }
+        $keys = array();
+        foreach (array_keys($nummern) as $n) {
+            $keys[] = ChartKatalog::bremseKey($siteId, (int)$n);
+            $keys[] = ElementAnalyse::markerKey($siteId, (int)$n);
+        }
+        return $keys;
+    }
+
+    private function metaSchluesselLoeschen(array $keys): void
+    {
+        foreach ($keys as $k) {
+            $this->pdo->prepare('DELETE FROM fm_meta WHERE k = ?')->execute(array($k));
+        }
     }
 
     public function nonceInsert(string $siteId, string $nonce, int $now): bool
@@ -185,13 +244,38 @@ final class Store
         $st->execute(array(self::strField($lbId, 190), $id));
     }
 
-    public function addJob(string $siteId, string $type, array $payload, string $idem, int $now): void
+    public static function nutzerId(array $wer): ?int
+    {
+        return isset($wer['id']) && is_numeric($wer['id']) && (int)$wer['id'] > 0 ? (int)$wer['id'] : null;
+    }
+
+    public function addJob(string $siteId, string $type, array $payload, string $idem, int $now, ?int $von = null): void
     {
         $st = $this->pdo->prepare(
-            'INSERT IGNORE INTO fm_job (site_id,type,payload,state,idem,created_at) '
-            . 'VALUES (?,?,?,\'queued\',?,?)'
+            'INSERT IGNORE INTO fm_job (site_id,type,payload,state,idem,created_at,created_by) '
+            . 'VALUES (?,?,?,\'queued\',?,?,?)'
         );
-        $st->execute(array($siteId, $type, json_encode($payload), $idem, $now));
+        $st->execute(array($siteId, $type, json_encode($payload), $idem, $now, $von !== null && $von > 0 ? $von : null));
+    }
+
+    public function pruneJobs(string $siteId, int $keepDays, int $now, float $deadline): int
+    {
+        if ($keepDays <= 0) {
+            return 0;
+        }
+        $del = $this->pdo->prepare(
+            'DELETE FROM fm_job WHERE site_id = ? AND created_at < ? LIMIT ' . self::JOB_PRUNE_BATCH
+        );
+        $deleted = 0;
+        while (microtime(true) < $deadline) {
+            $del->execute(array($siteId, $now - $keepDays * 86400));
+            $n = $del->rowCount();
+            $deleted += $n;
+            if ($n < self::JOB_PRUNE_BATCH) {
+                break;
+            }
+        }
+        return $deleted;
     }
 
     public function queuedJobs(string $siteId, int $limit): array
@@ -310,7 +394,7 @@ final class Store
         return ($f >= $min && $f <= $max) ? $f : null;
     }
 
-    public function upsertMiniserver(string $siteId, int $msno, array $info, int $now): void
+    public function upsertMiniserver(string $siteId, int $msno, array $info, int $now): bool
     {
         $controls = isset($info['controls']) && is_numeric($info['controls'])
             ? (float)$info['controls'] : 0;
@@ -352,6 +436,8 @@ final class Store
             $devicetree,
             $devicetreeAt,
         ));
+
+        return $st->rowCount() === 1;
     }
 
     public function miniservers(string $siteId): array
@@ -384,11 +470,23 @@ final class Store
             'fm_metric_live', 'fm_metric_hist', 'fm_event',
             'fm_backup_upload', 'fm_backup', 'fm_ms_projekt_upload', 'fm_ms_projekt',
             'fm_ms_projekt_custom_upload', 'fm_ms_projekt_custom',
+            'fm_chart_data', 'fm_chart_sel', 'fm_chart_katalog',
+            'fm_chart_katalog_stand', 'fm_chart_wert', 'fm_chart_anforderung',
+
+            'fm_chart_site_order',
+            'fm_element_pruefung',
+
+            'fm_chart_freigabe',
+
+            'fm_dashboard_kachel', 'fm_dashboard',
+
+            'fm_schema_element', 'fm_schema',
         ) as $tabelle) {
             $this->pdo->prepare('DELETE FROM ' . $tabelle . ' WHERE site_id = ? AND msno = ?')
                 ->execute(array($siteId, $msno));
         }
         $this->pdo->prepare('DELETE FROM fm_miniserver WHERE site_id = ? AND msno = ?')
             ->execute(array($siteId, $msno));
+        $this->metaSchluesselLoeschen($this->metaSchluesselJeMs($siteId, $msno));
     }
 }

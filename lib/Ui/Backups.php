@@ -32,10 +32,12 @@ final class Backups
             . Layout::esc($label) . '">' . ($an ? Layout::iconCheck() : '') . '</span></td>';
     }
 
-    public static function rendern(array $backups, array $geraeteNamen): void
+    public static function rendern(array $backups, array $geraeteNamen, string $knopf = ''): void
     {
 
-        echo '<p class="fm-form-help">' . \FM\Lang::t('site.backups_hinweis') . '</p>' . "\n";
+        echo '<div class="fm-charts-werkzeug fm-backups-werkzeug"><div class="fm-charts-werkzeug-links">'
+            . '<p class="fm-form-help">' . \FM\Lang::t('site.backups_hinweis') . '</p></div>'
+            . ($knopf !== '' ? '<div class="fm-charts-werkzeug-rechts">' . $knopf . '</div>' : '') . '</div>' . "\n";
 
         if (empty($backups)) {
             echo '<p>' . Layout::esc(\FM\Lang::t('site.keine_backups')) . '</p>' . "\n";

@@ -1,0 +1,3796 @@
+{
+   "2POINT" : {
+      "art" : "ignorieren"
+   },
+   "3POINT" : {
+      "art" : "ignorieren"
+   },
+   "AALEMERGENCY" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Notfall Alarm",
+         "en" : "Emergency Alarm"
+      }
+   },
+   "AALSMARTALARM" : {
+      "art" : "ignorieren"
+   },
+   "ACCESS" : {
+      "art" : "ignorieren"
+   },
+   "ACCONTROL" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Adir",
+            "text" : {
+               "de" : "Luftstromrichtung nach oben/unten 1-7",
+               "en" : "Airflow direction up/down 1-7"
+            }
+         },
+         {
+            "live" : "Fan",
+            "text" : {
+               "de" : "Lüftergeschwindigkeit 0-7",
+               "en" : "Fan speed 0-7"
+            }
+         },
+         {
+            "live" : "Mode",
+            "text" : {
+               "de" : "Aktueller Modus 1-5",
+               "en" : "Current Mode 1-5"
+            }
+         },
+         {
+            "live" : "Status",
+            "text" : {
+               "de" : "0 = Aus, 1 = An",
+               "en" : "0 = Off, 1 = On"
+            }
+         },
+         {
+            "live" : "ϑc",
+            "text" : {
+               "de" : "Aktuelle Temperatur",
+               "en" : "Current temperature"
+            }
+         },
+         {
+            "live" : "ϑt",
+            "text" : {
+               "de" : "Zieltemperatur",
+               "en" : "Target temperature"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Klimaanlagensteuerung",
+         "en" : "AC Unit Controller"
+      }
+   },
+   "ACTOR" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Aktor (Relais)",
+         "en" : "Actuator (relay)"
+      }
+   },
+   "ACTORCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "ADD" : {
+      "art" : "ignorieren"
+   },
+   "ADD4" : {
+      "art" : "ignorieren"
+   },
+   "ALARM" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Alarmanlage",
+         "en" : "Burglar Alarm"
+      }
+   },
+   "ALARMCHAIN" : {
+      "art" : "ignorieren"
+   },
+   "ALARMCLOCK" : {
+      "art" : "ignorieren"
+   },
+   "AMEMORY" : {
+      "art" : "ignorieren"
+   },
+   "AMINMAX" : {
+      "art" : "ignorieren"
+   },
+   "AMULTICLICK" : {
+      "art" : "ignorieren"
+   },
+   "ANALOGCOMPARATOR" : {
+      "art" : "ignorieren"
+   },
+   "ANALOGDIFFTRIGGER" : {
+      "art" : "ignorieren"
+   },
+   "ANALOGINPUTCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "ANALOGMULTIPLEXER" : {
+      "art" : "ignorieren"
+   },
+   "ANALOGMULTIPLEXER2" : {
+      "art" : "ignorieren"
+   },
+   "ANALOGOUTPUTCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "ANALOGSCALER" : {
+      "art" : "ignorieren"
+   },
+   "ANALOGSTEPPER" : {
+      "art" : "ignorieren"
+   },
+   "ANALOGTHRESHOLDTRIGGER" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "O",
+            "text" : {
+               "de" : "Ausgang",
+               "en" : "Output"
+            }
+         },
+         {
+            "live" : "Off",
+            "text" : {
+               "de" : "Gibt einen Impuls bei fallender Flanke aus.",
+               "en" : "Outputs a pulse at a falling edge."
+            }
+         },
+         {
+            "live" : "On",
+            "text" : {
+               "de" : "Gibt einen Impuls bei steigender Flanke aus.",
+               "en" : "Outputs a pulse at a rising edge."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Schwellwertschalter",
+         "en" : "Threshold Switch"
+      }
+   },
+   "ANALOGWATCHDOG" : {
+      "art" : "ignorieren"
+   },
+   "AND" : {
+      "art" : "ignorieren"
+   },
+   "APIACTOR" : {
+      "art" : "ignorieren"
+   },
+   "APP" : {
+      "art" : "ignorieren"
+   },
+   "APPLICATION" : {
+      "art" : "ignorieren"
+   },
+   "AUDIOOUT" : {
+      "art" : "ignorieren"
+   },
+   "AUDIOSERVER" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Audioserver",
+         "en" : "Audioserver"
+      }
+   },
+   "AUTOJALOUSIE" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Automatikbeschattung",
+         "en" : "Automatic Shading"
+      }
+   },
+   "AUTOMATICSCENE" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Szene",
+         "en" : "Scene"
+      }
+   },
+   "AUTOPILOT" : {
+      "art" : "ignorieren"
+   },
+   "AUTOPILOTRULE" : {
+      "art" : "ignorieren"
+   },
+   "AVERAGE" : {
+      "art" : "ignorieren"
+   },
+   "AVERAGE4" : {
+      "art" : "ignorieren"
+   },
+   "AVG" : {
+      "art" : "ignorieren"
+   },
+   "BINDECODER" : {
+      "art" : "ignorieren"
+   },
+   "BINENCODER" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Binärkodierer",
+         "en" : "Binary Encoder"
+      }
+   },
+   "BRIGHTNESS" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Helligkeitsregler (BETA)",
+         "en" : "Brightness controller (BETA)"
+      }
+   },
+   "BRIGHTNESSCONTROL" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Konstantlichtregler",
+         "en" : "Constant Brightness Controller"
+      }
+   },
+   "CALENDAR" : {
+      "art" : "ignorieren"
+   },
+   "CALENDARCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "CALENDARENTRY" : {
+      "art" : "ignorieren"
+   },
+   "CALLER" : {
+      "art" : "ignorieren"
+   },
+   "CALLERVIRTUALIN" : {
+      "art" : "ignorieren"
+   },
+   "CALLGEN" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Call Generator",
+         "en" : "Call Generator"
+      }
+   },
+   "CARCHARGER" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Wallbox Gen. 1",
+         "en" : "Wallbox Gen. 1"
+      }
+   },
+   "CARCHARGERDEVICE" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Wallbox",
+         "en" : "Wallbox"
+      }
+   },
+   "CATEGORY" : {
+      "art" : "ignorieren"
+   },
+   "CATEGORYCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "CENTRAL" : {
+      "art" : "ignorieren"
+   },
+   "CENTRALALARM" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Alarmanlage Zentral",
+         "en" : "Burglar Alarm Central"
+      }
+   },
+   "CENTRALFANCOIL" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Fan Coil Zentralsteuerung",
+         "en" : "Fan Coil Central Controller"
+      }
+   },
+   "CENTRALGATE" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Tor Zentral",
+         "en" : "Garage / Gate Central"
+      }
+   },
+   "CENTRALLIGHT" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Na",
+            "text" : {
+               "de" : "Anzahl der aktiven Leuchten",
+               "en" : "Number of active lights"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Licht Zentral",
+         "en" : "Lighting Central"
+      }
+   },
+   "CENTRALMUSIC" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Na",
+            "text" : {
+               "de" : "Anzahl der aktiven Audio Player",
+               "en" : "Number of active Audio Players"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Audio Zentral",
+         "en" : "Audio Central"
+      }
+   },
+   "CENTRALPRESENCE" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Präsenz Zentral",
+         "en" : "Presence Central"
+      }
+   },
+   "CENTRALROOFWINDOW" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Fenster Zentral",
+         "en" : "Window Central"
+      }
+   },
+   "CENTRALSHADE" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Nc",
+            "text" : {
+               "de" : "Anzahl der geschlossenen Beschattungen",
+               "en" : "Number of closed shades"
+            }
+         },
+         {
+            "live" : "No",
+            "text" : {
+               "de" : "Anzahl der geöffneten Beschattungen",
+               "en" : "Number of open shades"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Automatikbeschattung Zentral",
+         "en" : "Automatic Shading Central"
+      }
+   },
+   "CLIMATECONTROLLERUS" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "HVAC Controller",
+         "en" : "HVAC Controller"
+      }
+   },
+   "CMDRECOGNITION" : {
+      "art" : "ignorieren"
+   },
+   "CODE1" : {
+      "art" : "ignorieren"
+   },
+   "CODE16" : {
+      "art" : "ignorieren"
+   },
+   "CODE4" : {
+      "art" : "ignorieren"
+   },
+   "CODE8" : {
+      "art" : "ignorieren"
+   },
+   "COMM1WIRE" : {
+      "art" : "ignorieren"
+   },
+   "COMM232" : {
+      "art" : "ignorieren"
+   },
+   "COMM485" : {
+      "art" : "ignorieren"
+   },
+   "COMMDMX" : {
+      "art" : "ignorieren"
+   },
+   "COMMIR" : {
+      "art" : "ignorieren"
+   },
+   "CONNECTIONIN" : {
+      "art" : "ignorieren"
+   },
+   "CONNECTIONOUT" : {
+      "art" : "ignorieren"
+   },
+   "CONSTANT" : {
+      "art" : "ignorieren"
+   },
+   "CONSTANTCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "COUNTER" : {
+      "art" : "ignorieren"
+   },
+   "CURRENTOUT" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Stromausgang (20mA)",
+         "en" : "Current output (20mA)"
+      }
+   },
+   "DATETIME" : {
+      "art" : "ignorieren"
+   },
+   "DAY" : {
+      "art" : "ignorieren"
+   },
+   "DAY2009" : {
+      "art" : "ignorieren"
+   },
+   "DAYLIGHT" : {
+      "art" : "ignorieren"
+   },
+   "DAYLIGHT2" : {
+      "art" : "ignorieren"
+   },
+   "DAYLIGHTCONTROLLER" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Tageslicht Steuerung (BETA)",
+         "en" : "Daylight control (BETA)"
+      }
+   },
+   "DAYLIGHTCTRL" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Tageslicht Steuerung (BETA)",
+         "en" : "Daylight control (BETA)"
+      }
+   },
+   "DAYOFWEEK" : {
+      "art" : "ignorieren"
+   },
+   "DAYTIMER" : {
+      "art" : "ignorieren"
+   },
+   "DBCONE" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Event Database Connector",
+         "en" : "Event Database Connector"
+      }
+   },
+   "DBCONS" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Session Database Connector",
+         "en" : "Session Database Connector"
+      }
+   },
+   "DBCONT" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Datenbank",
+         "en" : "Database"
+      }
+   },
+   "DEVICE TABLET" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Device Tablet",
+         "en" : "Device Tablet"
+      }
+   },
+   "DEVICEMONITOR" : {
+      "art" : "ignorieren"
+   },
+   "DEWPOINT" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Taupunktrechner",
+         "en" : "Dewpoint Calculator"
+      }
+   },
+   "DIGITALIN" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Ein oder Aus",
+               "en" : "On or off"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Digitaleingang",
+         "en" : "Digital input"
+      }
+   },
+   "DIGITALOUT" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Digitalausgang",
+         "en" : "Digital output"
+      }
+   },
+   "DIMCURRENTIN" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Strommessung (A)",
+         "en" : "Current measurement (A)"
+      }
+   },
+   "DIMMER" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Dimmerausgang",
+         "en" : "Dimmer output"
+      }
+   },
+   "DIV" : {
+      "art" : "ignorieren"
+   },
+   "DOCUMENT" : {
+      "art" : "ignorieren"
+   },
+   "DOCUMENTATION" : {
+      "art" : "ignorieren"
+   },
+   "DOOR" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Cl",
+            "text" : {
+               "de" : "Schließen",
+               "en" : "Close"
+            }
+         },
+         {
+            "live" : "Im",
+            "text" : {
+               "de" : "In Bewegung",
+               "en" : "In motion"
+            }
+         },
+         {
+            "live" : "Op",
+            "text" : {
+               "de" : "Öffnen",
+               "en" : "Open"
+            }
+         },
+         {
+            "live" : "Pos",
+            "text" : {
+               "de" : "0.0 = geschlossen, 1.0 = offen",
+               "en" : "0.0 = closed, 1.0 = open"
+            }
+         },
+         {
+            "live" : "Tg",
+            "text" : {
+               "de" : "Impuls für öffnen/stop/schließen",
+               "en" : "Pulse to Open/Stop/Close"
+            }
+         },
+         {
+            "live" : "Wl",
+            "text" : {
+               "de" : "Aktiviert eine blinkende Warnleuchte, wenn sich das Tor bewegt.",
+               "en" : "For activating a flashing warning light when the gate is moving."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Tor",
+         "en" : "Garage / Gate"
+      }
+   },
+   "DOORCONTROLLER" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Bell",
+            "text" : {
+               "de" : "Ausgang zur Ansteuerung einer Türklingel.",
+               "en" : "Output for controlling a doorbell."
+            }
+         },
+         {
+            "live" : "O1",
+            "text" : {
+               "de" : "Ausgang wird in den Einstellungen benannt und über die Visualisierung angesteuert.",
+               "en" : "Output is named in the settings and triggered from the user interface."
+            }
+         },
+         {
+            "live" : "O2",
+            "text" : {
+               "de" : "Ausgang wird in den Einstellungen benannt und über die Visualisierung angesteuert.",
+               "en" : "Output is named in the settings and triggered from the user interface."
+            }
+         },
+         {
+            "live" : "O3",
+            "text" : {
+               "de" : "Ausgang wird in den Einstellungen benannt und über die Visualisierung angesteuert.",
+               "en" : "Output is named in the settings and triggered from the user interface."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Türsteuerung",
+         "en" : "Door Controller"
+      }
+   },
+   "DOUBLECLICK" : {
+      "art" : "ignorieren"
+   },
+   "EDGEDETECTION" : {
+      "art" : "ignorieren"
+   },
+   "EDGEWIPINGRELAY" : {
+      "art" : "ignorieren"
+   },
+   "EFM" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Cd",
+            "text" : {
+               "de" : "Verbrauch heute",
+               "en" : "Consumption today"
+            }
+         },
+         {
+            "live" : "Co2d",
+            "text" : {
+               "de" : "Berechnung der CO2 Ersparnis: Co2d = Pd * CO2",
+               "en" : "Calculation of CO2 savings: Co2d = Pd * CO2"
+            }
+         },
+         {
+            "live" : "Cpwr",
+            "text" : {
+               "de" : "Verbrauchsleistung",
+               "en" : "Consumption power"
+            }
+         },
+         {
+            "live" : "Ed",
+            "text" : {
+               "de" : "Export heute",
+               "en" : "Export today"
+            }
+         },
+         {
+            "live" : "Gpwr",
+            "text" : {
+               "de" : "Netzleistung",
+               "en" : "Grid power"
+            }
+         },
+         {
+            "live" : "Id",
+            "text" : {
+               "de" : "Import heute",
+               "en" : "Import today"
+            }
+         },
+         {
+            "live" : "Pd",
+            "text" : {
+               "de" : "Produktion heute",
+               "en" : "Production today"
+            }
+         },
+         {
+            "live" : "Ppwr",
+            "text" : {
+               "de" : "Produktionsleistung",
+               "en" : "Production power"
+            }
+         },
+         {
+            "live" : "Rest",
+            "text" : {
+               "de" : "Berechnete verbleibende Leistung der Spitzengruppe",
+               "en" : "Calculated remaining power of the top group"
+            }
+         },
+         {
+            "live" : "Scd",
+            "text" : {
+               "de" : "Eigenverbrauch heute",
+               "en" : "Self Consumption today"
+            }
+         },
+         {
+            "live" : "Spwr",
+            "text" : {
+               "de" : "Speicherleistung",
+               "en" : "Energy storage power"
+            }
+         },
+         {
+            "live" : "Yd",
+            "text" : {
+               "de" : "Berechnung stündlich oder bei Preisänderung nach folgender Formel:",
+               "en" : "Calculation hourly or when the price changes according to the following formula:"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Energieflussmonitor",
+         "en" : "Energy Flow Monitor"
+      }
+   },
+   "EIBACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "KNX / EIB Aktor",
+         "en" : "KNX/EIB actuators"
+      }
+   },
+   "EIBACTORCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "EIBDIMMER" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "EIB Dimmer",
+         "en" : "EIB Dimmer"
+      }
+   },
+   "EIBEXTACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "erweiteter KNX / EIB Aktor",
+         "en" : "KNX/EIB extended actuator"
+      }
+   },
+   "EIBEXTSENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "erweiterter KNX / EIB Sensor",
+         "en" : "KNX/EIB extended sensor"
+      }
+   },
+   "EIBJALOUSIE" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "EIB Beschattung",
+         "en" : "EIB Shading"
+      }
+   },
+   "EIBLINE" : {
+      "art" : "ignorieren"
+   },
+   "EIBPUSH" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "O",
+            "text" : {
+               "de" : "Verbinden Sie diesen Ausgang mit einem EIB-Schaltaktor (Gruppenadresse Schalten)",
+               "en" : "Connect this output to an EIB-switching actuator (group address switching)"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "EIB-Taster",
+         "en" : "EIB push-button"
+      }
+   },
+   "EIBSENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "KNX / EIB Sensor",
+         "en" : "KNX/EIB sensor"
+      }
+   },
+   "EIBSENSORCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "EIBTEXTACTOR" : {
+      "art" : "ignorieren"
+   },
+   "EIBTEXTSENSOR" : {
+      "art" : "ignorieren"
+   },
+   "ENERGY" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Cbyd",
+            "text" : {
+               "de" : "Verbrauch vorgestern",
+               "en" : "Consumption day before yesterday"
+            }
+         },
+         {
+            "live" : "Cd",
+            "text" : {
+               "de" : "Verbrauch heute",
+               "en" : "Consumption today"
+            }
+         },
+         {
+            "live" : "Clm",
+            "text" : {
+               "de" : "Verbrauch letzter Monat",
+               "en" : "Consumption last month"
+            }
+         },
+         {
+            "live" : "Clw",
+            "text" : {
+               "de" : "Verbrauch letzte Woche",
+               "en" : "Consumption last week"
+            }
+         },
+         {
+            "live" : "Cly",
+            "text" : {
+               "de" : "Verbrauch letztes Jahr",
+               "en" : "Consumption last year"
+            }
+         },
+         {
+            "live" : "Cm",
+            "text" : {
+               "de" : "Verbrauch dieser Monat",
+               "en" : "Consumption this month"
+            }
+         },
+         {
+            "live" : "Ct",
+            "text" : {
+               "de" : "Gesamtverbrauch",
+               "en" : "Consumption total"
+            }
+         },
+         {
+            "live" : "Cw",
+            "text" : {
+               "de" : "Verbrauch diese Woche",
+               "en" : "Consumption this week"
+            }
+         },
+         {
+            "live" : "Cy",
+            "text" : {
+               "de" : "Verbrauch dieses Jahr",
+               "en" : "Consumption this year"
+            }
+         },
+         {
+            "live" : "Cyd",
+            "text" : {
+               "de" : "Verbrauch gestern",
+               "en" : "Consumption yesterday"
+            }
+         },
+         {
+            "live" : "Pf",
+            "text" : {
+               "de" : "Aktuelle Leistung/Durchfluss berechnet mit Parameter (At) bei Verwendung von (Cp) oder (Cf).",
+               "en" : "Current power/flow calculated using parameter (At) when using (Cp) or (Cf)."
+            }
+         },
+         {
+            "live" : "Pfp",
+            "text" : {
+               "de" : "Aktuelle Leistung/Durchfluss, berechnet von einem Impuls zum nächsten.",
+               "en" : "Current power/flow calculated from one pulse to the next."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Verbrauchszähler",
+         "en" : "Utility Meter"
+      }
+   },
+   "ENERGYMANAGER" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Energiemanager Gen. 1",
+         "en" : "Energy Manager Gen. 1"
+      }
+   },
+   "ENERGYMANAGER2" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "L%d",
+            "text" : {
+               "de" : "Ausgang für Last 1-12. Digital = 0/1. Analog = kW",
+               "en" : "Output for load 1-12. Digital = 0/1. Analog = kW"
+            }
+         },
+         {
+            "live" : "MinSoc",
+            "text" : {
+               "de" : "Eingestellte minSoc.",
+               "en" : "Current set MinSoc."
+            }
+         },
+         {
+            "live" : "Next",
+            "text" : {
+               "de" : "Sekunden bis zur nächsten Neuberechnung.",
+               "en" : "Seconds until next recalculation."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Energiemanager",
+         "en" : "Energy Manager"
+      }
+   },
+   "EQUAL" : {
+      "art" : "ignorieren"
+   },
+   "EVENINGTWILIGHT" : {
+      "art" : "ignorieren"
+   },
+   "FAN" : {
+      "art" : "ignorieren"
+   },
+   "FANCOIL" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Fan Coil Steuerung",
+         "en" : "Fan Coil Unit Controller"
+      }
+   },
+   "FANCOILFRESHAIR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Fan Coil Frischluft Steuerung",
+         "en" : "Fan Coil Fresh Air Unit Controller"
+      }
+   },
+   "FIDELIOSERVER" : {
+      "art" : "ignorieren"
+   },
+   "FLIPFLOP" : {
+      "art" : "ignorieren"
+   },
+   "FORMULA" : {
+      "art" : "ignorieren"
+   },
+   "FRONIUS" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Energiemonitor",
+         "en" : "Energy Monitor"
+      }
+   },
+   "GATECONTROLLER" : {
+      "art" : "ignorieren"
+   },
+   "GATEWAY" : {
+      "art" : "ignorieren"
+   },
+   "GATEWAYCLIENT" : {
+      "art" : "ignorieren"
+   },
+   "GEIGERJALOUSIE" : {
+      "art" : "ignorieren"
+   },
+   "GENASENSOR" : {
+      "art" : "ignorieren"
+   },
+   "GENSENSOR" : {
+      "art" : "ignorieren"
+   },
+   "GLOBAL" : {
+      "art" : "ignorieren"
+   },
+   "GLOBALSTATES" : {
+      "art" : "ignorieren"
+   },
+   "GREATER" : {
+      "art" : "ignorieren"
+   },
+   "GREATEREQUAL" : {
+      "art" : "ignorieren"
+   },
+   "HEATCENRAL" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Zentralheizung (BETA)",
+         "en" : "Central Heating (BETA)"
+      }
+   },
+   "HEATCENTRAL" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Zentralheizung (BETA)",
+         "en" : "Central Heating (BETA)"
+      }
+   },
+   "HEATCONTROL" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Heizungsregelung",
+         "en" : "Heating control"
+      }
+   },
+   "HEATCURVE" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Heizkurve",
+         "en" : "Heating Curve"
+      }
+   },
+   "HEATIROOMCONTROLLER2" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Boost",
+            "text" : {
+               "de" : "Der Ausgang ist während der Vorbereitungsphase aktiv oder wenn der Unterschied zwischen Ist- und Soll-Temperatur größer als 1,5°C/2,7°F ist.",
+               "en" : "Output is active during preparation phase or when difference between actual and target temperature is greater than 1.5°C/2.7°F"
+            }
+         },
+         {
+            "live" : "C",
+            "text" : {
+               "de" : "Ausgang für Ventile oder Aktoren, welche nur kühlen können.",
+               "en" : "Output for valves or actuators that can only cool."
+            }
+         },
+         {
+            "live" : "C%d",
+            "text" : {
+               "de" : "Quellenausgang für Ventile oder Aktoren welche nur kühlen können, zur Verwendung mit einer Kühlquelle des Heiz- und Kühlsteuerungs Bausteins.",
+               "en" : "Source output for valves or actuators that can only cool, for use with a cooling source provided by the Heating and Cooling Controller block."
+            }
+         },
+         {
+            "live" : "Error",
+            "text" : {
+               "de" : "Ein solange einer der folgenden Fehler präsent ist:",
+               "en" : "Active as long as one of the following errors are present:"
+            }
+         },
+         {
+            "live" : "H",
+            "text" : {
+               "de" : "Ausgang für Ventile oder Aktoren welche nur heizen können.",
+               "en" : "Output for valves or actuators that can only heat."
+            }
+         },
+         {
+            "live" : "H%d",
+            "text" : {
+               "de" : "Quellenausgang für Ventile oder Aktoren welche nur heizen können, zur Verwendung mit einer Heizquelle des Heiz- und Kühlsteuerungs Bausteins.",
+               "en" : "Source output for valves or actuators that can only heat, for use with a heating source provided by the Heating and Cooling Controller block."
+            }
+         },
+         {
+            "live" : "HC",
+            "text" : {
+               "de" : "Ausgang für Ventile oder Aktoren, welche heizen und kühlen können.",
+               "en" : "Output for valves or actuators that can heat and cool."
+            }
+         },
+         {
+            "live" : "HC%d",
+            "text" : {
+               "de" : "Quellenausgang für Ventile oder Aktoren welche heizen und kühlen können, zur Verwendung mit einer Heiz- und Kühlquelle des Heiz- und Kühlsteuerungs Bausteins.",
+               "en" : "Source output for valves or actuators that can heat and cool, for use with a heating and cooling source provided by the Heating and Cooling Controller block."
+            }
+         },
+         {
+            "live" : "HCm",
+            "text" : {
+               "de" : "Aktueller Modus:",
+               "en" : "Current mode:"
+            }
+         },
+         {
+            "live" : "Om",
+            "text" : {
+               "de" : "Aktuelle Betriebsmodus ID der Schaltuhr.",
+               "en" : "Current operating mode ID of the schedule."
+            }
+         },
+         {
+            "live" : "Os",
+            "text" : {
+               "de" : "Aktuell aktiver Temperaturmodus. -1=Aus, 0=Eco, 1=Komfort, 2=Gebäudeschutz, 3=Manuelle Solltemperatur, 4=Manuelle Kalendertemperatur",
+               "en" : "Current active Temperature Mode. -1=Off, 0=Eco, 1=Comfort, 2=Building Protection, 3=Manual Target Temperature, 4=Manual Calendar Temperature"
+            }
+         },
+         {
+            "live" : "Shd",
+            "text" : {
+               "de" : "Kann zur Kühlunterstützung mit dem Eingang (Sps) des Funktionsbausteins Automatikbeschattung verbunden werden:",
+               "en" : "Can be connected to the input Sps of the Automatic Shading function block for cooling support:"
+            }
+         },
+         {
+            "live" : "ϑt",
+            "text" : {
+               "de" : "Zieltemperatur",
+               "en" : "Target temperature"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Intelligente Raumregelung",
+         "en" : "Intelligent Room Controller"
+      }
+   },
+   "HEATMIXER" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Heizungsmischer",
+         "en" : "Mixing Valve Controller"
+      }
+   },
+   "HEATMIXER2" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Vorlauftemperatur Rechner",
+         "en" : "Flow Temperature Calculator"
+      }
+   },
+   "HOUR" : {
+      "art" : "ignorieren"
+   },
+   "HOURCOUNTER" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Lst",
+            "text" : {
+               "de" : "Letzte Startzeit",
+               "en" : "Last start time"
+            }
+         },
+         {
+            "live" : "Me",
+            "text" : {
+               "de" : "Wartungsintervall überschritten",
+               "en" : "Maintenance interval exceeded"
+            }
+         },
+         {
+            "live" : "Rtm",
+            "text" : {
+               "de" : "Verbleibende Zeit bis zum Erreichen des Wartungsintervalls.",
+               "en" : "Time remaining until maintenance interval is reached."
+            }
+         },
+         {
+            "live" : "To",
+            "text" : {
+               "de" : "Gesamtbetriebszeit",
+               "en" : "Total operating time"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Betriebszeitzähler",
+         "en" : "Runtime Counter"
+      }
+   },
+   "HOUSE" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Eingehendes Paket",
+         "en" : "Incoming Packet"
+      }
+   },
+   "HVACAC" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Klimaanlagen Zentralsteuerung",
+         "en" : "AC Central Controller"
+      }
+   },
+   "HVACCONTROLLER" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Klima Controller",
+         "en" : "Climate Controller (HVAC)"
+      }
+   },
+   "ICONCAPTIONCAT" : {
+      "art" : "ignorieren"
+   },
+   "ICONCAPTIONPLACE" : {
+      "art" : "ignorieren"
+   },
+   "ICONCAPTIONSTATE" : {
+      "art" : "ignorieren"
+   },
+   "ICONCAT" : {
+      "art" : "ignorieren"
+   },
+   "ICONPLACE" : {
+      "art" : "ignorieren"
+   },
+   "ICONSTATE" : {
+      "art" : "ignorieren"
+   },
+   "IMPULSEDAY" : {
+      "art" : "ignorieren"
+   },
+   "IMPULSEEVENINGTWILIGHT" : {
+      "art" : "ignorieren"
+   },
+   "IMPULSEHOUR" : {
+      "art" : "ignorieren"
+   },
+   "IMPULSEMINUTE" : {
+      "art" : "ignorieren"
+   },
+   "IMPULSEMONTH" : {
+      "art" : "ignorieren"
+   },
+   "IMPULSEMORNINGTWILIGHT" : {
+      "art" : "ignorieren"
+   },
+   "IMPULSESECOND" : {
+      "art" : "ignorieren"
+   },
+   "IMPULSESUNRISE" : {
+      "art" : "ignorieren"
+   },
+   "IMPULSESUNSET" : {
+      "art" : "ignorieren"
+   },
+   "IMPULSEYEAR" : {
+      "art" : "ignorieren"
+   },
+   "INPUTCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "INPUTREF" : {
+      "art" : "ignorieren"
+   },
+   "INT" : {
+      "art" : "ignorieren"
+   },
+   "INTERCOM" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Sprechanlage",
+         "en" : "Intercom"
+      }
+   },
+   "INTERCOMDEVICE" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Gegensprechanlage",
+         "en" : "Intercom"
+      }
+   },
+   "IRCONTROLLER" : {
+      "art" : "ignorieren"
+   },
+   "IROOMCONTROL" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Intelligente Raumregelung Gen 1",
+         "en" : "Intelligent Room Controller V1"
+      }
+   },
+   "IROOMCONTROL2" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Intelligente Raumregelung",
+         "en" : "Intelligent Room Controller"
+      }
+   },
+   "IRRIGATION" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Bewässerung",
+         "en" : "Irrigation"
+      }
+   },
+   "JALOUSIEMOTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Automatikbeschattung Integriert",
+         "en" : "Automatic Shading integrated"
+      }
+   },
+   "JALOUSIEUPDOWN2" : {
+      "art" : "ignorieren"
+   },
+   "JOINWINDOWSENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Composite-Fensterkontakt",
+         "en" : "Combined Window Contact"
+      }
+   },
+   "JOINWINSENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Composite-Fensterkontakt",
+         "en" : "Combined Window Contact"
+      }
+   },
+   "KEYCODE" : {
+      "art" : "ignorieren"
+   },
+   "KRETA" : {
+      "art" : "ignorieren"
+   },
+   "LANINT" : {
+      "art" : "ignorieren"
+   },
+   "LEAF" : {
+      "art" : "ignorieren"
+   },
+   "LESS" : {
+      "art" : "ignorieren"
+   },
+   "LESSEQUAL" : {
+      "art" : "ignorieren"
+   },
+   "LIGHTCONTROLLER" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Lichtsteuerung Gen 1",
+         "en" : "Lighting Controller V1"
+      }
+   },
+   "LIGHTCONTROLLER2" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Lichtsteuerung",
+         "en" : "Lighting Controller"
+      }
+   },
+   "LIGHTCONTROLLERH" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Hotel Lichtsteuerung",
+         "en" : "Hotel Lighting Controller"
+      }
+   },
+   "LIGHTGROUP" : {
+      "art" : "ignorieren"
+   },
+   "LIGHTGROUPACTOR" : {
+      "art" : "ignorieren"
+   },
+   "LIGHTSCENE" : {
+      "art" : "ignorieren"
+   },
+   "LIGHTSCENELEARN" : {
+      "art" : "ignorieren"
+   },
+   "LIGHTSCENERGB" : {
+      "art" : "ignorieren"
+   },
+   "LOADSHED" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Lastmanager",
+         "en" : "Load Manager"
+      }
+   },
+   "LOGGER" : {
+      "art" : "ignorieren"
+   },
+   "LOGGEROUTCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "LONGCLICK" : {
+      "art" : "ignorieren"
+   },
+   "LOX1WIREAACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Analogaktor",
+         "en" : "Analog actuator"
+      }
+   },
+   "LOX1WIREACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Aktor",
+         "en" : "Actuator"
+      }
+   },
+   "LOX1WIREASENSOR" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "AQ",
+            "text" : {
+               "de" : "Korrigierter Eingangswert",
+               "en" : "Corrected input value"
+            }
+         },
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Fehlerausgang",
+               "en" : "Error output"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Analogsensor",
+         "en" : "Analog sensor"
+      }
+   },
+   "LOX1WIREDEVICE" : {
+      "art" : "ignorieren"
+   },
+   "LOX1WIRESENSOR" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Eingangswert",
+               "en" : "Input Value"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Sensor",
+         "en" : "Sensor"
+      }
+   },
+   "LOX232ACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Aktor",
+         "en" : "Actuator"
+      }
+   },
+   "LOX232SENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Sensor",
+         "en" : "Sensor"
+      }
+   },
+   "LOX232TEXTACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Textaktor",
+         "en" : "Text actuator"
+      }
+   },
+   "LOX485ACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Aktor",
+         "en" : "Actuator"
+      }
+   },
+   "LOX485SENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Sensor",
+         "en" : "Sensor"
+      }
+   },
+   "LOX485TEXTACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Textaktor",
+         "en" : "Text actuator"
+      }
+   },
+   "LOXAIN" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "AI Extension Gen. 1",
+         "en" : "AI Extension Gen. 1"
+      }
+   },
+   "LOXAINEXT" : {
+      "art" : "ignorieren"
+   },
+   "LOXAIR" : {
+      "art" : "ignorieren"
+   },
+   "LOXAIRAACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Analogaktor",
+         "en" : "Analog actuator"
+      }
+   },
+   "LOXAIRACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Aktor",
+         "en" : "Actuator"
+      }
+   },
+   "LOXAIRASENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Analogsensor",
+         "en" : "Analog sensor"
+      }
+   },
+   "LOXAIRDEVICE" : {
+      "art" : "ignorieren"
+   },
+   "LOXAIRSENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Sensor",
+         "en" : "Sensor"
+      }
+   },
+   "LOXAIRTEXTACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Textaktor",
+         "en" : "Text actuator"
+      }
+   },
+   "LOXAIRTEXTSENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Textsensor",
+         "en" : "Test sensor"
+      }
+   },
+   "LOXAOUT" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "AO Extension",
+         "en" : "AO Extension"
+      }
+   },
+   "LOXCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "LOXDALI" : {
+      "art" : "ignorieren"
+   },
+   "LOXDALIAACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Aktor",
+         "en" : "Actuator"
+      }
+   },
+   "LOXDALIACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Relais",
+         "en" : "Relay"
+      }
+   },
+   "LOXDALIDEVICE" : {
+      "art" : "ignorieren"
+   },
+   "LOXDALIGROUPACTOR" : {
+      "art" : "ignorieren"
+   },
+   "LOXDALISENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Sensor",
+         "en" : "Sensor"
+      }
+   },
+   "LOXDEVICECAPTION" : {
+      "art" : "ignorieren"
+   },
+   "LOXDEVICECAPTION2" : {
+      "art" : "ignorieren"
+   },
+   "LOXDIGIN" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "DI Extension",
+         "en" : "DI Extension"
+      }
+   },
+   "LOXDIGINEXT" : {
+      "art" : "ignorieren"
+   },
+   "LOXDIMM" : {
+      "art" : "ignorieren"
+   },
+   "LOXDMXACTOR" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Aktor",
+         "en" : "Actuator"
+      }
+   },
+   "LOXDMXDEVICE" : {
+      "art" : "ignorieren"
+   },
+   "LOXDMXSENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Analogsensor",
+         "en" : "Analog sensor"
+      }
+   },
+   "LOXINTERCOMAACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Analogaktor",
+         "en" : "Analog actuator"
+      }
+   },
+   "LOXINTERCOMACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Aktor",
+         "en" : "Actuator"
+      }
+   },
+   "LOXINTERCOMASENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Analogsensor",
+         "en" : "Analog sensor"
+      }
+   },
+   "LOXINTERCOMSENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Sensor",
+         "en" : "Sensor"
+      }
+   },
+   "LOXINTERNORM" : {
+      "art" : "ignorieren"
+   },
+   "LOXINTERNORMDEVICE" : {
+      "art" : "ignorieren"
+   },
+   "LOXIRACTOR" : {
+      "art" : "ignorieren"
+   },
+   "LOXIRRCVDEVICE" : {
+      "art" : "ignorieren"
+   },
+   "LOXIRSENSOR" : {
+      "art" : "ignorieren"
+   },
+   "LOXIRSNDDEVICE" : {
+      "art" : "ignorieren"
+   },
+   "LOXKNX" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "KNX Extension",
+         "en" : "KNX Extension"
+      }
+   },
+   "LOXKNXEXT" : {
+      "art" : "ignorieren"
+   },
+   "LOXLIVE" : {
+      "art" : "ignorieren"
+   },
+   "LOXMORE" : {
+      "art" : "ignorieren"
+   },
+   "LOXOCEAN" : {
+      "art" : "ignorieren"
+   },
+   "LOXOCEANAACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Analogaktor",
+         "en" : "Analog actuator"
+      }
+   },
+   "LOXOCEANACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Aktor",
+         "en" : "Actuator"
+      }
+   },
+   "LOXOCEANASENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Analogsensor",
+         "en" : "Analog sensor"
+      }
+   },
+   "LOXOCEANDEVICE" : {
+      "art" : "ignorieren"
+   },
+   "LOXOCEANSENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Sensor",
+         "en" : "Sensor"
+      }
+   },
+   "LOXOUTEXT" : {
+      "art" : "ignorieren"
+   },
+   "LOXREL" : {
+      "art" : "ignorieren"
+   },
+   "LOXTREE" : {
+      "art" : "ignorieren"
+   },
+   "MAILBOX" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Post- und Paketkasten",
+         "en" : "Mail and Parcel Box"
+      }
+   },
+   "MAILER" : {
+      "art" : "ignorieren"
+   },
+   "MAILGEN" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Mail Generator",
+         "en" : "Mail Generator"
+      }
+   },
+   "MBUSEXTENSION" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "M-Bus Extension",
+         "en" : "M-Bus Extension"
+      }
+   },
+   "MEDIA" : {
+      "art" : "ignorieren"
+   },
+   "MEDIACLIENT" : {
+      "art" : "ignorieren"
+   },
+   "MEDIASERVER" : {
+      "art" : "ignorieren"
+   },
+   "MEMORY" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Merker",
+         "en" : "Memory flags"
+      }
+   },
+   "MEMORYCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "MESSAGECENTER" : {
+      "art" : "ignorieren"
+   },
+   "METERABSBI" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Mrc",
+            "text" : {
+               "de" : "Zählerstand Verbrauch",
+               "en" : "Meter Reading consumption"
+            }
+         },
+         {
+            "live" : "Mrd",
+            "text" : {
+               "de" : "Zählerstand Lieferung",
+               "en" : "Meter Reading delivery"
+            }
+         },
+         {
+            "config" : "OPf",
+            "live" : "Pf",
+            "text" : {
+               "de" : "Positiver Wert: Energie wird verbraucht.",
+               "en" : "Positive value: Energy is consumed."
+            }
+         },
+         {
+            "live" : "Rdc",
+            "text" : {
+               "de" : "Zählerstand Verbrauch heute",
+               "en" : "Reading today consumption"
+            }
+         },
+         {
+            "live" : "Rdd",
+            "text" : {
+               "de" : "Zählerstand Lieferung heute",
+               "en" : "Reading today delivery"
+            }
+         },
+         {
+            "live" : "Rldc",
+            "text" : {
+               "de" : "Zählerstand Verbrauch gestern",
+               "en" : "Reading yesterday consumption"
+            }
+         },
+         {
+            "live" : "Rldd",
+            "text" : {
+               "de" : "Zählerstand Lieferung gestern",
+               "en" : "Reading yesterday delivery"
+            }
+         },
+         {
+            "live" : "Rlmc",
+            "text" : {
+               "de" : "Zählerstand Verbrauch letzter Monat",
+               "en" : "Reading last month consumption"
+            }
+         },
+         {
+            "live" : "Rlmd",
+            "text" : {
+               "de" : "Zählerstand Lieferung letzter Monat",
+               "en" : "Reading last month delivery"
+            }
+         },
+         {
+            "live" : "Rlyc",
+            "text" : {
+               "de" : "Zählerstand Verbrauch letztes Jahr",
+               "en" : "Reading last year consumption"
+            }
+         },
+         {
+            "live" : "Rlyd",
+            "text" : {
+               "de" : "Zählerstand Lieferung letztes Jahr",
+               "en" : "Reading last year delivery"
+            }
+         },
+         {
+            "live" : "Rmc",
+            "text" : {
+               "de" : "Zählerstand Verbrauch dieses Monats",
+               "en" : "Reading this month consumption"
+            }
+         },
+         {
+            "live" : "Rmd",
+            "text" : {
+               "de" : "Zählerstand Lieferung dieses Monats",
+               "en" : "Reading this month delivery"
+            }
+         },
+         {
+            "live" : "Ryc",
+            "text" : {
+               "de" : "Zählerstand Verbrauch dieses Jahr",
+               "en" : "Reading this year consumption"
+            }
+         },
+         {
+            "live" : "Ryd",
+            "text" : {
+               "de" : "Zählerstand Lieferung dieses Jahr",
+               "en" : "Reading this year delivery"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Zähler Bidirektional",
+         "en" : "Meter Bidirectional"
+      }
+   },
+   "METERABSST" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Mrc",
+            "text" : {
+               "de" : "Zählerstand Laden",
+               "en" : "Meter Reading charge"
+            }
+         },
+         {
+            "live" : "Mrd",
+            "text" : {
+               "de" : "Zählerstand Entladen",
+               "en" : "Meter Reading discharge"
+            }
+         },
+         {
+            "config" : "OPf",
+            "live" : "Pf",
+            "text" : {
+               "de" : "Positiver Wert: Der Speicher wird entladen.",
+               "en" : "Positive value: Storage is being discharged."
+            }
+         },
+         {
+            "live" : "Rdc",
+            "text" : {
+               "de" : "Zählerstand Laden heute",
+               "en" : "Reading today charge"
+            }
+         },
+         {
+            "live" : "Rdd",
+            "text" : {
+               "de" : "Zählerstand Entladen heute",
+               "en" : "Reading today discharge"
+            }
+         },
+         {
+            "live" : "Rldc",
+            "text" : {
+               "de" : "Zählerstand Laden gestern",
+               "en" : "Reading yesterday charge"
+            }
+         },
+         {
+            "live" : "Rldd",
+            "text" : {
+               "de" : "Zählerstand Entladen gestern",
+               "en" : "Reading yesterday discharge"
+            }
+         },
+         {
+            "live" : "Rlmc",
+            "text" : {
+               "de" : "Zählerstand Laden letzter Monat",
+               "en" : "Reading last month charge"
+            }
+         },
+         {
+            "live" : "Rlmd",
+            "text" : {
+               "de" : "Zählerstand Entladen letzter Monat",
+               "en" : "Reading last month discharge"
+            }
+         },
+         {
+            "live" : "Rlyc",
+            "text" : {
+               "de" : "Zählerstand Laden letztes Jahr",
+               "en" : "Reading last year charge"
+            }
+         },
+         {
+            "live" : "Rlyd",
+            "text" : {
+               "de" : "Zählerstand Entladen letztes Jahr",
+               "en" : "Reading last year discharge"
+            }
+         },
+         {
+            "live" : "Rmc",
+            "text" : {
+               "de" : "Zählerstand Laden dieser Monat",
+               "en" : "Reading this month charge"
+            }
+         },
+         {
+            "live" : "Rmd",
+            "text" : {
+               "de" : "Zählerstand Entladen dieser Monat",
+               "en" : "Reading this month discharge"
+            }
+         },
+         {
+            "live" : "Ryc",
+            "text" : {
+               "de" : "Zählerstand Laden dieses Jahr",
+               "en" : "Reading this year charge"
+            }
+         },
+         {
+            "live" : "Ryd",
+            "text" : {
+               "de" : "Zählerstand Entladen dieses Jahr",
+               "en" : "Reading this year discharge"
+            }
+         },
+         {
+            "live" : "Slvl",
+            "text" : {
+               "de" : "Speicher- oder Ladestand",
+               "en" : "Storage level or state of charge"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Zähler für Speicher",
+         "en" : "Meter for Storage"
+      }
+   },
+   "METERABSUNI" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Mr",
+            "text" : {
+               "de" : "Zählerstand",
+               "en" : "Meter Reading"
+            }
+         },
+         {
+            "config" : "OPf",
+            "live" : "Pf",
+            "text" : {
+               "de" : "Leistung oder Durchfluss",
+               "en" : "Power or flow rate"
+            }
+         },
+         {
+            "live" : "Rd",
+            "text" : {
+               "de" : "Zählerstand heute",
+               "en" : "Reading today"
+            }
+         },
+         {
+            "live" : "Rld",
+            "text" : {
+               "de" : "Zählerstand gestern",
+               "en" : "Reading yesterday"
+            }
+         },
+         {
+            "live" : "Rlm",
+            "text" : {
+               "de" : "Zählerstand letzter Monat",
+               "en" : "Reading last month"
+            }
+         },
+         {
+            "live" : "Rly",
+            "text" : {
+               "de" : "Zählerstand letztes Jahr",
+               "en" : "Reading last year"
+            }
+         },
+         {
+            "live" : "Rm",
+            "text" : {
+               "de" : "Zählerstand dieses Monats",
+               "en" : "Reading this month"
+            }
+         },
+         {
+            "live" : "Ry",
+            "text" : {
+               "de" : "Zählerstand dieses Jahr",
+               "en" : "Reading this year"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Zähler",
+         "en" : "Meter"
+      }
+   },
+   "METERDIG" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Mr",
+            "text" : {
+               "de" : "Zählerstand",
+               "en" : "Meter Reading"
+            }
+         },
+         {
+            "config" : "OPf",
+            "live" : "Pf",
+            "text" : {
+               "de" : "Leistung oder Durchfluss",
+               "en" : "Power or flow rate"
+            }
+         },
+         {
+            "live" : "Rd",
+            "text" : {
+               "de" : "Zählerstand heute",
+               "en" : "Reading today"
+            }
+         },
+         {
+            "live" : "Rld",
+            "text" : {
+               "de" : "Zählerstand gestern",
+               "en" : "Reading yesterday"
+            }
+         },
+         {
+            "live" : "Rlm",
+            "text" : {
+               "de" : "Zählerstand letzter Monat",
+               "en" : "Reading last month"
+            }
+         },
+         {
+            "live" : "Rly",
+            "text" : {
+               "de" : "Zählerstand letztes Jahr",
+               "en" : "Reading last year"
+            }
+         },
+         {
+            "live" : "Rm",
+            "text" : {
+               "de" : "Zählerstand dieses Monats",
+               "en" : "Reading this month"
+            }
+         },
+         {
+            "live" : "Ry",
+            "text" : {
+               "de" : "Zählerstand dieses Jahr",
+               "en" : "Reading this year"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Festwertzähler",
+         "en" : "Fixed Value Meter"
+      }
+   },
+   "METERPBI" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Impulszähler Bidirektional",
+         "en" : "Pulse Meter Bidirectional"
+      }
+   },
+   "METERPST" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Impulszähler für Speicher",
+         "en" : "Pulse Meter for Storage"
+      }
+   },
+   "METERPUNI" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Mr",
+            "text" : {
+               "de" : "Zählerstand",
+               "en" : "Meter Reading"
+            }
+         },
+         {
+            "config" : "OPf",
+            "live" : "Pf",
+            "text" : {
+               "de" : "Leistung oder Durchflussrate",
+               "en" : "Power or flow rate"
+            }
+         },
+         {
+            "live" : "Rd",
+            "text" : {
+               "de" : "Zählerstand heute",
+               "en" : "Reading today"
+            }
+         },
+         {
+            "live" : "Rld",
+            "text" : {
+               "de" : "Zählerstand gestern",
+               "en" : "Reading yesterday"
+            }
+         },
+         {
+            "live" : "Rlm",
+            "text" : {
+               "de" : "Zählerstand letzter Monat",
+               "en" : "Reading last month"
+            }
+         },
+         {
+            "live" : "Rly",
+            "text" : {
+               "de" : "Zählerstand letztes Jahr",
+               "en" : "Reading last year"
+            }
+         },
+         {
+            "live" : "Rm",
+            "text" : {
+               "de" : "Zählerstand dieses Monats",
+               "en" : "Reading this month"
+            }
+         },
+         {
+            "live" : "Ry",
+            "text" : {
+               "de" : "Zählerstand dieses Jahr",
+               "en" : "Reading this year"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Impulszähler",
+         "en" : "Pulse Meter"
+      }
+   },
+   "MINISERVERCOMM" : {
+      "art" : "ignorieren"
+   },
+   "MINMAX" : {
+      "art" : "ignorieren"
+   },
+   "MINUTE" : {
+      "art" : "ignorieren"
+   },
+   "MOD" : {
+      "art" : "ignorieren"
+   },
+   "MODBUSAACTOR" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Analogaktor",
+         "en" : "Analog actuator"
+      }
+   },
+   "MODBUSACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Digitalaktor",
+         "en" : "Digital actuator"
+      }
+   },
+   "MODBUSASENSOR" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "AQ",
+            "text" : {}
+         },
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Eingang",
+               "en" : "Input"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Analogsensor",
+         "en" : "Analog sensor"
+      }
+   },
+   "MODBUSDEV" : {
+      "art" : "ignorieren"
+   },
+   "MODBUSSENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Digitalsensor",
+         "en" : "Digital sensor"
+      }
+   },
+   "MODBUSSERVER" : {
+      "art" : "ignorieren"
+   },
+   "MODE" : {
+      "art" : "ignorieren"
+   },
+   "MODECAPTION" : {
+      "art" : "ignorieren"
+   },
+   "MONOFLOP" : {
+      "art" : "ignorieren"
+   },
+   "MONTH" : {
+      "art" : "ignorieren"
+   },
+   "MORNINGTWILIGHT" : {
+      "art" : "ignorieren"
+   },
+   "MOTORCONTROL" : {
+      "art" : "ignorieren"
+   },
+   "MPGROUP" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Audio Player Gruppe fix",
+         "en" : "Audio Player Fixed Group"
+      }
+   },
+   "MSSHORTCUT" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Miniserver Shortcut",
+         "en" : "Miniserver Shortcut"
+      }
+   },
+   "MTABLET" : {
+      "art" : "ignorieren"
+   },
+   "MULT" : {
+      "art" : "ignorieren"
+   },
+   "MULTICLICK" : {
+      "art" : "ignorieren"
+   },
+   "MULTIFUNCSW" : {
+      "art" : "ignorieren"
+   },
+   "MULTIMEDIASERVER" : {
+      "art" : "ignorieren"
+   },
+   "MUSICPLAYER" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "2C",
+            "text" : {
+               "de" : "Impuls bei einem Doppel- oder Dreifachklick oder Impuls bei Eingang (Off).",
+               "en" : "Pulse on a double- or triple-click or pulse on input (Off)."
+            }
+         },
+         {
+            "live" : "3C",
+            "text" : {
+               "de" : "Impuls bei einem Dreifach-Klick.",
+               "en" : "Pulse on a triple-click."
+            }
+         },
+         {
+            "live" : "BTp",
+            "text" : {
+               "de" : "Solange dieser Ausgang aktiv ist, ist die Bluetooth-Kopplung möglich.",
+               "en" : "As long as this output is active, Bluetooth pairing is active."
+            }
+         },
+         {
+            "live" : "Play",
+            "text" : {
+               "de" : "1 wenn der Player gerade spielt",
+               "en" : "1 when player is currently playing"
+            }
+         },
+         {
+            "live" : "Sub",
+            "text" : {
+               "de" : "Gibt den Subwoofer-Kanal des Stereosignals aus.",
+               "en" : "Outputs the subwoofer channel of the stereo signal."
+            }
+         },
+         {
+            "live" : "V+",
+            "text" : {
+               "de" : "Die Funktion ist nur aktiviert, wenn Stereoausgänge mit extern gesteuertem \"Lautstärke-Modus\" angeschlossen sind.",
+               "en" : "Functionality is only enabled when Stereo Outputs with external controlled \"Volume-Mode\" are connected."
+            }
+         },
+         {
+            "live" : "Volume",
+            "text" : {
+               "de" : "Aktuelle Lautstärke",
+               "en" : "Current volume"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Audio Player",
+         "en" : "Audio Player"
+      }
+   },
+   "MUSICZONE" : {
+      "art" : "ignorieren"
+   },
+   "NETWORKDEVICE" : {
+      "art" : "ignorieren"
+   },
+   "NFC" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "NFC-Tag",
+         "en" : "NFC-Tag"
+      }
+   },
+   "NFCCODETOUCH" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Berechtigung NFC Code Touch",
+         "en" : "Authentication NFC Code Touch"
+      }
+   },
+   "NIGHTTIME" : {
+      "art" : "ignorieren"
+   },
+   "NOT" : {
+      "art" : "ignorieren"
+   },
+   "NOTEQUAL" : {
+      "art" : "ignorieren"
+   },
+   "NOTIFICATION" : {
+      "art" : "ignorieren"
+   },
+   "OFFDELAY" : {
+      "art" : "ignorieren"
+   },
+   "ONDELAY" : {
+      "art" : "ignorieren"
+   },
+   "ONLINE" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Q",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Onlinestatus",
+         "en" : "Online status"
+      }
+   },
+   "ONOFFDELAY" : {
+      "art" : "ignorieren"
+   },
+   "ONPULSEDELAY" : {
+      "art" : "ignorieren"
+   },
+   "OR" : {
+      "art" : "ignorieren"
+   },
+   "OUTPUTCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "OUTPUTREF" : {
+      "art" : "ignorieren"
+   },
+   "OUTPUTREFLM" : {
+      "art" : "ignorieren"
+   },
+   "OVERTEMP" : {
+      "art" : "ignorieren"
+   },
+   "OVERTEMPSHUTDOWN" : {
+      "art" : "ignorieren"
+   },
+   "PAGE" : {
+      "art" : "ignorieren"
+   },
+   "PBUTTONT" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "O",
+            "text" : {
+               "de" : "Ein für die in Parameter (Don) eingestellte Dauer.",
+               "en" : "On for the duration set in parameter (Don)."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Taster",
+         "en" : "Push Button"
+      }
+   },
+   "PERMISSION" : {
+      "art" : "ignorieren"
+   },
+   "PI" : {
+      "art" : "ignorieren"
+   },
+   "PID" : {
+      "art" : "ignorieren"
+   },
+   "PING" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Online",
+            "text" : {
+               "de" : "Ausgang ist aktiviert solange Ziel erreichbar ist",
+               "en" : "Output is active as long as the target device is ping-able"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Ping",
+         "en" : "Ping"
+      }
+   },
+   "PLACE" : {
+      "art" : "ignorieren"
+   },
+   "PLACECAPTION" : {
+      "art" : "ignorieren"
+   },
+   "PLACEGROUP" : {
+      "art" : "ignorieren"
+   },
+   "PLACEGROUPCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "PLUGIN" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Plugin (In Development)",
+         "en" : "Plugin (In Development)"
+      }
+   },
+   "POOLCONTROLLER" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Poolsteuerung",
+         "en" : "Pool Controller"
+      }
+   },
+   "POWER" : {
+      "art" : "ignorieren"
+   },
+   "POWERUNIT" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Power Supply & Backup",
+         "en" : "Power Supply & Backup"
+      }
+   },
+   "PRESENCE" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Visualisierungs-Präsenz",
+         "en" : "User Interface Presence"
+      }
+   },
+   "PRESENCECONTROLLER" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Präsenzmelder (veraltet)",
+         "en" : "Presence Sensor (obsolete)"
+      }
+   },
+   "PRESENCEDETECTOR" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "P",
+            "text" : {
+               "de" : "Präsenz",
+               "en" : "Presence"
+            }
+         },
+         {
+            "live" : "Pc",
+            "text" : {
+               "de" : "Kombinierter Präsenzausgang.",
+               "en" : "Combined presence output."
+            }
+         },
+         {
+            "live" : "Pd",
+            "text" : {
+               "de" : "Dauer der aktuellen Präsenzphase.",
+               "en" : "Duration of the current presence period."
+            }
+         },
+         {
+            "live" : "Poff",
+            "text" : {
+               "de" : "Impuls bei Präsenzende",
+               "en" : "Pulse on presence end"
+            }
+         },
+         {
+            "live" : "Pon",
+            "text" : {
+               "de" : "Impuls bei Präsenzstart",
+               "en" : "Pulse on presence start"
+            }
+         },
+         {
+            "live" : "Warn",
+            "text" : {
+               "de" : "Warnungsimpuls vor Präsenz-Ende.",
+               "en" : "Warning pulse before end of presence."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Präsenz",
+         "en" : "Presence"
+      }
+   },
+   "PROGRAM" : {
+      "art" : "ignorieren"
+   },
+   "PUDE" : {
+      "art" : "ignorieren"
+   },
+   "PULSEAT" : {
+      "art" : "ignorieren"
+   },
+   "PULSEBY" : {
+      "art" : "ignorieren"
+   },
+   "PULSEGEN" : {
+      "art" : "ignorieren"
+   },
+   "PUMPCONTROL" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Pumpenregelung",
+         "en" : "Pump control"
+      }
+   },
+   "PUSHBUTTON" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "O",
+            "text" : {
+               "de" : "Ausgang",
+               "en" : "Output"
+            }
+         },
+         {
+            "live" : "Off",
+            "text" : {
+               "de" : "Impuls, wenn Ausgang (O) ausgeschaltet wird.",
+               "en" : "Pulse when output (O) is switched off."
+            }
+         },
+         {
+            "live" : "On",
+            "text" : {
+               "de" : "Impuls, wenn Ausgang (O) eingeschaltet wird.",
+               "en" : "Pulse when output (O) is switched on."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Schalter",
+         "en" : "Switch"
+      }
+   },
+   "PUSHBUTTON2" : {
+      "art" : "ignorieren"
+   },
+   "PUSHBUTTON2SEL" : {
+      "art" : "ignorieren"
+   },
+   "PUSHBUTTONSEL" : {
+      "art" : "ignorieren"
+   },
+   "PUSHDIMMER" : {
+      "art" : "ignorieren"
+   },
+   "PVPRODUCTIONFORECAST" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "PV Produktionsvorhersage",
+         "en" : "PV Production Forecast"
+      }
+   },
+   "PWM" : {
+      "art" : "ignorieren"
+   },
+   "RADIO" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "N",
+            "text" : {
+               "de" : "Nummer des aktiven Ausgangs",
+               "en" : "Number of active output"
+            }
+         },
+         {
+            "live" : "O%d",
+            "text" : {
+               "de" : "Ausgang %d",
+               "en" : "Output %d"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Radiotasten",
+         "en" : "Radio Buttons"
+      }
+   },
+   "RADIO2" : {
+      "art" : "ignorieren"
+   },
+   "RAMP" : {
+      "art" : "ignorieren"
+   },
+   "RAND" : {
+      "art" : "ignorieren"
+   },
+   "RANDOMGEN" : {
+      "art" : "ignorieren"
+   },
+   "RC" : {
+      "art" : "ignorieren"
+   },
+   "RCKEY" : {
+      "art" : "ignorieren"
+   },
+   "REFUSER" : {
+      "art" : "ignorieren"
+   },
+   "REMOTECONTROLS" : {
+      "art" : "ignorieren"
+   },
+   "RETONDELAY" : {
+      "art" : "ignorieren"
+   },
+   "RIGHTGROUP" : {
+      "art" : "ignorieren"
+   },
+   "ROOFWINDOW" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Fenster",
+         "en" : "Window"
+      }
+   },
+   "ROOFWINDOWCONTROLLER" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Dachfenster",
+         "en" : "Skylight"
+      }
+   },
+   "ROOMCONTROL" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Raumregelung",
+         "en" : "Room Controller"
+      }
+   },
+   "RSFLIPFLOP" : {
+      "art" : "ignorieren"
+   },
+   "SAFECURRENTOUT" : {
+      "art" : "ignorieren"
+   },
+   "SAUNA" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Saunasteuerung",
+         "en" : "Sauna Controller"
+      }
+   },
+   "SAUNAVAPOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Saunasteuerung Verdampfer",
+         "en" : "Sauna Controller With Evaporator"
+      }
+   },
+   "SCHUECOEXTENSION" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Schüco Extension",
+         "en" : "Schüco Extension"
+      }
+   },
+   "SECOND" : {
+      "art" : "ignorieren"
+   },
+   "SECONDSBOOT" : {
+      "art" : "ignorieren"
+   },
+   "SENSORCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "SEQUENCECONTROLLER" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "AQ%d",
+            "text" : {
+               "de" : "Ausgang %d",
+               "en" : "Output %d"
+            }
+         },
+         {
+            "live" : "L",
+            "text" : {
+               "de" : "Aktuelle Programmzeile",
+               "en" : "Current program line"
+            }
+         },
+         {
+            "live" : "S",
+            "text" : {
+               "de" : "Aktuell aktive Sequenz",
+               "en" : "Current active sequence"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Ablaufsteuerung",
+         "en" : "Sequence Controller"
+      }
+   },
+   "SEQUENCER" : {
+      "art" : "ignorieren"
+   },
+   "SHADEROOF" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Dachfenster Beschattung",
+         "en" : "Roof Window Shading"
+      }
+   },
+   "SHIFT" : {
+      "art" : "ignorieren"
+   },
+   "SMOKEALARM" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "At",
+            "text" : {
+               "de" : "Alarmtest",
+               "en" : "Alarm test"
+            }
+         },
+         {
+            "live" : "Ma",
+            "text" : {
+               "de" : "Hauptalarm",
+               "en" : "Main alarm"
+            }
+         },
+         {
+            "live" : "Mas",
+            "text" : {
+               "de" : "Hauptalarm Signal",
+               "en" : "Main alarm signal"
+            }
+         },
+         {
+            "live" : "N",
+            "text" : {
+               "de" : "Anzahl aktive Melder",
+               "en" : "Number of active sensors"
+            }
+         },
+         {
+            "live" : "Pa",
+            "text" : {
+               "de" : "Voralarm",
+               "en" : "Pre-alarm"
+            }
+         },
+         {
+            "live" : "Pas",
+            "text" : {
+               "de" : "Voralarm Signal",
+               "en" : "Pre-alarm signal"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Brand- und Wassermeldezentrale",
+         "en" : "Fire and Water Alarm"
+      }
+   },
+   "SOLARCOOLER" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Solarkühler",
+         "en" : "Solar chiller"
+      }
+   },
+   "SOLARPUMPCONTROL" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Solarregelung",
+         "en" : "Thermal Solar Controller"
+      }
+   },
+   "SOLARSTARTER" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Solarstarter",
+         "en" : "Solar starter"
+      }
+   },
+   "SONNENBATTERYDEVICE" : {
+      "art" : "ignorieren"
+   },
+   "SPOTOPT" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Avg",
+            "text" : {
+               "de" : "Der Durchschnittspreis wird nach einem Trigger neu berechnet – basierend auf den zu diesem Zeitpunkt verfügbaren Prognosewerten.",
+               "en" : "The average price will be recalculated after a Trigger based on the forecast values available at that moment."
+            }
+         },
+         {
+            "live" : "Cv",
+            "text" : {
+               "de" : "Aktueller Preis",
+               "en" : "Current Price"
+            }
+         },
+         {
+            "live" : "High",
+            "text" : {
+               "de" : "Der aktuelle Preis ist im Vergleich zu den anderen Stunden Hoch.",
+               "en" : "The current price is High compared to the other hours."
+            }
+         },
+         {
+            "live" : "Low",
+            "text" : {
+               "de" : "Der aktuelle Preis ist im Vergleich zu den anderen Stunden Niedrig.",
+               "en" : "The current price is Low compared to the other hours."
+            }
+         },
+         {
+            "live" : "Max",
+            "text" : {
+               "de" : "Der Höchstpreis wird nach einem Trigger neu berechnet – basierend auf den zu diesem Zeitpunkt verfügbaren Prognosewerten.",
+               "en" : "The maximum price will be recalculated after a Trigger based on the forecast values available at that moment."
+            }
+         },
+         {
+            "live" : "Min",
+            "text" : {
+               "de" : "Der Mindestpreis wird nach einem Trigger neu berechnet – basierend auf den zu diesem Zeitpunkt verfügbaren Prognosewerten.",
+               "en" : "The minimum price will be recalculated after a Trigger based on the forecast values available at that moment."
+            }
+         },
+         {
+            "live" : "Nv",
+            "text" : {
+               "de" : "Preis für den nächsten Zeitraum.",
+               "en" : "The price of the next period."
+            }
+         },
+         {
+            "live" : "O",
+            "text" : {
+               "de" : "Der Ausgang wird nach einem Trigger zu den Stunden mit dem niedrigsten Preis aktiviert.",
+               "en" : "Output will be activated at the hours with the lowest price after a trigger."
+            }
+         },
+         {
+            "live" : "vHigh",
+            "text" : {
+               "de" : "Der aktuelle Preis ist im Vergleich zu den anderen Stunden Sehr Hoch oder liegt über dem im Parameter Max festgelegten Wert.",
+               "en" : "The current price is Very High compared to the other hours or above the Max parameter."
+            }
+         },
+         {
+            "live" : "vLow",
+            "text" : {
+               "de" : "Der aktuelle Preis ist im Vergleich zu den anderen Stunden Sehr Niedrig.",
+               "en" : "The current price is Very Low compared to the other hours."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Spotpreis-Optimierer",
+         "en" : "Spot Price Optimizer"
+      }
+   },
+   "SRFLIPFLOP" : {
+      "art" : "ignorieren"
+   },
+   "STAIRWAYLS" : {
+      "art" : "ignorieren"
+   },
+   "STARTPULSE" : {
+      "art" : "ignorieren"
+   },
+   "STATE" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Status",
+         "en" : "Status"
+      }
+   },
+   "STATEV" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Virtueller Status",
+         "en" : "Virtual Status"
+      }
+   },
+   "STATUSMONITOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Status Monitor",
+         "en" : "Status Monitor"
+      }
+   },
+   "STEAKTHERMO" : {
+      "art" : "ignorieren"
+   },
+   "STEPSEL" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Stufenauswahl",
+         "en" : "Step Selector"
+      }
+   },
+   "SUB" : {
+      "art" : "ignorieren"
+   },
+   "SUNALTITUDE" : {
+      "art" : "ignorieren"
+   },
+   "SUNAZIMUTH" : {
+      "art" : "ignorieren"
+   },
+   "SUNRISE" : {
+      "art" : "ignorieren"
+   },
+   "SUNSET" : {
+      "art" : "ignorieren"
+   },
+   "SWITCH" : {
+      "art" : "ignorieren"
+   },
+   "SWITCH2BUTTON" : {
+      "art" : "ignorieren"
+   },
+   "SWITCHINGTIMER" : {
+      "art" : "ignorieren"
+   },
+   "SYSTEMP" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Systemtemperatur",
+         "en" : "System temperature"
+      }
+   },
+   "SYSTEMSCHEME" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Anlagenschema",
+         "en" : "System Schematic"
+      }
+   },
+   "SYSVAR" : {
+      "art" : "ignorieren"
+   },
+   "TABLET" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Blvl",
+            "text" : {
+               "de" : "Aktueller Batteriestand",
+               "en" : "Current battery level"
+            }
+         },
+         {
+            "live" : "Cac",
+            "text" : {
+               "de" : "Ein während des Aufladens",
+               "en" : "On when charging"
+            }
+         },
+         {
+            "live" : "DBr",
+            "text" : {
+               "de" : "Aktuelle Bildschirmhelligkeit",
+               "en" : "Current display brightness"
+            }
+         },
+         {
+            "live" : "Ui",
+            "text" : {
+               "de" : "Ein, solange das Tablet in Gebrauch ist. Schaltet ab nach Ende der Nachlaufzeit Benutzerinteraktion.",
+               "en" : "Stays ON as long as the tablet is in use. Goes Off after the user interaction overrun duration has ended."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Tablet",
+         "en" : "Tablet"
+      }
+   },
+   "TASKCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "TASKSCHEDULER" : {
+      "art" : "ignorieren"
+   },
+   "TEXT" : {
+      "art" : "ignorieren"
+   },
+   "TEXTACTOR" : {
+      "art" : "ignorieren"
+   },
+   "TEXTGENERATOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Text Generator",
+         "en" : "Text Generator"
+      }
+   },
+   "TEXTSTATE" : {
+      "art" : "ignorieren"
+   },
+   "TIME" : {
+      "art" : "ignorieren"
+   },
+   "TIMECAPTION" : {
+      "art" : "ignorieren"
+   },
+   "TIMEMINMAX" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "MinMax seit Reset",
+         "en" : "MinMax since Reset"
+      }
+   },
+   "TOILET" : {
+      "art" : "ignorieren"
+   },
+   "TOILETFAN" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "WC Lüftungssteuerung",
+         "en" : "Toilet Ventilation Controller"
+      }
+   },
+   "TPDC" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Touch Pure Display Controller",
+         "en" : "Touch Pure Display Controller"
+      }
+   },
+   "TPFCONTROLLER" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Touch Pure Flex Controller",
+         "en" : "Touch Pure Flex Controller"
+      }
+   },
+   "TRACKER" : {
+      "art" : "ignorieren"
+   },
+   "TREE" : {
+      "art" : "ignorieren"
+   },
+   "TREEAACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Analogaktor",
+         "en" : "Analog actuator"
+      }
+   },
+   "TREEACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Aktor",
+         "en" : "Actuator"
+      }
+   },
+   "TREEASENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Analogsensor",
+         "en" : "Analog sensor"
+      }
+   },
+   "TREEDEVICE" : {
+      "art" : "ignorieren"
+   },
+   "TREESENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Sensor",
+         "en" : "Sensor"
+      }
+   },
+   "TREETEXTACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Textaktor",
+         "en" : "Text actuator"
+      }
+   },
+   "TREETURBODEVICE" : {
+      "art" : "ignorieren"
+   },
+   "UARTACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Aktor",
+         "en" : "Actuator"
+      }
+   },
+   "UARTSENSOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Sensor",
+         "en" : "Sensor"
+      }
+   },
+   "UARTTEXTACTOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Textaktor",
+         "en" : "Text actuator"
+      }
+   },
+   "UPDOWNCOUNTER" : {
+      "art" : "ignorieren"
+   },
+   "USER" : {
+      "art" : "ignorieren"
+   },
+   "USERCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "USERGROUP" : {
+      "art" : "ignorieren"
+   },
+   "USERGROUPCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "VALIDATOR" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Analogwertvalidierung",
+         "en" : "Value Validator"
+      }
+   },
+   "VALVEDEVICE" : {
+      "art" : "ignorieren"
+   },
+   "VENT" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Internorm Lüfter",
+         "en" : "Internorm Fan"
+      }
+   },
+   "VENTILATION" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Raumlüftungssteuerung",
+         "en" : "Room Ventilation Controller"
+      }
+   },
+   "VENTINTERNORM" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Internorm Lüfter",
+         "en" : "Internorm Fan"
+      }
+   },
+   "VIRTUALHTTPIN" : {
+      "art" : "ignorieren"
+   },
+   "VIRTUALHTTPINCMD" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "AQ",
+            "text" : {
+               "de" : "Korrigierter Eingangswert",
+               "en" : "Corrected input value"
+            }
+         },
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Fehlerausgang",
+               "en" : "Error output"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Virtueller HTTP Eingang Befehl",
+         "en" : "Virtual HTTP input command"
+      }
+   },
+   "VIRTUALIN" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Korrigierter Eingangswert oder Plus Impuls",
+               "en" : "Corrected input value or plus pulse"
+            }
+         },
+         {
+            "live" : "Q↓",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Virtueller Eingang",
+         "en" : "Virtual input"
+      }
+   },
+   "VIRTUALINCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "VIRTUALINTEXT" : {
+      "art" : "ignorieren"
+   },
+   "VIRTUALOUT" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Virtueller Ausgang",
+         "en" : "Virtual output"
+      }
+   },
+   "VIRTUALOUTCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "VIRTUALOUTCMD" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Virtueller Ausgang Befehl",
+         "en" : "Virtual output command"
+      }
+   },
+   "VIRTUALTEXTIN" : {
+      "art" : "ignorieren"
+   },
+   "VIRTUALUDPIN" : {
+      "art" : "ignorieren"
+   },
+   "VIRTUALUDPINCMD" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "AQ",
+            "text" : {
+               "de" : "Korrigierter Eingangswert",
+               "en" : "Corrected input value"
+            }
+         },
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Fehlerausgang",
+               "en" : "Error output"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Virtueller UDP Eingang Befehl",
+         "en" : "Virtual UDP input command"
+      }
+   },
+   "VOLTAGEIN" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "AQ",
+            "text" : {
+               "de" : "Korrigierter Eingangswert",
+               "en" : "Corrected input value"
+            }
+         },
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Fehlerausgang",
+               "en" : "Error output"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Spannungseingang",
+         "en" : "Voltage input"
+      }
+   },
+   "VOLTAGEOUT" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Spannungsausgang",
+         "en" : "Voltage output"
+      }
+   },
+   "WALLBOX" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Ca",
+            "text" : {
+               "de" : "Laden ist erlaubt, wenn:\\n-Ec (Enable Charging) aktiv ist\\n-Ec invertiert und nicht verbunden ist\\n-Das Laden nicht über Ls oder Off deaktiviert wurde\\n-Die Ladegrenze nicht unter der minimalen Ladeleistung liegt.",
+               "en" : "Charging is allowed when:\\n-Ec (Enable Charging) is active\\n-Ec is inverted and not connected\\n-Charging is not disabled via Ls or Off\\n-Charging limit is not below minimal charging power."
+            }
+         },
+         {
+            "live" : "Cac",
+            "text" : {
+               "de" : "Wenn der Eingang Cac nicht verwendet wird und keine Loxone Wallbox angeschlossen ist, ist der Ausgang 1, sobald das Fahrzeug angeschlossen ist und der Eingang Cp größer als die minimale Ladeleistung ist.",
+               "en" : "If the Cac input is unused and no Loxone Wallbox is connected, the output is 1 when the vehicle is connected and the Cp input is greater than the minimum charging power."
+            }
+         },
+         {
+            "live" : "Ccc",
+            "text" : {
+               "de" : "Verbrauch aktueller Ladevorgang",
+               "en" : "Consumption current charge"
+            }
+         },
+         {
+            "live" : "Cclc",
+            "text" : {
+               "de" : "Gibt die berechneten Kosten der letzten Ladesession aus.",
+               "en" : "Provides the calculated costs of the last charging session."
+            }
+         },
+         {
+            "live" : "Cd",
+            "text" : {
+               "de" : "Verbrauch heute",
+               "en" : "Consumption today"
+            }
+         },
+         {
+            "live" : "Clc",
+            "text" : {
+               "de" : "Verbrauch letzter Ladevorgang",
+               "en" : "Consumption last charge"
+            }
+         },
+         {
+            "live" : "Cld",
+            "text" : {
+               "de" : "Verbrauch gestern",
+               "en" : "Consumption yesterday"
+            }
+         },
+         {
+            "live" : "Clm",
+            "text" : {
+               "de" : "Verbrauch letzter Monat",
+               "en" : "Consumption last month"
+            }
+         },
+         {
+            "live" : "Cly",
+            "text" : {
+               "de" : "Verbrauch letztes Jahr",
+               "en" : "Consumption last year"
+            }
+         },
+         {
+            "live" : "Cm",
+            "text" : {
+               "de" : "Verbrauch dieser Monat",
+               "en" : "Consumption this month"
+            }
+         },
+         {
+            "live" : "Cp",
+            "text" : {
+               "de" : "Aktuelle Ladeleistung",
+               "en" : "Current charging power"
+            }
+         },
+         {
+            "live" : "Cw",
+            "text" : {
+               "de" : "Verbrauch diese Woche",
+               "en" : "Consumption this week"
+            }
+         },
+         {
+            "live" : "Cy",
+            "text" : {
+               "de" : "Verbrauch dieses Jahr",
+               "en" : "Consumption this year"
+            }
+         },
+         {
+            "live" : "Ls",
+            "text" : {
+               "de" : "Load shedding",
+               "en" : "Load shedding"
+            }
+         },
+         {
+            "live" : "M",
+            "text" : {
+               "de" : "0 = Laden nicht erlaubt, 1 = Eco laden erlaubt, 2 = Priority laden erlaubt",
+               "en" : "0 = Charging not allowed, 1 = Eco charging allowed, 2 = Priority charging allowed"
+            }
+         },
+         {
+            "live" : "Mr",
+            "text" : {
+               "de" : "Zählerstand",
+               "en" : "Meter reading"
+            }
+         },
+         {
+            "live" : "Se",
+            "text" : {
+               "de" : "Impuls Session beendet",
+               "en" : "Pulse Session ended"
+            }
+         },
+         {
+            "live" : "Ss",
+            "text" : {
+               "de" : "Impuls Session gestartet",
+               "en" : "Pulse Session started"
+            }
+         },
+         {
+            "live" : "Tp",
+            "text" : {
+               "de" : "Ziel Ladeleistung des aktuellen Modus.\\nAusgang ist 0, wenn die Ladegrenze unter der minimalen Ladeleistung liegt oder der Ausgang Ca 0 ist.",
+               "en" : "Target charging power according to current mode.\\nOutput is 0 if charging Limit is below minimal charging power or output Ca is 0."
+            }
+         },
+         {
+            "live" : "Vc",
+            "text" : {
+               "de" : "Fahrzeug verbunden",
+               "en" : "Vehicle connected"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Wallbox",
+         "en" : "Wallbox"
+      }
+   },
+   "WALLMOUNTDEVICE" : {
+      "art" : "ignorieren"
+   },
+   "WBEM" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Wallbox Manager",
+         "en" : "Wallbox Manager"
+      }
+   },
+   "WEATHERCAPTION" : {
+      "art" : "ignorieren"
+   },
+   "WEATHERDATA" : {
+      "art" : "ignorieren"
+   },
+   "WEATHERSERVER" : {
+      "art" : "ignorieren"
+   },
+   "WEBPAGE" : {
+      "art" : "ignorieren"
+   },
+   "WEED" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Viking iMow",
+         "en" : "Viking iMow"
+      }
+   },
+   "WEEK" : {
+      "art" : "ignorieren"
+   },
+   "WIND" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Windmesser",
+         "en" : "Wind Gauge"
+      }
+   },
+   "WINDOWSMONITOR" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Closed",
+            "text" : {
+               "de" : "Anzahl geschlossene Fenster oder Türen",
+               "en" : "Number of closed windows or doors"
+            }
+         },
+         {
+            "live" : "Offline",
+            "text" : {
+               "de" : "Anzahl Sensoren offline",
+               "en" : "Number of offline sensors"
+            }
+         },
+         {
+            "live" : "Open",
+            "text" : {
+               "de" : "Anzahl offene Fenster oder Türen",
+               "en" : "Number of open windows or doors"
+            }
+         },
+         {
+            "live" : "Secured",
+            "text" : {
+               "de" : "Anzahl verriegelter Fenster oder Türen",
+               "en" : "Number of secured windows or doors"
+            }
+         },
+         {
+            "live" : "Tilt",
+            "text" : {
+               "de" : "Anzahl gekippte Fenster oder Türen",
+               "en" : "Number of tilted windows or doors"
+            }
+         },
+         {
+            "live" : "Unlocked",
+            "text" : {
+               "de" : "Anzahl nicht verriegelter Fenster oder Türen",
+               "en" : "Number of unlocked windows or doors"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-09-21",
+      "name" : {
+         "de" : "Fenster - und Türüberwachung",
+         "en" : "Door and Window Monitor"
+      }
+   },
+   "WIPINGRELAY" : {
+      "art" : "ignorieren"
+   },
+   "XOR" : {
+      "art" : "ignorieren"
+   },
+   "YEAR" : {
+      "art" : "ignorieren"
+   },
+   "ZAMBELLI" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Zambelli",
+         "en" : "Zambelli"
+      }
+   }
+}

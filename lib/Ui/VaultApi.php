@@ -47,10 +47,10 @@ final class VaultApi
         return Lizenz::hat($tier, 'tresor', $pfad, $signerPub32);
     }
 
-    private static function auftragNeuAnfordern(PDO $pdo, string $siteId, bool $neu, string $identPub, int $now): void
+    private static function auftragNeuAnfordern(PDO $pdo, string $siteId, bool $neu, string $identPub, int $now, array $wer): void
     {
         $idem = substr(hash('sha256', $siteId . '|vault_resend|' . ($neu ? 'neu:' . $identPub : 'manuell:' . intdiv($now, 300))), 0, 32);
-        (new Store($pdo))->addJob($siteId, 'vault_resend', array('neu' => $neu), $idem, $now);
+        (new Store($pdo))->addJob($siteId, 'vault_resend', array('neu' => $neu), $idem, $now, Store::nutzerId($wer));
     }
 
     public static function entscheiden(
@@ -94,7 +94,7 @@ final class VaultApi
                 $r = Vault::einrichten($pdo, $siteId, $daten, $now);
                 if ($r['ok']) {
 
-                    self::auftragNeuAnfordern($pdo, $siteId, true, isset($daten['ident_pub']) ? (string)$daten['ident_pub'] : '', $now);
+                    self::auftragNeuAnfordern($pdo, $siteId, true, isset($daten['ident_pub']) ? (string)$daten['ident_pub'] : '', $now, $wer);
                 }
                 return array('ok' => $r['ok'], 'code' => $r['code'], 'data' => array());
             case 'neu_anfordern':
@@ -102,7 +102,7 @@ final class VaultApi
                 if (Vault::oeffentlich($pdo, $siteId) === null) {
                     return $fehl('unbekannt');
                 }
-                self::auftragNeuAnfordern($pdo, $siteId, false, '', $now);
+                self::auftragNeuAnfordern($pdo, $siteId, false, '', $now, $wer);
                 return array('ok' => true, 'code' => '', 'data' => array());
             case 'erneuern':
                 Audit::log($pdo, $wer, 'vault_erneuern', $siteId, '', $now);

@@ -1,8 +1,9 @@
-// Challenge-Response fuers Tunnel-Oeffnen (Spec 4.3, Schritt 2). Die
-// EINZIGE Stelle im Projekt mit WebCrypto. Sie tut drei Dinge und nichts
-// sonst: Passwort abfragen, K = PBKDF2(Passwort, SiteId) ableiten, Antwort
-// = HMAC-SHA256(K, ...) bilden. Das Passwort verlaesst den Browser nie -
-// nur die fertige Antwort geht zum Server (server/ui/action.php).
+// Challenge-Response fuers Oeffnen der Fernwartung (Spec 4.3, Schritt 2).
+// Sie tut zwei Dinge und nichts sonst: K = PBKDF2(Passwort, SiteId)
+// ableiten, Antwort = HMAC-SHA256(K, ...) bilden. Das Passwort fragt das
+// Popup "Fernwartung" ab (fernwartung.js). Das Passwort verlaesst den
+// Browser nie - nur die fertige Antwort geht zum Server
+// (server/ui/fernwartung-api.php).
 //
 // K bleibt in einer lokalen Variablen dieser Datei, nie in localStorage,
 // sessionStorage oder einem Cookie. Das ist Absicht: K ueberlebt kein
@@ -133,206 +134,14 @@
     }
 
     /**
-     * Zeigt eine Fehlermeldung sichtbar auf der Seite an - ein fest
-     * positioniertes Banner am oberen Rand, mit den vorhandenen Klassen aus
-     * fm.css (fm-banner/fm-banner-danger), damit hell/dunkel automatisch
-     * passt. Keine neue Farbe, keine neue CSS-Datei - nur bestehende
-     * Klassen und die schon definierten Custom Properties.
+     * Die fertige Antwort fuer den Auftrag tunnel_open: K ableiten, HMAC
+     * bilden. Das Passwort kommt aus dem Popup "Fernwartung"
+     * (fernwartung.js) und verlaesst diese Funktion nicht.
+     * @return {Promise<string>} Antwort als Hex
      */
-    function zeigeFehler(text) {
-        var banner = document.createElement('div');
-        banner.className = 'fm-banner fm-banner-danger';
-        banner.style.position = 'fixed';
-        banner.style.top = '12px';
-        banner.style.left = '50%';
-        banner.style.transform = 'translateX(-50%)';
-        banner.style.zIndex = '9999';
-        banner.style.maxWidth = '480px';
-        banner.style.boxShadow = 'var(--fm-shadow)';
-        banner.textContent = text;
-        document.body.appendChild(banner);
-        window.setTimeout(function () {
-            if (banner.parentNode) {
-                banner.parentNode.removeChild(banner);
-            }
-        }, 8000);
-    }
-
-    /**
-     * Minimaler Modaldialog: Passwort abfragen (maskiert - deshalb kein
-     * window.prompt(), das zeigt Klartext) und waehrend der Ableitung eine
-     * Statuszeile anzeigen. 600000 PBKDF2-Runden dauern spuerbar (auf der
-     * Testmaschine gemessen, siehe Task-3-Bericht) - der Partner muss sehen,
-     * dass etwas passiert, statt vor einer eingefrorenen Seite zu sitzen.
-     *
-     * Baut eigene Elemente statt auf Markup aus site.php zu setzen, weil
-     * diese Datei (Task 3) vor der eigentlichen Oberflaechen-Verdrahtung
-     * (Task 4) entsteht - wiederverwendet werden nur die bestehenden
-     * Klassen fm-btn/fm-form-control/fm-form-help.
-     *
-     * @return {Promise<string|null>} Passwort, oder null bei Abbruch
-     */
-    function passwortAbfragen(siteId) {
-        return new Promise(function (resolve) {
-            var overlay = document.createElement('div');
-            overlay.style.position = 'fixed';
-            overlay.style.inset = '0';
-            overlay.style.background = 'rgba(0,0,0,.5)';
-            overlay.style.display = 'flex';
-            overlay.style.alignItems = 'center';
-            overlay.style.justifyContent = 'center';
-            overlay.style.zIndex = '9998';
-
-            var box = document.createElement('div');
-            box.style.background = 'var(--fm-card-bg)';
-            box.style.color = 'var(--fm-text)';
-            box.style.border = '1px solid var(--fm-border)';
-            box.style.borderRadius = 'var(--fm-radius)';
-            box.style.boxShadow = 'var(--fm-shadow)';
-            box.style.padding = '20px';
-            box.style.minWidth = '300px';
-
-            var titel = document.createElement('p');
-            titel.textContent = 'Tunnel-Passwort fuer Standort ' + siteId;
-            titel.style.fontWeight = '600';
-            titel.style.marginTop = '0';
-
-            var eingabe = document.createElement('input');
-            eingabe.type = 'password';
-            eingabe.autocomplete = 'off';
-            eingabe.className = 'fm-form-control';
-            eingabe.style.display = 'block';
-            eingabe.style.marginBottom = '10px';
-
-            var hinweis = document.createElement('p');
-            hinweis.className = 'fm-form-help';
-            hinweis.textContent = 'Das Passwort verlaesst diesen Browser nicht.';
-
-            var status = document.createElement('p');
-            status.className = 'fm-form-help';
-            status.style.minHeight = '1.2em';
-
-            var buttons = document.createElement('div');
-            buttons.style.display = 'flex';
-            buttons.style.gap = '8px';
-            buttons.style.marginTop = '12px';
-
-            var btnAbbrechen = document.createElement('button');
-            btnAbbrechen.type = 'button';
-            btnAbbrechen.className = 'fm-btn fm-btn-ghost';
-            btnAbbrechen.textContent = 'Abbrechen';
-
-            var btnOk = document.createElement('button');
-            btnOk.type = 'button';
-            btnOk.className = 'fm-btn';
-            btnOk.textContent = 'Oeffnen';
-
-            function schliessen(ergebnis) {
-                if (overlay.parentNode) {
-                    overlay.parentNode.removeChild(overlay);
-                }
-                resolve(ergebnis);
-            }
-
-            btnAbbrechen.addEventListener('click', function () {
-                schliessen(null);
-            });
-            btnOk.addEventListener('click', function () {
-                schliessen(eingabe.value);
-            });
-            eingabe.addEventListener('keydown', function (ev) {
-                if (ev.key === 'Enter') {
-                    schliessen(eingabe.value);
-                } else if (ev.key === 'Escape') {
-                    schliessen(null);
-                }
-            });
-
-            buttons.appendChild(btnAbbrechen);
-            buttons.appendChild(btnOk);
-            box.appendChild(titel);
-            box.appendChild(eingabe);
-            box.appendChild(hinweis);
-            box.appendChild(status);
-            box.appendChild(buttons);
-            overlay.appendChild(box);
-            document.body.appendChild(overlay);
-
-            // Statuszeile bleibt am DOM-Element haengen, damit oeffnen()
-            // sie nach dem Schliessen des Eingabeteils weiter benutzen
-            // kann, um "Schluessel wird abgeleitet..." anzuzeigen.
-            overlay.__fmStatus = status;
-            overlay.__fmSetBusy = function (text) {
-                eingabe.disabled = true;
-                btnOk.disabled = true;
-                btnAbbrechen.disabled = true;
-                status.textContent = text;
-            };
-            overlay.__fmSchliessen = function () {
-                if (overlay.parentNode) {
-                    overlay.parentNode.removeChild(overlay);
-                }
-            };
-
-            eingabe.focus();
-
-            // Der Aufrufer braucht Zugriff auf das Overlay, um es waehrend
-            // der Ableitung offen zu halten und den Status zu aktualisieren
-            // - dafuer wird das Overlay selbst statt nur des Promise an
-            // oeffnen() durchgereicht (siehe dort).
-            passwortAbfragen.__letztesOverlay = overlay;
-        });
-    }
-
-    /**
-     * Vollstaendiger Ablauf fuer Schritt 2 der Spec 4.3: sicheren Kontext
-     * pruefen, Passwort abfragen, K ableiten, Antwort bilden. K existiert
-     * nur innerhalb dieser Funktion (lokale Variable) und wird nach dem
-     * Zurueckgeben nicht mehr gehalten - weder hier noch anderswo.
-     *
-     * @param {string} siteId
-     * @param {string} nonce  Challenge vom Server (FM\Challenge::erzeugen)
-     * @param {number} [ts]   Unix-Sekunden, Default: jetzt
-     * @return {Promise<{nonce:string, ts:number, antwort:string}|null>}
-     *         null bei Abbruch durch den Partner oder fehlendem sicheren
-     *         Kontext.
-     */
-    function oeffnen(siteId, nonce, ts) {
-        if (!sichererKontextVorhanden()) {
-            zeigeFehler(
-                'Tunnel-Oeffnen braucht einen sicheren Kontext (HTTPS). ' +
-                'Diese Seite ist ohne TLS aufgerufen - crypto.subtle ist ' +
-                'deshalb nicht verfuegbar.'
-            );
-            return Promise.resolve(null);
-        }
-
-        var zeit = (typeof ts === 'number') ? ts : Math.floor(Date.now() / 1000);
-
-        return passwortAbfragen(siteId).then(function (pw) {
-            var overlay = passwortAbfragen.__letztesOverlay;
-            if (pw === null || pw === '') {
-                return null;
-            }
-            if (overlay && overlay.__fmSetBusy) {
-                overlay.__fmSetBusy('Schluessel wird abgeleitet - das kann einige Sekunden dauern...');
-            }
-            var start = (window.performance && window.performance.now) ? window.performance.now() : Date.now();
-            return ableiten(pw, siteId).then(function (kBytes) {
-                var dauerMs = ((window.performance && window.performance.now) ? window.performance.now() : Date.now()) - start;
-                if (overlay && overlay.__fmSetBusy && dauerMs > 300) {
-                    // sichtbar auch dann, wenn die Ableitung schon durch ist,
-                    // bevor die naechste Statuszeile geschrieben wuerde -
-                    // Antwort bilden ist demgegenueber praktisch sofort.
-                    overlay.__fmSetBusy('Antwort wird gebildet...');
-                }
-                return antwort(kBytes, nonce, siteId, zeit).then(function (antwortHex) {
-                    if (overlay && overlay.__fmSchliessen) {
-                        overlay.__fmSchliessen();
-                    }
-                    return { nonce: nonce, ts: zeit, antwort: antwortHex };
-                });
-            });
+    function berechnen(pw, siteId, nonce, ts) {
+        return ableiten(pw, siteId).then(function (kBytes) {
+            return antwort(kBytes, nonce, siteId, ts);
         });
     }
 
@@ -341,6 +150,6 @@
         ableiten: ableiten,
         antwort: antwort,
         bytesToHex: bytesToHex,
-        oeffnen: oeffnen
+        berechnen: berechnen
     };
 })();

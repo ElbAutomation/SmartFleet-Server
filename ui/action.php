@@ -8,11 +8,13 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
 FM\ErrorHandler::install('html');
+require_once __DIR__ . '/../lib/Wartung.php';
+FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
 foreach (array('Config', 'Db', 'Auth', 'Session', 'Store', 'Audit', 'Rollen', 'Challenge',
-               'Alarm', 'Events', 'Metrics', 'BackupStore', 'Storage') as $m) {
+               'AlarmPruefung', 'Events', 'Metrics', 'BackupStore', 'Storage', 'SchemaBild', 'Fernwartung') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -38,7 +40,8 @@ function action_ausfuehren(
     string $siteId,
     string $typ,
     int $now,
-    array $tunnelDaten = array()
+    array $tunnelDaten = array(),
+    ?int $msno = null
 ): array {
     if (!FM\Ui\Layout::sessionOk($chk)) {
         return array('ok' => false, 'code' => 'sitzung', 'meldung' => 'Bitte erneut anmelden.');
@@ -78,34 +81,21 @@ function action_ausfuehren(
         return array('ok' => false, 'code' => 'geplant', 'meldung' => 'Diese Aktion ist noch nicht verfügbar.');
     }
 
-    $payload = array();
     if (isset(FM\Ui\Site::CHALLENGE_TYPEN[$typErlaubt])) {
-        $nonce = isset($tunnelDaten['nonce']) ? (string)$tunnelDaten['nonce'] : '';
-        $ts    = isset($tunnelDaten['ts']) && is_numeric($tunnelDaten['ts']) ? (int)$tunnelDaten['ts'] : $now;
-
-        $antwort = ($typErlaubt === 'tunnel_open' && isset($tunnelDaten['antwort']))
-            ? (string)$tunnelDaten['antwort'] : '';
-
-        if ($nonce === '' || ($typErlaubt === 'tunnel_open' && $antwort === '')) {
-            return array('ok' => false, 'code' => 'unvollstaendig', 'meldung' => 'Die Anfrage ist unvollständig - bitte erneut versuchen.');
-        }
-
-        if (!FM\Challenge::einloesen($pdo, $nonce, $siteId, $now)) {
-            return array('ok' => false, 'code' => 'challenge', 'meldung' => 'Die Anfrage ist abgelaufen oder wurde schon verwendet - bitte erneut versuchen.');
-        }
-
-        $payload = ($typErlaubt === 'tunnel_open')
-            ? array('nonce' => $nonce, 'ts' => $ts, 'antwort' => $antwort)
-            : array('nonce' => $nonce, 'ts' => $ts);
-
-        $idem = substr(hash('sha256', $siteId . '|' . $typErlaubt . '|' . $nonce), 0, 32);
-        $store->addJob($siteId, $typErlaubt, $payload, $idem, $now);
-
-        return array('ok' => true, 'code' => '', 'meldung' => 'Auftrag eingereiht.');
+        return FM\Fernwartung::auftrag($pdo, $store, $siteId, $typErlaubt, $tunnelDaten, $now, FM\Store::nutzerId($wer));
     }
 
-    $idem = substr(hash('sha256', $siteId . '|' . $typErlaubt . '|' . intdiv($now, 300)), 0, 32);
-    $store->addJob($siteId, $typErlaubt, array(), $idem, $now);
+    $payload = array();
+    if ($typErlaubt === 'backup_now' && $msno !== null) {
+        if ($msno < 0 || ($msno > 0 && $store->miniserverByMsno($siteId, $msno) === null)) {
+            return array('ok' => false, 'code' => 'miniserver', 'meldung' => 'Unbekannter Miniserver.');
+        }
+        $payload['msno'] = $msno;
+    }
+
+    $idem = substr(hash('sha256', $siteId . '|' . $typErlaubt . '|' . intdiv($now, 300)
+        . (isset($payload['msno']) ? '|ms' . $payload['msno'] : '')), 0, 32);
+    $store->addJob($siteId, $typErlaubt, $payload, $idem, $now, FM\Store::nutzerId($wer));
 
     return array('ok' => true, 'code' => '', 'meldung' => 'Auftrag eingereiht.');
 }
@@ -152,7 +142,7 @@ function alarm_stumm_entscheiden(
         return $nein('berechtigung', 'Dafür fehlt die Berechtigung.');
     }
 
-    $bis = FM\Alarm::stummSetzen($pdo, $siteId, ($sekunden === 0 ? 0 : $now + $sekunden), $now);
+    $bis = FM\AlarmPruefung::stummSetzen($pdo, $siteId, ($sekunden === 0 ? 0 : $now + $sekunden), $now);
 
     return array(
         'ok'      => true,
@@ -385,7 +375,7 @@ function meldung_entscheiden(
 
     switch ($aktion) {
         case 'quittieren':
-            FM\Events::quittieren($pdo, $siteId, $sev, $src, $msno, $msg, true);
+            FM\Events::quittieren($pdo, $siteId, $sev, $src, $msno, $msg, true, isset($wer['id']) ? (int)$wer['id'] : null, $now);
             $text = 'Meldung quittiert.';
             break;
         case 'quittierung_aufheben':
@@ -464,7 +454,8 @@ function meldung_sammel_entscheiden(
 
     foreach ($gueltig as $eintrag) {
         if ($aktion === 'quittieren_alle') {
-            FM\Events::quittieren($pdo, $siteId, $eintrag['sev'], $eintrag['src'], $eintrag['msno'], $eintrag['msg'], true);
+            FM\Events::quittieren($pdo, $siteId, $eintrag['sev'], $eintrag['src'], $eintrag['msno'], $eintrag['msg'], true,
+                isset($wer['id']) ? (int)$wer['id'] : null, $now);
         } else {
             FM\Events::loeschen($pdo, $siteId, $eintrag['sev'], $eintrag['src'], $eintrag['msno'], $eintrag['msg']);
         }
@@ -648,6 +639,12 @@ function miniserver_loeschen_entscheiden(
     $laufendeUploads->execute(array($siteId, $msno));
     $alteDateien = array_merge($alteDateien, $laufendeUploads->fetchAll(PDO::FETCH_COLUMN));
 
+    $schemaBilder = $pdo->prepare(
+        'SELECT bild_datei FROM fm_schema WHERE site_id = ? AND msno = ? AND bild_datei IS NOT NULL'
+    );
+    $schemaBilder->execute(array($siteId, $msno));
+    $alteSchemaBilder = $schemaBilder->fetchAll(PDO::FETCH_COLUMN);
+
     FM\Audit::log($pdo, $wer, 'miniserver_loeschen', $siteId, 'ms' . $msno, $now);
 
     if (!FM\Rollen::darfAmStandort($wer, $siteId, 'inhaber', $pdo)) {
@@ -660,6 +657,9 @@ function miniserver_loeschen_entscheiden(
         $bs = new FM\BackupStore($backupDir);
         foreach ($alteDateien as $n) {
             $bs->remove((string)$n);
+        }
+        foreach ($alteSchemaBilder as $n) {
+            FM\SchemaBild::loeschen($bs, $siteId, (string)$n);
         }
         $bs->removeMiniserverTree($siteId, $msno);
     }
@@ -694,6 +694,9 @@ if (!defined('FM_ACTION_TESTMODUS')) {
 
     $rueckseite    = isset($_POST['rueckseite']) ? (string)$_POST['rueckseite'] : '';
     $rueckMsno     = isset($_POST['msno']) && is_numeric($_POST['msno']) ? (int)$_POST['msno'] : 0;
+
+    $backupMsno = isset($_POST['backup_msno']) && is_string($_POST['backup_msno']) && ctype_digit($_POST['backup_msno'])
+        ? (int)$_POST['backup_msno'] : null;
 
     $retentionSpeichern = isset($_POST['aktion']) && $_POST['aktion'] === 'retention_speichern';
     $retentionTageFein  = isset($_POST['retention_tage_fein']) ? (string)$_POST['retention_tage_fein'] : '';
@@ -768,6 +771,8 @@ if (!defined('FM_ACTION_TESTMODUS')) {
         $ergebnis = alarm_stumm_entscheiden($pdo, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $stumm, $now);
 
         $erfolgCode = ($ergebnis['bis'] === 0) ? 'stumm_aus' : 'stumm_an';
+
+        $zielTab    = 'alarme';
     } elseif ($retentionSpeichern) {
         $ergebnis = retention_entscheiden(
             $pdo, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId,
@@ -811,8 +816,10 @@ if (!defined('FM_ACTION_TESTMODUS')) {
         $erfolgCode = 'miniserver_geloescht';
         $zielTab    = 'einstellungen';
     } else {
-        $ergebnis   = action_ausfuehren($pdo, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $typ, $now, $tunnelDaten);
+        $ergebnis   = action_ausfuehren($pdo, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $typ, $now, $tunnelDaten, $backupMsno);
         $erfolgCode = 'ok';
+
+        $zielTab    = $typ === 'backup_now' ? 'backups' : ($typ === 'ping' ? 'auftraege' : '');
     }
 
     $msgCode = ($ergebnis['code'] !== '' ? $ergebnis['code'] : $erfolgCode);
@@ -824,11 +831,11 @@ if (!defined('FM_ACTION_TESTMODUS')) {
     }
     FM\Session::setFlash($pdo, $sid, $bannerFlash);
 
-    if ($meldungAktion !== '' && $rueckseite === 'miniserver') {
+    if (($meldungAktion !== '' || $typ === 'backup_now') && $rueckseite === 'miniserver') {
         $redirect = array(
             'site' => $siteId,
             'msno' => $rueckMsno,
-            'tab'  => 'systemstatus',
+            'tab'  => $meldungAktion !== '' ? 'systemstatus' : 'backup',
         );
         header('Location: miniserver.php?' . http_build_query($redirect));
         exit;

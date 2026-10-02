@@ -16,7 +16,7 @@
   var csrf = modal.getAttribute('data-csrf') || '';
   var namensZeile = modal.querySelector('[data-vault-standort-name]');
   var loeschenModal = doc.getElementById('fm-vault-loeschen-modal');
-  var loeschenText = loeschenModal.querySelector('[data-vault-loeschen-text]');
+  var zahlen = {};
   var formular = modal.querySelector('[data-vault-pw-form]');
   var feldAlt = modal.querySelector('[data-vault-alt]');
   var feld = modal.querySelector('[data-vault-pw]');
@@ -24,14 +24,32 @@
   var status = modal.querySelector('[data-vault-status]');
   var knopfSenden = modal.querySelector('[data-vault-senden]');
   var siteId = '';
-  var anzeige = global.FMVaultEinrichten.pwAnzeige(feld, feld2, modal.querySelector('[data-vault-vorschlag]'), { kopierKnopf: modal.querySelector('[data-vault-kopieren]') });
-
   function L(name) { return modal.getAttribute('data-l-' + name) || name; }
+  var anzeige = global.FMVaultEinrichten.pwAnzeige(feld, feld2, modal.querySelector('[data-vault-vorschlag]'), {
+    kopierKnopf: modal.querySelector('[data-vault-kopieren]'),
+    staerkeAnzeige: modal.querySelector('[data-vault-staerke]'),
+    staerkeTexte: { stark: L('staerke-stark'), schwach: L('staerke-schwach') }
+  });
+
+  // Reiter Wartung: Stand des Tresors aus den Angaben am Schloss-Knopf.
+  // Die Zeit laeuft wie jede andere ueber data-utc-ts (fm.js).
+  function standSetzen(k) {
+    var e = modal.querySelector('[data-vv-wert="eintraege"]');
+    var z = modal.querySelector('[data-vv-wert="zuletzt"]');
+    if (e) { e.textContent = String(zahlen.eintraege || 0); }
+    if (z) {
+      var ts = parseInt(k.getAttribute('data-vault-zuletzt') || '0', 10);
+      z.removeAttribute('data-utc-ts');
+      z.textContent = '-';
+      if (ts > 0) {
+        z.setAttribute('data-utc-ts', String(ts));
+        if (global.FMLokaleZeit) { global.FMLokaleZeit(); }
+      }
+    }
+  }
 
   function meldung(text, fehler) {
-    status.textContent = text || '';
-    status.className = 'fm-banner ' + (fehler ? 'fm-banner-danger' : 'fm-banner-info');
-    if (text) { status.removeAttribute('hidden'); } else { status.setAttribute('hidden', 'hidden'); }
+    window.FMPopup.meldung(status, text, fehler ? 'danger' : 'info');
   }
 
   function leeren() {
@@ -97,6 +115,10 @@
     k.addEventListener('click', function () {
       siteId = k.getAttribute('data-standort-id') || '';
       namensZeile.textContent = k.getAttribute('data-standort-name') || '';
+      try { zahlen = JSON.parse(k.getAttribute('data-pop-zahlen') || '{}'); } catch (e) { zahlen = {}; }
+      standSetzen(k);
+      var erster = modal.querySelector('[data-pop-reiter="vv:masterpasswort"]');
+      if (erster && global.FMPopup) { global.FMPopup.reiterZeigen(erster); }
       leeren(); meldung('', false);
       modal.removeAttribute('hidden');
       global.FMVaultEinrichten.meldungsplatz(modal.querySelector('.fm-modal-karte'));
@@ -145,7 +167,7 @@
 
   modal.querySelector('[data-vault-loeschen-frage]').addEventListener('click', function () {
     meldung('', false);
-    loeschenText.textContent = L('frage').replace('{name}', namensZeile.textContent);
+    if (global.FMPopup) { global.FMPopup.loeschabfrageFuellen(loeschenModal, { name: namensZeile.textContent, zahlen: zahlen }); }
     loeschenModal.removeAttribute('hidden');
   });
   loeschenModal.querySelector('[data-vault-loeschen-ja]').addEventListener('click', function () {
@@ -153,7 +175,10 @@
     ja.disabled = true;
     api('entfernen').then(function (r) {
       if (!r.ok) { throw new Error(r.code || 'fehler'); }
-      global.location.reload();
+      // Ohne Neuaufbau der Seite (fm.js); die Popups sind danach zu.
+      loeschenModal.setAttribute('hidden', 'hidden');
+      modal.setAttribute('hidden', 'hidden');
+      if (global.FMSeite) { global.FMSeite.aktualisieren(); } else { global.location.reload(); }
     }).catch(function (err) {
       loeschenSchliessen();
       meldung(fehlerText(err), true);

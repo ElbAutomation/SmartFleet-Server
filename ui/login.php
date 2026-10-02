@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
 FM\ErrorHandler::install('html');
+require_once __DIR__ . '/../lib/Wartung.php';
+FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
@@ -463,20 +465,25 @@ function login_mail_code_senden(PDO $pdo, array $cfg, array $user, string $sid, 
     $effektiv = FM\MailConfig::effective($pdo, $cfg);
     $versand  = ($sender !== null) ? $sender : array('FM\\Mailer', 'send');
     $baseUrl  = isset($cfg['base_url']) ? (string)$cfg['base_url'] : '';
-    $html     = FM\Ui\MailLayout::render(
-        FM\Lang::t('login.mail.anmeldecode_titel'),
-        FM\Ui\MailLayout::code($code) . '<p style="margin:18px 0 0;">' . FM\Ui\MailLayout::esc(FM\Lang::t('login.mail.zehn_minuten_gueltig')) . '</p>',
-        $baseUrl,
-        FM\MailConfig::partnerName($pdo)
-    );
-    call_user_func(
-        $versand,
-        $effektiv,
-        $ziel,
-        FM\Lang::t('login.mail.anmeldecode_betreff'),
-        FM\Lang::t('login.mail.anmeldecode_zeile', $code) . "\n\n" . FM\Lang::t('login.mail.zehn_minuten_gueltig_klartext'),
-        $html
-    );
+    $partner  = FM\MailConfig::partnerName($pdo);
+
+    FM\Lang::mitSprache(FM\Lang::fuerAdresse($pdo, $ziel, FM\Lang::aktuell()),
+        function () use ($versand, $effektiv, $ziel, $code, $baseUrl, $partner) {
+            $html = FM\Ui\MailLayout::render(
+                FM\Lang::t('login.mail.anmeldecode_titel'),
+                FM\Ui\MailLayout::code($code) . '<p style="margin:18px 0 0;">' . FM\Ui\MailLayout::esc(FM\Lang::t('login.mail.zehn_minuten_gueltig')) . '</p>',
+                $baseUrl,
+                $partner
+            );
+            call_user_func(
+                $versand,
+                $effektiv,
+                $ziel,
+                FM\Lang::t('login.mail.anmeldecode_betreff'),
+                FM\Lang::t('login.mail.anmeldecode_zeile', $code) . "\n\n" . FM\Lang::t('login.mail.zehn_minuten_gueltig_klartext'),
+                $html
+            );
+        });
 }
 
 function login_mail_code_pruefen(PDO $pdo, string $sid, string $eingabe, int $now): bool
@@ -550,7 +557,7 @@ function login_seite_ausgeben(array $ergebnis, array $post, string $formAction =
 
         echo '<h1>' . FM\Ui\Layout::esc(FM\Lang::t('login.nicht_moeglich_titel')) . '</h1>' . "\n";
         echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('login.lizenz_ungueltig_text')) . '</p>' . "\n";
-        echo '</div>' . "\n" . '</main>' . "\n" . "</body>\n</html>\n";
+        echo '</div>' . "\n" . FM\Ui\Layout::foot();
         return;
     }
 
@@ -558,7 +565,7 @@ function login_seite_ausgeben(array $ergebnis, array $post, string $formAction =
 
         echo '<h1>' . FM\Ui\Layout::esc(FM\Lang::t('login.nicht_moeglich_titel')) . '</h1>' . "\n";
         echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('login.gesperrt_text')) . '</p>' . "\n";
-        echo '</div>' . "\n" . '</main>' . "\n" . "</body>\n</html>\n";
+        echo '</div>' . "\n" . FM\Ui\Layout::foot();
         return;
     }
 
@@ -566,7 +573,7 @@ function login_seite_ausgeben(array $ergebnis, array $post, string $formAction =
 
         echo '<h1>' . FM\Ui\Layout::esc(FM\Lang::t('login.einrichten_titel')) . '</h1>' . "\n";
         echo '<p>' . FM\Lang::t('login.setup_kein_mail_text') . '</p>' . "\n";
-        echo '</div>' . "\n" . '</main>' . "\n" . "</body>\n</html>\n";
+        echo '</div>' . "\n" . FM\Ui\Layout::foot();
         return;
     }
 
@@ -698,15 +705,14 @@ function login_seite_ausgeben(array $ergebnis, array $post, string $formAction =
         echo '<button type="submit">' . FM\Ui\Layout::esc(FM\Lang::t('login.anmelden_knopf')) . '</button>' . "\n";
         echo '</form>' . "\n";
 
-        if ($formAction === 'login.php') {
+        if (strpos($formAction, 'login.php') === 0) {
             echo '<p class="fm-form-help"><a href="passwort-vergessen.php">'
                 . FM\Ui\Layout::esc(FM\Lang::t('login.passwort_vergessen_link')) . '</a></p>' . "\n";
         }
     }
 
     echo '</div>' . "\n";
-    echo '</main>' . "\n";
-    echo "</body>\n</html>\n";
+    echo FM\Ui\Layout::foot();
 }
 
 function login_cookie_setzen(string $sid): void
@@ -722,15 +728,25 @@ function login_cookie_setzen(string $sid): void
     ));
 }
 
-function login_abschliessen(array $ergebnis): void
+function login_abschliessen(array $ergebnis, ?string $next = null): void
 {
     if ($ergebnis['sid'] !== null) {
         login_cookie_setzen($ergebnis['sid']);
     }
     if ($ergebnis['weiter'] === 'fleet') {
-        header('Location: index.php');
+
+        header('Location: ' . ($next !== null ? '../' . $next : 'index.php'));
         exit;
     }
+}
+
+function login_next_validieren($roh): ?string
+{
+    if (!is_string($roh)) {
+        return null;
+    }
+
+    return (preg_match('/^share\.php\?t=[a-z][0-9a-f]{48}$/D', $roh) === 1) ? $roh : null;
 }
 
 if (!defined('FM_LOGIN_NUR_FUNKTIONEN')) {
@@ -741,11 +757,14 @@ if (!defined('FM_LOGIN_NUR_FUNKTIONEN')) {
         FM\Notzugang::ausloesen($pdo, $cfg, time());
     }
 
+    $next = login_next_validieren(isset($_GET['next']) ? $_GET['next'] : null);
+
     $sidCookie = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : null;
     $ergebnis  = login_haupt($pdo, $_POST, $cfg, $sidCookie, time());
 
-    login_abschliessen($ergebnis);
+    login_abschliessen($ergebnis, $next);
 
-    login_seite_ausgeben($ergebnis, $_POST);
+    $formAction = $next !== null ? ('login.php?next=' . rawurlencode($next)) : 'login.php';
+    login_seite_ausgeben($ergebnis, $_POST, $formAction);
     exit;
 }

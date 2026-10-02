@@ -15,6 +15,8 @@ require_once __DIR__ . '/Ui/MailLayout.php';
 final class Mailer
 {
 
+    const SMTP_TIMEOUT_S = 10;
+
     public static function send(array $cfg, string $an, string $betreff, string $text, string $html = ''): array
     {
         try {
@@ -46,28 +48,37 @@ final class Mailer
 
     public static function probe(array $cfg, string $an, string $code = '', string $baseUrl = '', string $partnerName = ''): array
     {
-        $text = ($code !== '')
-            ? ('Ihr Bestaetigungscode fuer die Einrichtung von SmartFleet lautet: ' . $code
-                . "\n\nBitte geben Sie ihn auf der Einrichtungsseite ein. Der Code ist eine "
-                . 'Viertelstunde lang gueltig.')
-            : 'Diese Mail bestaetigt, dass der Mailversand eingerichtet ist.';
-
+        $t = self::probeTexte($code);
         $html = '';
         if ($baseUrl !== '') {
-            if ($code !== '') {
-                $ueberschrift = 'Bestätigungscode für die Einrichtung';
-                $inhalt = '<p style="margin:0 0 18px;">Ihr Bestätigungscode für die Einrichtung von SmartFleet lautet:</p>'
+            $inhalt = ($code !== '')
+                ? '<p style="margin:0 0 18px;">' . \FM\Ui\MailLayout::esc($t['vor_code']) . '</p>'
                     . \FM\Ui\MailLayout::code($code)
-                    . '<p style="margin:18px 0 0;">Bitte geben Sie ihn auf der Einrichtungsseite ein. '
-                    . 'Der Code ist eine Viertelstunde lang gültig.</p>';
-            } else {
-                $ueberschrift = 'Mailversand eingerichtet';
-                $inhalt = '<p style="margin:0;">Diese Mail bestätigt, dass der Mailversand eingerichtet ist.</p>';
-            }
-            $html = \FM\Ui\MailLayout::render($ueberschrift, $inhalt, $baseUrl, $partnerName);
+                    . '<p style="margin:18px 0 0;">' . \FM\Ui\MailLayout::esc($t['nach_code']) . '</p>'
+                : '<p style="margin:0;">' . \FM\Ui\MailLayout::esc($t['text']) . '</p>';
+            $html = \FM\Ui\MailLayout::render($t['ueberschrift'], $inhalt, $baseUrl, $partnerName);
         }
+        return self::send($cfg, $an, $t['betreff'], $t['text'], $html);
+    }
 
-        return self::send($cfg, $an, 'SmartFleet: Testmail', $text, $html);
+    public static function probeTexte(string $code): array
+    {
+        require_once __DIR__ . '/Lang.php';
+        if ($code !== '') {
+            return array(
+                'betreff' => Lang::t('mail.probe.betreff'),
+                'ueberschrift' => Lang::t('mail.probe.code_titel'),
+                'text' => Lang::t('mail.probe.vor_code') . ' ' . $code . "\n\n" . Lang::t('mail.probe.nach_code'),
+                'vor_code' => Lang::t('mail.probe.vor_code'),
+                'nach_code' => Lang::t('mail.probe.nach_code'),
+            );
+        }
+        return array(
+            'betreff' => Lang::t('mail.probe.betreff'),
+            'ueberschrift' => Lang::t('mail.probe.titel'),
+            'text' => Lang::t('mail.probe.text'),
+            'vor_code' => '', 'nach_code' => '',
+        );
     }
 
     private static function sendPhpMail(array $cfg, string $an, string $betreff, string $text): array
@@ -135,6 +146,7 @@ final class Mailer
 
         $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
         $mail->isSMTP();
+        $mail->Timeout = self::SMTP_TIMEOUT_S;
         $mail->Host        = $host;
         $mail->Port        = $port;
         $mail->CharSet     = 'UTF-8';
@@ -179,6 +191,7 @@ final class Mailer
         $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
         if ($smtp !== null) {
             $mail->isSMTP();
+            $mail->Timeout     = self::SMTP_TIMEOUT_S;
             $mail->Host        = (string)$smtp['host'];
             $mail->Port        = isset($smtp['port']) && is_numeric($smtp['port']) ? (int)$smtp['port'] : 25;
             $mail->SMTPSecure  = self::smtpSecure(isset($smtp['verschluesselung']) ? (string)$smtp['verschluesselung'] : '');

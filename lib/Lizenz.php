@@ -29,9 +29,35 @@ final class Lizenz
         return isset($ca['tier']) && is_string($ca['tier']) ? $ca['tier'] : '';
     }
 
+    public static function updatesBis(PDO $pdo): ?int
+    {
+        $row = $pdo->query('SELECT ca_cert FROM fm_partner LIMIT 1')->fetch();
+        return ($row && !empty($row['ca_cert'])) ? self::updatesBisAus((string)$row['ca_cert']) : null;
+    }
+
+    public static function updatesBisAus(string $caCert): ?int
+    {
+        if ($caCert === '') {
+            return null;
+        }
+        require_once __DIR__ . '/Cert.php';
+        try {
+            $ca = Cert::decode($caCert);
+        } catch (Throwable $e) {
+            return null;
+        }
+        return (isset($ca['upd']) && (is_int($ca['upd']) || is_float($ca['upd']))) ? (int)$ca['upd'] : null;
+    }
+
     const STANDARD_PFAD = __DIR__ . '/lizenz-matrix.txt';
 
     private static function geladeneMatrix(string $pfad, ?string $signerPub32): ?array
+    {
+        $doc = self::geladenesDokument($pfad, $signerPub32);
+        return $doc === null ? null : $doc['features'];
+    }
+
+    private static function geladenesDokument(string $pfad, ?string $signerPub32): ?array
     {
 
         require_once __DIR__ . '/B64.php';
@@ -71,7 +97,7 @@ final class Lizenz
         if (!is_array($matrix) || !isset($matrix['features']) || !is_array($matrix['features'])) {
             return null;
         }
-        return $matrix['features'];
+        return $matrix;
     }
 
     public static function hat(
@@ -85,6 +111,22 @@ final class Lizenz
             return false;
         }
         return in_array($tier, $features[$feature], true);
+    }
+
+    public static function grenzen(
+        string $tier,
+        string $feature,
+        string $pfad = self::STANDARD_PFAD,
+        ?string $signerPub32 = null
+    ): ?array {
+        $doc = self::geladenesDokument($pfad, $signerPub32);
+        if ($doc === null || !isset($doc['limits']) || !is_array($doc['limits'])) {
+            return null;
+        }
+        if (!isset($doc['limits'][$feature][$tier]) || !is_array($doc['limits'][$feature][$tier])) {
+            return null;
+        }
+        return $doc['limits'][$feature][$tier];
     }
 
     public static function gueltig(string $pfad = self::STANDARD_PFAD, ?string $signerPub32 = null): bool

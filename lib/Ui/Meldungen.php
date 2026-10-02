@@ -11,9 +11,11 @@ namespace FM\Ui;
 use FM\Metrics;
 
 require_once __DIR__ . '/Layout.php';
+require_once __DIR__ . '/Popup.php';
 require_once __DIR__ . '/../Metrics.php';
 require_once __DIR__ . '/../Lang.php';
 require_once __DIR__ . '/../Rollen.php';
+require_once __DIR__ . '/../AlarmPruefung.php';
 
 final class Meldungen
 {
@@ -23,10 +25,11 @@ final class Meldungen
         return isset($namen[$msno]) ? $namen[$msno] : \FM\Lang::t('site.geraet_unbekannt', $msno);
     }
 
-    private static function quelleLabel(string $src): string
+    public static function quelleText(string $src): string
     {
         static $kanal = array(
             'ms_message'     => 'site.quelle_ms_message',
+            'ms_message_ok'  => 'site.quelle_ms_message_ok',
             'backup'         => 'site.quelle_backup',
             'enroll_rebind'  => 'site.quelle_enroll_rebind',
             'tunnel_url'     => 'site.quelle_tunnel',
@@ -90,10 +93,10 @@ final class Meldungen
         );
     }
 
-    public static function filterAuswahl(string $feld, string $label, array $optionen, string $alleLabel): string
+    public static function filterAuswahl(string $feld, string $label, array $optionen, string $alleLabel, string $attr = 'data-filter'): string
     {
         $html = '<label class="fm-form-label"><span class="fm-form-label-text">' . Layout::esc($label) . '</span>' . "\n";
-        $html .= '<span class="fm-form-control"><select data-filter="' . Layout::esc($feld) . '">' . "\n";
+        $html .= '<span class="fm-form-control"><select ' . $attr . '="' . Layout::esc($feld) . '">' . "\n";
         $html .= '<option value="">' . Layout::esc($alleLabel) . '</option>' . "\n";
         foreach ($optionen as $wert => $beschriftung) {
             $html .= '<option value="' . Layout::esc((string)$wert) . '">'
@@ -122,7 +125,7 @@ final class Meldungen
         string $label,
         string $csrf,
         string $klasse,
-        string $confirmText = '',
+        string $bestaetigenName = '',
         ?array $rueck = null
     ): string {
         $html = '<form method="post" action="action.php" class="fm-meldung-aktion-form">' . "\n";
@@ -137,8 +140,9 @@ final class Meldungen
             $html .= '<input type="hidden" name="rueckseite" value="' . Layout::esc((string)$rueck['seite']) . '">' . "\n";
             $html .= '<input type="hidden" name="msno" value="' . (int)$rueck['msno'] . '">' . "\n";
         }
-        $onclick = ($confirmText !== '')
-            ? ' onclick="return confirm(' . htmlspecialchars(json_encode($confirmText), ENT_QUOTES, 'UTF-8') . ')"'
+
+        $onclick = ($bestaetigenName !== '')
+            ? ' data-pop-bestaetigen="fm-meldung-loeschen-modal" data-pop-bestaetigen-name="' . Layout::esc($bestaetigenName) . '"'
             : '';
         $html .= '<button type="submit" class="fm-btn-icon-aktion ' . $klasse . '"' . $onclick
             . ' aria-label="' . Layout::esc($label) . '" title="' . Layout::esc($label) . '">'
@@ -202,7 +206,7 @@ final class Meldungen
         $raumOptionen = array();
         foreach ($meldungen as $e) {
             $sevOptionen[(string)$e['sev']] = self::sevLabel((string)$e['sev']);
-            $quelleOptionen[(string)$e['src']] = self::quelleLabel((string)$e['src']);
+            $quelleOptionen[(string)$e['src']] = self::quelleText((string)$e['src']);
             $geraetOptionen[(int)$e['msno']] = self::geraetName((int)$e['msno'], $geraeteNamen);
             $raum = (isset($e['room']) && $e['room'] !== null && $e['room'] !== '') ? (string)$e['room'] : '-';
             $raumOptionen[$raum] = $raum;
@@ -243,7 +247,7 @@ final class Meldungen
             echo '<button type="button" class="fm-btn fm-btn-erfolg" data-meldung-sammel="quittieren_alle">'
                 . Layout::esc(\FM\Lang::t('site.meldung_alle_quittieren')) . '</button>' . "\n";
             echo '<button type="button" class="fm-btn fm-btn-loeschen" data-meldung-sammel="loeschen_alle" '
-                . 'data-confirm="' . Layout::esc(\FM\Lang::t('site.meldung_alle_loeschen_sicher')) . '">'
+                . 'data-pop-bestaetigen-liste="fm-meldungen-loeschen-modal">'
                 . Layout::esc(\FM\Lang::t('site.meldung_alle_loeschen')) . '</button>' . "\n";
             echo '</form>' . "\n";
             echo '</div>' . "\n";
@@ -263,6 +267,13 @@ final class Meldungen
 
             $letzteSeen = ($e['last_ts'] !== null) ? (int)$e['last_ts'] : (int)$e['ts'];
 
+            $eRoh = $e;
+            $e['msg'] = \FM\AlarmPruefung::anzeigeText((string)$e['src'], (string)$e['sev'], (string)$e['msg'],
+                isset($e['detail']) && $e['detail'] !== null ? (string)$e['detail'] : null);
+
+            if (strpos((string)$e['src'], 'tunnel_') === 0) {
+                $e['detail'] = null;
+            }
             $tooltipText = (isset($e['detail']) && $e['detail'] !== null && $e['detail'] !== '')
                 ? (string)$e['detail'] : (string)$e['msg'];
             $detailAttr = ' title="' . Layout::esc($tooltipText) . '"';
@@ -278,12 +289,18 @@ final class Meldungen
                 . ' data-raum="' . Layout::esc($raum) . '"'
                 . ' data-msg-titel="' . Layout::esc($titelTeile['titel']) . '"'
                 . ' data-msg-untertitel="' . Layout::esc($titelTeile['untertitel']) . '"'
-                . ' data-beschreibung="' . Layout::esc($tooltipText) . '">';
+                . ' data-beschreibung="' . Layout::esc($tooltipText) . '"'
+
+                . ' data-zuletzt-ts="' . $letzteSeen . '"'
+                . ' data-quittiert-at="' . (isset($e['quittiert_at']) && $e['quittiert_at'] !== null ? (int)$e['quittiert_at'] : '') . '"'
+                . ' data-quittiert-name="' . Layout::esc(isset($e['quittiert_name']) && $e['quittiert_name'] !== null ? (string)$e['quittiert_name'] : '') . '"'
+                . ' data-sev-label="' . Layout::esc(self::sevLabel((string)$e['sev'])) . '"'
+                . ' data-quelle-text="' . Layout::esc(self::quelleText((string)$e['src'])) . '">';
             echo '<td class="fm-col-zeitpunkt">' . Layout::zeit((int)$e['ts']) . '</td>';
             echo '<td class="fm-col-zuletzt">' . Layout::zeit($letzteSeen) . '</td>';
             echo '<td class="fm-col-schwere"><span class="fm-badge ' . self::sevBadgeKlasse((string)$e['sev']) . '">'
                 . Layout::esc(self::sevLabel((string)$e['sev'])) . '</span></td>';
-            echo '<td class="fm-col-quelle">' . Layout::esc(self::quelleLabel((string)$e['src'])) . '</td>';
+            echo '<td class="fm-col-quelle">' . Layout::esc(self::quelleText((string)$e['src'])) . '</td>';
             echo '<td class="fm-col-geraet">' . Layout::esc($geraetName) . '</td>';
             echo '<td class="fm-col-raum">' . Layout::esc($raum) . '</td>';
 
@@ -294,19 +311,19 @@ final class Meldungen
             if ($meldungenAktionErlaubt) {
                 if ($istQuittiert) {
                     echo self::aktionFormular(
-                        $siteId, $e, 'quittierung_aufheben',
+                        $siteId, $eRoh, 'quittierung_aufheben',
                         \FM\Lang::t('site.meldung_quittierung_aufheben'), $csrf, 'fm-btn-sekundaer', '', $rueck
                     );
                 } else {
                     echo self::aktionFormular(
-                        $siteId, $e, 'quittieren',
+                        $siteId, $eRoh, 'quittieren',
                         \FM\Lang::t('site.meldung_quittieren'), $csrf, 'fm-btn-erfolg', '', $rueck
                     );
                 }
                 echo self::aktionFormular(
-                    $siteId, $e, 'loeschen',
+                    $siteId, $eRoh, 'loeschen',
                     \FM\Lang::t('site.meldung_loeschen'), $csrf, 'fm-btn-loeschen',
-                    \FM\Lang::t('site.meldung_loeschen_sicher'), $rueck
+                    $titelTeile['titel'] !== '' ? $titelTeile['titel'] : (string)$e['msg'], $rueck
                 );
             } else {
                 echo '-';
@@ -316,29 +333,50 @@ final class Meldungen
         }
         echo '</tbody></table>' . "\n";
 
-        echo '<div class="fm-modal-overlay" id="fm-meldung-modal" hidden'
-            . ' data-label-aufgetreten="' . Layout::esc(\FM\Lang::t('site.modal_aufgetreten')) . '">' . "\n";
-        echo '<div class="fm-modal-karte" role="dialog" aria-modal="true">' . "\n";
-
-        echo '<button type="button" class="fm-modal-schliessen" data-modal-schliessen '
-            . 'aria-label="' . Layout::esc(\FM\Lang::t('site.modal_schliessen')) . '"></button>' . "\n";
-        echo '<div class="fm-modal-icon" data-modal-icon></div>' . "\n";
-        echo '<h3 class="fm-modal-titel" data-modal-titel></h3>' . "\n";
-        echo '<p class="fm-modal-untertitel" data-modal-untertitel></p>' . "\n";
-        echo '<div class="fm-modal-meta">' . "\n";
-        echo '<p data-modal-aufgetreten></p>' . "\n";
-        echo '<p data-modal-geraet></p>' . "\n";
-        echo '<p data-modal-raum></p>' . "\n";
-        echo '</div>' . "\n";
-        echo '<p class="fm-modal-beschreibung" data-modal-beschreibung></p>' . "\n";
+        $L = function (string $k): string { return \FM\Lang::t($k); };
+        $warn = Layout::aktionIconSvg('<path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.2h.01"/>');
+        $info = Layout::aktionIconSvg('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>');
+        $inhalt = '<template data-modal-icon-warn>' . $warn . '</template><template data-modal-icon-info>' . $info . '</template>'
+            . '<div class="fm-pop-symbol" data-modal-icon></div>' . "\n"
+            . '<p class="fm-pop-untertitel"><span class="fm-meldung-chip" data-modal-sev></span> <span data-modal-untertitel></span></p>' . "\n"
+            . Popup::abschnitt($L('site.meldung_abschnitt_details'), Popup::icon('status'))
+            . Popup::wertliste(array(
+                array($L('site.meldung_geraet'), '<span data-modal-geraet></span>'),
+                array($L('site.meldung_raum'), '<span data-modal-raum></span>'),
+            ), ' style="max-width: none"')
+            . '<p class="fm-meldung-beschreibung" data-modal-beschreibung></p>' . "\n"
+            . Popup::abschnitt($L('site.meldung_abschnitt_verlauf'), Popup::icon('uhr'))
+            . '<ul class="fm-zeitleiste">'
+            . '<li data-modal-aufgetreten-zeile>' . Layout::esc($L('site.modal_aufgetreten')) . ' <span data-modal-aufgetreten></span></li>'
+            . '<li>' . Layout::esc($L('site.meldung_zuletzt')) . ' <span data-modal-zuletzt></span></li>'
+            . '<li data-modal-quittiert-zeile><span data-modal-quittiert></span> <span data-modal-quittiert-zeit></span></li>'
+            . '</ul>' . "\n";
+        $fuss = $meldungenAktionErlaubt ? Popup::fuss(
+            '<button type="button" class="fm-btn" data-modal-aktion="erfolg"></button>',
+            '<button type="button" class="fm-btn fm-btn-danger" data-modal-aktion="loeschen">' . Layout::iconTrash()
+                . Layout::esc($L('site.meldung_loeschen')) . '</button>'
+        ) : '';
+        $karte = Popup::karte('fm-meldung-modal', '', $inhalt, $fuss, array(
+            'klasse' => 'fm-meldung-detail',
+            'titelAttr' => ' data-modal-titel',
+            'meldung' => '',
+            'overlayAttr' => ' data-label-quittiert="' . Layout::esc($L('site.meldung_quittiert_von')) . '"'
+                . ' data-label-offen="' . Layout::esc($L('site.meldung_nicht_quittiert')) . '"'
+                . ' data-label-quittiert-ohne="' . Layout::esc($L('site.meldung_quittiert')) . '"',
+        ));
+        echo $karte;
         if ($meldungenAktionErlaubt) {
-            echo '<div class="fm-modal-aktionen">' . "\n";
-            echo '<button type="button" class="fm-modal-aktion-zeile fm-modal-aktion-erfolg" data-modal-aktion="erfolg"></button>' . "\n";
-            echo '<button type="button" class="fm-modal-aktion-zeile fm-modal-aktion-loeschen" data-modal-aktion="loeschen">'
-                . Layout::esc(\FM\Lang::t('site.meldung_loeschen')) . '</button>' . "\n";
-            echo '</div>' . "\n";
+
+            echo Popup::loeschabfrage('fm-meldung-loeschen-modal', array(
+                'titel' => \FM\Lang::t('site.meldung_loeschen'),
+                'frage' => \FM\Lang::t('loeschen.frage_meldung'),
+                'knopf' => \FM\Lang::t('site.meldung_loeschen'),
+            ));
+            echo Popup::loeschabfrage('fm-meldungen-loeschen-modal', array(
+                'titel' => \FM\Lang::t('site.meldung_alle_loeschen'),
+                'frage' => \FM\Lang::t('loeschen.frage_meldungen_alle'),
+                'knopf' => \FM\Lang::t('site.meldung_alle_loeschen'),
+            ));
         }
-        echo '</div>' . "\n";
-        echo '</div>' . "\n";
     }
 }

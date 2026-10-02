@@ -8,87 +8,62 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
 FM\ErrorHandler::install('html');
+require_once __DIR__ . '/../lib/Wartung.php';
+FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen', 'Metrics') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen', 'Lizenz', 'Chart', 'ChartFreigabe') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
-require_once __DIR__ . '/../lib/Ui/Miniservers.php';
+require_once __DIR__ . '/../lib/Ui/FreigabeModal.php';
 require_once __DIR__ . '/../lib/Lang.php';
 
-function ms_verlauf_metriken(): array
+function chart_wert_lizenz_ok(string $tier, string $pfad = FM\Lizenz::STANDARD_PFAD, ?string $signer = null): bool
 {
-    return array(
-        'cpu' => array(
-            'label' => 'ms.verlauf_cpu_label', 'einheit' => '%',
-            'reihen' => array(
-                array('mkey' => 'sys_cpu', 'name' => 'ms.verlauf_cpu_label', 'rolle' => 'primaer'),
-            ),
-        ),
-        'temp' => array(
-            'label' => 'ms.verlauf_temp_label', 'einheit' => '°C',
-            'reihen' => array(
-                array('mkey' => 'sys_temperature', 'name' => 'ms.verlauf_temp_cpu', 'rolle' => 'primaer'),
-                array('mkey' => 'sys_temperature_stm32', 'name' => 'ms.verlauf_temp_stm32', 'rolle' => 'sekundaer'),
-            ),
-        ),
-        'heap' => array(
-            'label' => 'ms.verlauf_heap_label', 'einheit' => 'MB',
-            'reihen' => array(
-                array('mkey' => 'sys_heap_used', 'name' => 'ms.verlauf_heap_label', 'rolle' => 'primaer', 'umrechnen' => true),
-            ),
-        ),
-    );
+    return FM\Chart::erlaubt($tier, $pfad, $signer);
 }
 
-function lb_verlauf_metriken(): array
-{
-    return array(
-        'cpu' => array(
-            'label' => 'ms.verlauf_cpu_label', 'einheit' => '%',
-            'reihen' => array(
-                array('mkey' => 'lb_cpu_usage', 'name' => 'ms.verlauf_cpu_label', 'rolle' => 'primaer'),
-            ),
-        ),
-        'temp' => array(
+function chart_wert_daten_lesen(
+    PDO $pdo, string $siteId, int $msno, string $blockUuid, string $outName, int $now, string $tier, array $cfg
+): ?array {
 
-            'label' => 'ms.chart_temp_label', 'einheit' => '°C',
-            'reihen' => array(
-                array('mkey' => 'lb_temp_cpu', 'name' => 'ms.chart_temp_label', 'rolle' => 'primaer'),
-            ),
-        ),
-        'ram' => array(
-            'label' => 'ms.verlauf_ram_label', 'einheit' => '%',
-            'reihen' => array(
-                array('mkey' => 'lb_ram_used_percent', 'name' => 'ms.verlauf_ram_label', 'rolle' => 'primaer'),
-            ),
-        ),
+    $st = $pdo->prepare(
+        'SELECT s.skey, s.label, s.chart_typ, s.wert_modus, s.einheit AS einheit_sel, '
+        . 'k.einheit AS einheit_kat, w.einheit AS einheit_agent FROM fm_chart_sel s '
+        . 'LEFT JOIN fm_chart_katalog k ON k.site_id = s.site_id AND k.msno = s.msno AND k.block_uuid = s.block_uuid AND k.out_name = s.out_name '
+        . 'LEFT JOIN fm_chart_wert w ON w.site_id = s.site_id AND w.msno = s.msno AND w.block_uuid = s.block_uuid AND w.out_name = s.out_name '
+        . 'WHERE s.site_id = ? AND s.msno = ? AND s.block_uuid = ? AND s.out_name = ?'
     );
-}
-
-function ms_verlauf_reihen_lesen(PDO $pdo, string $siteId, int $msno, array $reihenDef, int $step, int $von, int $bis, string $scope = 'ms'): array
-{
-    $out = array();
-    foreach ($reihenDef as $r) {
-        $rows = FM\Metrics::historie($pdo, $siteId, $msno, $r['mkey'], $step, $von, $bis, $scope);
-        $umrechnen = !empty($r['umrechnen']);
-        $daten = array_map(function (array $row) use ($umrechnen) {
-            $wert = $umrechnen ? $row['wert'] / 1024 : $row['wert'];
-            return array($row['bucket'] * 1000, round($wert, 2));
-        }, $rows);
-        $out[] = array('name' => FM\Lang::t($r['name']), 'rolle' => $r['rolle'], 'daten' => $daten);
+    $st->execute(array($siteId, $msno, $blockUuid, $outName));
+    $row = $st->fetch();
+    if (!$row) {
+        return null;
     }
-    return $out;
+    $skey = (string)$row['skey'];
+    $fein = FM\Chart::historie($pdo, $siteId, $msno, $skey, FM\Chart::STEP_DETAIL, $now - 86400, $now);
+    $stundenTage = FM\Chart::anzeigeTage(FM\Chart::wirksam($pdo, $tier, $cfg, $siteId)['stunden_tage']);
+    $grob = FM\Chart::historie($pdo, $siteId, $msno, $skey, FM\Chart::STEP_STUNDE, $now - $stundenTage * 86400, $now);
+    return array(
+        'label' => (string)$row['label'], 'chart_typ' => (string)$row['chart_typ'], 'wert_modus' => (string)$row['wert_modus'],
+        'einheit' => FM\Chart::einheitWirksam(
+            $row['einheit_sel'] === null ? null : (string)$row['einheit_sel'],
+            $row['einheit_agent'] === null ? '' : (string)$row['einheit_agent'],
+            $row['einheit_kat'] === null ? '' : (string)$row['einheit_kat']
+        ),
+        'fein' => $fein, 'grob' => $grob, 'spanne_grob' => $stundenTage * 86400 * 1000,
+    );
 }
 
-function ms_verlauf_seite_rendern(
-    array $kontext, array $daten, array $user, ?array $kontoFlash, bool $remoteSupportAktiv, ?array $securityCfg
+function chart_wert_seite_rendern(
+    array $kontext, array $daten, array $user, ?array $kontoFlash, bool $remoteSupportAktiv, ?array $securityCfg,
+    bool $freigabeAktiv = false, string $csrf = '', bool $darfFreigeben = false
 ): void {
-    $siteUrl = 'site.php?' . http_build_query(array('id' => $kontext['site_id']));
-    $msUrl   = 'miniserver.php?' . http_build_query(array('site' => $kontext['site_id'], 'msno' => $kontext['msno']));
-    $titel   = FM\Lang::t($daten['label']) . ' - ' . $kontext['ms_name'];
+
+    $siteUrl = 'site.php?' . http_build_query(array('id' => $kontext['site_id'], 'tab' => 'charts'));
+    $msUrl   = 'miniserver.php?' . http_build_query(array('site' => $kontext['site_id'], 'msno' => $kontext['msno'], 'tab' => 'charts'));
+    $titel   = $daten['label'] . ' - ' . $kontext['ms_name'];
 
     $extraHead = '<script src="assets/echarts-5.6.0.min.js"></script>' . "\n"
         . '<script src="assets/fm-charts.js?v=' . FM\Ui\Layout::assetVersion('fm-charts.js') . '"></script>' . "\n";
@@ -97,28 +72,50 @@ function ms_verlauf_seite_rendern(
         array('label' => FM\Lang::t('nav.standorte'), 'href' => 'index.php'),
         array('label' => $kontext['site_name'], 'href' => $siteUrl),
         array('label' => $kontext['ms_name'], 'href' => $msUrl),
-        array('label' => FM\Lang::t($daten['label'])),
+        array('label' => $daten['label']),
     ), false, $kontoFlash, $remoteSupportAktiv, $securityCfg);
 
     echo '<div class="fm-card fm-verlauf-vollbild">' . "\n";
     echo '<div class="fm-verlauf-vollbild-kopf">' . "\n";
     echo '<div>' . "\n";
-    echo '<div class="fm-card-title">' . FM\Ui\Layout::esc(FM\Lang::t($daten['label'])) . '</div>' . "\n";
+    echo '<div class="fm-card-title">' . FM\Ui\Layout::esc($daten['label']) . '</div>' . "\n";
     echo '<p>' . FM\Ui\Layout::esc($kontext['site_name'] . ' · ' . $kontext['ms_name']) . '</p>' . "\n";
     echo '</div>' . "\n";
+
+    echo '<div class="fm-verlauf-vollbild-aktuell" data-verlauf-wert '
+        . 'data-label="' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_aktueller_wert')) . '"></div>' . "\n";
+    echo '<div class="fm-verlauf-werkzeugleiste">' . "\n";
     echo '<div class="fm-verlauf-bereich" role="group" aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_zeitraum')) . '">' . "\n";
     echo '<button type="button" class="fm-verlauf-bereich-knopf fm-aktiv" data-stufe="fein">' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_24h')) . '</button>' . "\n";
-    echo '<button type="button" class="fm-verlauf-bereich-knopf" data-stufe="grob">' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_8t')) . '</button>' . "\n";
+    echo '<button type="button" class="fm-verlauf-bereich-knopf" data-stufe="grob">' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_stunden')) . '</button>' . "\n";
+    echo '</div>' . "\n";
+
+    echo '<div class="fm-verlauf-werkzeug">' . "\n";
+    echo '<button type="button" class="fm-verlauf-icon-knopf" data-verlauf-download '
+        . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_download')) . '" '
+        . 'title="' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_download')) . '">' . FM\Ui\Layout::iconDownload() . '</button>' . "\n";
+    echo '<button type="button" class="fm-verlauf-icon-knopf" data-verlauf-bild '
+        . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_bild')) . '" '
+        . 'title="' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_bild')) . '">' . FM\Ui\Layout::iconKamera() . '</button>' . "\n";
+    echo '<button type="button" class="fm-verlauf-icon-knopf" data-verlauf-zoom-bereich '
+        . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_zoom_bereich')) . '" '
+        . 'title="' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_zoom_bereich')) . '">' . FM\Ui\Layout::iconBereichZoom() . '</button>' . "\n";
+
+    if ($darfFreigeben) {
+        echo '<button type="button" class="fm-verlauf-icon-knopf' . ($freigabeAktiv ? ' fm-verlauf-icon-knopf-freigabe-aktiv' : '') . '" '
+            . 'data-freigabe-oeffnen data-art="wert" data-ziel-a="' . FM\Ui\Layout::esc($kontext['block_uuid']) . '" '
+            . 'data-ziel-b="' . FM\Ui\Layout::esc($kontext['out_name']) . '" '
+            . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('freigabe.knopf_titel')) . '" '
+            . 'title="' . FM\Ui\Layout::esc(FM\Lang::t('freigabe.knopf_titel')) . '">' . FM\Ui\Layout::iconTeilen() . '</button>' . "\n";
+    }
+
+    echo '<button type="button" class="fm-verlauf-icon-knopf fm-aktiv" data-verlauf-auto-refresh aria-pressed="true" '
+        . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_auto_refresh')) . '" '
+        . 'title="' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_auto_refresh')) . '">' . FM\Ui\Layout::iconAktualisieren() . '</button>' . "\n";
     echo '</div>' . "\n";
     echo '</div>' . "\n";
 
-    $hatDaten = false;
-    foreach (array_merge($daten['fein'], $daten['grob']) as $reihe) {
-        if (!empty($reihe['daten'])) {
-            $hatDaten = true;
-            break;
-        }
-    }
+    $hatDaten = count($daten['fein']) > 0 || count($daten['grob']) > 0;
     if ($hatDaten) {
         echo '<div class="fm-verlauf-vollbild-chart" id="fm-verlauf-vollbild"></div>' . "\n";
         echo '<p class="fm-verlauf-vollbild-hinweis">' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_hinweis')) . '</p>' . "\n";
@@ -127,15 +124,37 @@ function ms_verlauf_seite_rendern(
     }
     echo '</div>' . "\n";
 
-    if ($hatDaten) {
+    if ($darfFreigeben) {
+        echo FM\Ui\FreigabeModal::html($csrf);
+        echo '<script src="assets/freigabe.js?v=' . FM\Ui\Layout::assetVersion('freigabe.js') . '"></script>' . "\n";
+        echo '<script>' . "\n"
+            . '(function () {' . "\n"
+            . '  var freigabeKnopf = document.querySelector("[data-freigabe-oeffnen]");' . "\n"
+            . '  if (freigabeKnopf && window.FMFreigabe) {' . "\n"
+            . '    freigabeKnopf.addEventListener("click", function () {' . "\n"
+            . '      window.FMFreigabe.oeffnen({' . "\n"
+            . '        site: ' . json_encode($kontext['site_id']) . ', msno: ' . (int)$kontext['msno'] . ',' . "\n"
+            . '        art: freigabeKnopf.dataset.art, zielA: freigabeKnopf.dataset.zielA, zielB: freigabeKnopf.dataset.zielB,' . "\n"
+            . '        knopf: freigabeKnopf' . "\n"
+            . '      });' . "\n"
+            . '    });' . "\n"
+            . '  }' . "\n"
+            . '})();' . "\n"
+            . '</script>' . "\n";
+    }
 
+    if ($hatDaten) {
+        $reiheWert = function (array $r) use ($daten): float {
+            return $daten['wert_modus'] === 'max' ? $r['max'] : $r['avg'];
+        };
+        $fein = array_map(function ($r) { return array($r['t'] * 1000, round($r['avg'], 2)); }, $daten['fein']);
+        $grob = array_map(function ($r) use ($reiheWert) { return array($r['t'] * 1000, round($reiheWert($r), 2)); }, $daten['grob']);
         echo '<script type="application/json" id="fm-verlauf-vollbild-daten">'
             . json_encode(array(
-                'einheit'     => $daten['einheit'],
-                'fein'        => $daten['fein'],
-                'grob'        => $daten['grob'],
-                'spanne_fein' => FM\Metrics::RETENTION[300] * 1000,
-                'spanne_grob' => FM\Metrics::RETENTION[3600] * 1000,
+                'einheit' => $daten['einheit'], 'typ' => $daten['chart_typ'],
+                'fein' => array(array('name' => $daten['label'], 'rolle' => 'primaer', 'daten' => $fein)),
+                'grob' => array(array('name' => $daten['label'], 'rolle' => 'primaer', 'daten' => $grob)),
+                'spanne_fein' => 86400 * 1000, 'spanne_grob' => $daten['spanne_grob'],
             ), JSON_HEX_TAG | JSON_HEX_AMP) . '</script>' . "\n";
         echo '<script>' . "\n"
             . '(function () {' . "\n"
@@ -143,19 +162,58 @@ function ms_verlauf_seite_rendern(
             . '  if (!el) { return; }' . "\n"
             . '  var d = JSON.parse(el.textContent);' . "\n"
             . '  var aktuelleStufe = "fein";' . "\n"
-            . '  var spanne = { fein: d.spanne_fein, grob: d.spanne_grob };' . "\n"
+
+            . '  var wertEl = document.querySelector("[data-verlauf-wert]");' . "\n"
+            . '  if (wertEl) {' . "\n"
+            . '    var punkte = (d.fein[0] && d.fein[0].daten) ? d.fein[0].daten : [];' . "\n"
+            . '    var letzter = punkte.length ? punkte[punkte.length - 1][1] : null;' . "\n"
+            . '    if (letzter !== null && letzter !== undefined) {' . "\n"
+            . '      var zahlText = (window.FMCharts && window.FMCharts.zahlLokal)' . "\n"
+            . '        ? window.FMCharts.zahlLokal(letzter) : String(letzter);' . "\n"
+            . '      var label = wertEl.getAttribute("data-label") || "";' . "\n"
+            . '      wertEl.textContent = (label ? label + ": " : "") + zahlText' . "\n"
+
+            . '        + (d.einheit ? " " + d.einheit : "");' . "\n"
+            . '    }' . "\n"
+            . '  }' . "\n"
             . '  function zeichnen() {' . "\n"
-            . '    window.FMCharts.verlaufGross("fm-verlauf-vollbild", d[aktuelleStufe], d.einheit, spanne[aktuelleStufe]);' . "\n"
+            . '    var reihe = aktuelleStufe === "fein" ? d.fein : d.grob;' . "\n"
+            . '    var spanne = aktuelleStufe === "fein" ? d.spanne_fein : d.spanne_grob;' . "\n"
+            . '    window.FMCharts.verlaufGross("fm-verlauf-vollbild", reihe, d.einheit, spanne, d.typ);' . "\n"
             . '  }' . "\n"
             . '  zeichnen();' . "\n"
-            . '  document.querySelectorAll(".fm-verlauf-bereich-knopf").forEach(function (btn) {' . "\n"
+            . '  document.querySelectorAll(".fm-verlauf-bereich .fm-verlauf-bereich-knopf").forEach(function (btn) {' . "\n"
             . '    btn.addEventListener("click", function () {' . "\n"
-            . '      document.querySelectorAll(".fm-verlauf-bereich-knopf").forEach(function (b) { b.classList.remove("fm-aktiv"); });' . "\n"
+            . '      document.querySelectorAll(".fm-verlauf-bereich .fm-verlauf-bereich-knopf").forEach(function (b) { b.classList.remove("fm-aktiv"); });' . "\n"
             . '      btn.classList.add("fm-aktiv");' . "\n"
             . '      aktuelleStufe = btn.dataset.stufe;' . "\n"
             . '      zeichnen();' . "\n"
             . '    });' . "\n"
             . '  });' . "\n"
+            . '  var downloadKnopf = document.querySelector("[data-verlauf-download]");' . "\n"
+            . '  if (downloadKnopf) {' . "\n"
+            . '    downloadKnopf.addEventListener("click", function () {' . "\n"
+            . '      var reihe = aktuelleStufe === "fein" ? d.fein : d.grob;' . "\n"
+            . '      var sichtbar = window.FMCharts.serienImSichtbarenBereich("fm-verlauf-vollbild", reihe);' . "\n"
+            . '      var basis = ' . json_encode($daten['label']) . '.replace(/[^\p{L}\p{N}]+/gu, "_");' . "\n"
+            . '      window.FMCharts.csvExport(basis + "_" + aktuelleStufe + ".csv", sichtbar);' . "\n"
+            . '    });' . "\n"
+            . '  }' . "\n"
+            . '  var bildKnopf = document.querySelector("[data-verlauf-bild]");' . "\n"
+            . '  if (bildKnopf) {' . "\n"
+            . '    bildKnopf.addEventListener("click", function () {' . "\n"
+            . '      var basis = ' . json_encode($daten['label']) . '.replace(/[^\p{L}\p{N}]+/gu, "_");' . "\n"
+            . '      window.FMCharts.bildExport("fm-verlauf-vollbild", basis + "_" + aktuelleStufe + ".png");' . "\n"
+            . '    });' . "\n"
+            . '  }' . "\n"
+            . '  var zoomKnopf = document.querySelector("[data-verlauf-zoom-bereich]");' . "\n"
+            . '  if (zoomKnopf) {' . "\n"
+            . '    zoomKnopf.addEventListener("click", function () {' . "\n"
+            . '      window.FMCharts.bereichZoomAktivieren("fm-verlauf-vollbild");' . "\n"
+            . '    });' . "\n"
+            . '  }' . "\n"
+
+            . '  window.FMCharts.autoRefreshEinrichten(document.querySelector("[data-verlauf-auto-refresh]"), 60 * 1000);' . "\n"
             . '})();' . "\n"
             . '</script>' . "\n";
     }
@@ -171,23 +229,13 @@ if (!defined('FM_UI_TESTMODUS')) {
 
     $siteId = isset($_GET['site']) ? (string)$_GET['site'] : '';
     $msno   = isset($_GET['msno']) && is_numeric($_GET['msno']) ? (int)$_GET['msno'] : -1;
-
-    $istLoxberry = ($msno === 0);
-    $metrikKey = isset($_GET['metrik']) ? (string)$_GET['metrik'] : '';
-    $metriken  = $istLoxberry ? lb_verlauf_metriken() : ms_verlauf_metriken();
-    if (!isset($metriken[$metrikKey])) {
-        $metrikKey = 'cpu';
-    }
-    $metrik = $metriken[$metrikKey];
-    $scope = $istLoxberry ? 'lb' : 'ms';
+    $blockUuid = isset($_GET['b']) ? (string)$_GET['b'] : '';
+    $outName   = isset($_GET['o']) ? (string)$_GET['o'] : '';
 
     $store = new FM\Store($pdo);
     $site  = $siteId !== '' ? $store->siteById($siteId) : null;
     $msDaten = null;
-    if (!empty($site) && $istLoxberry) {
-
-        $msDaten = array('name' => FM\Ui\Miniservers::loxberryName($site));
-    } elseif (!empty($site) && $msno >= 0) {
+    if (!empty($site) && $msno >= 1) {
         foreach ($store->miniservers($siteId) as $m) {
             if ((int)$m['msno'] === $msno) {
                 $msDaten = $m;
@@ -208,20 +256,46 @@ if (!defined('FM_UI_TESTMODUS')) {
         exit;
     }
 
-    $now = time();
-    $kontext = array(
-        'site_id' => $siteId, 'site_name' => (string)$site['name'],
-        'msno' => $msno, 'ms_name' => (string)$msDaten['name'],
-    );
-    $daten = array(
-        'metrik_key' => $metrikKey, 'label' => $metrik['label'], 'einheit' => $metrik['einheit'],
-        'fein' => ms_verlauf_reihen_lesen($pdo, $siteId, $msno, $metrik['reihen'], 300, $now - FM\Metrics::RETENTION[300], $now, $scope),
-        'grob' => ms_verlauf_reihen_lesen($pdo, $siteId, $msno, $metrik['reihen'], 3600, $now - FM\Metrics::RETENTION[3600], $now, $scope),
-    );
+    $now  = time();
+    $tier = FM\Lizenz::stufeDesPartners($pdo);
 
-    ms_verlauf_seite_rendern(
-        $kontext, $daten, $user, FM\Ui\Layout::kontoFlashLesen($pdo),
-        FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg)
+    if (!chart_wert_lizenz_ok($tier)) {
+        http_response_code(403);
+        echo FM\Ui\Layout::head(FM\Lang::t('ms.nicht_gefunden_titel'), 'miniserver', $user, '', array(
+            array('label' => FM\Lang::t('nav.miniserver'), 'href' => 'miniserver.php'),
+            array('label' => FM\Lang::t('ms.unbekannt')),
+        ), false, FM\Ui\Layout::kontoFlashLesen($pdo), FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg));
+        echo '<div class="fm-card"><div class="fm-banner fm-banner-danger">' . FM\Ui\Layout::esc(FM\Lang::t('lizenz.nur_silver')) . '</div>'
+            . '<p><a href="miniserver.php">' . FM\Ui\Layout::esc(FM\Lang::t('ms.zurueck_zur_uebersicht')) . '</a></p></div>' . "\n";
+        echo FM\Ui\Layout::foot();
+        exit;
+    }
+
+    $daten = chart_wert_daten_lesen($pdo, $siteId, $msno, $blockUuid, $outName, $now, $tier, $cfg);
+    if ($daten === null) {
+        http_response_code(404);
+        echo FM\Ui\Layout::head(FM\Lang::t('ms.nicht_gefunden_titel'), 'miniserver', $user, '', array(
+            array('label' => FM\Lang::t('nav.miniserver'), 'href' => 'miniserver.php'),
+            array('label' => FM\Lang::t('ms.unbekannt')),
+        ), false, FM\Ui\Layout::kontoFlashLesen($pdo), FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg));
+        echo '<div class="fm-card"><div class="fm-banner fm-banner-danger">' . FM\Ui\Layout::esc(FM\Lang::t('ms.ist_unbekannt')) . '</div></div>' . "\n";
+        echo FM\Ui\Layout::foot();
+        exit;
+    }
+
+    $kontext = array(
+        'site_id' => $siteId, 'site_name' => (string)$site['name'], 'msno' => $msno, 'ms_name' => (string)$msDaten['name'],
+        'block_uuid' => $blockUuid, 'out_name' => $outName,
+    );
+    $freigabeAktiv = FM\ChartFreigabe::finden(
+        $pdo, $siteId, $msno, 'wert', FM\ChartFreigabe::ziel('wert', $blockUuid, $outName)
+    ) !== null;
+    $csrf = FM\Ui\Layout::csrfToken(isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '');
+
+    $darfFreigeben = FM\Rollen::darfAmStandort($user, $siteId, 'administrator', $pdo);
+    chart_wert_seite_rendern(
+        $kontext, $daten, $user, FM\Ui\Layout::kontoFlashLesen($pdo), FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg),
+        $freigabeAktiv, $csrf, $darfFreigeben
     );
     exit;
 }

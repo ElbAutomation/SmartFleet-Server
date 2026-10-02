@@ -55,6 +55,9 @@
      Hintergruende gleich gut auffallen. */
   --fm-tunnel: #7c3aed;
   --fm-tunnel-text: #ffffff;
+  /* Schweregrad "Hoch" im Alarmmanagement - zwischen Warnung (gelb) und
+     Fehler (rot), die beide schon vergeben sind. */
+  --fm-alarm-hoch: #c2531f;
   --fm-shadow: 0 1px 2px rgba(15, 30, 20, 0.06), 0 4px 14px rgba(15, 30, 20, 0.05);
   --fm-radius: 10px;
   --fm-radius-sm: 7px;
@@ -87,6 +90,7 @@ body.fm-dark {
   --fm-tier-gold-bg: #3d3315;
   --fm-tunnel: #9d6bf0;
   --fm-tunnel-text: #140a2e;
+  --fm-alarm-hoch: #f08a58;
   --fm-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 14px rgba(0, 0, 0, 0.25);
 }
 
@@ -278,7 +282,6 @@ textarea:focus-visible,
   border: none;
   padding: 0;
   font-family: inherit;
-  cursor: pointer;
   text-decoration: underline;
   text-decoration-color: transparent;
   transition: color var(--fm-trans), text-decoration-color var(--fm-trans);
@@ -325,7 +328,6 @@ textarea:focus-visible,
   color: var(--fm-text);
   border-radius: var(--fm-radius-sm);
   padding: 5px 10px;
-  cursor: pointer;
   font: inherit;
   font-size: 13px;
   transition: background var(--fm-trans), border-color var(--fm-trans);
@@ -393,6 +395,17 @@ textarea:focus-visible,
   max-width: 1440px;
   margin: 0 auto;
   padding: 24px;
+}
+
+/* Versionszeile unter der Hauptbox (Spec 2026-09-28-server-updates,
+   Abschnitt 3): gleiche Breite wie .fm-main, rechtsbuendig, gedaempft. */
+.fm-version {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 0 24px 16px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--fm-text-muted);
 }
 
 /* Breadcrumb: nur auf Seiten, die NICHT direkt ueber das Hauptmenue
@@ -716,7 +729,6 @@ textarea:focus-visible,
 
 .fm-geraet-uebersicht-grid .fm-systemstatus {
   height: 100%;
-  cursor: default;
 }
 
 /* Firmware/Seriennummer/Zuletzt gesehen - liegt seit Nutzerwunsch
@@ -756,7 +768,7 @@ textarea:focus-visible,
    Bewusst kleiner als .fm-chart-box (Nutzerwunsch: "die Diagramme sollen
    auch kleiner in einer Box dargestellt werden") - vereinfachte Zeitreihen
    zum schnellen Blick, das grosse interaktive Diagramm liegt hinter der
-   Lupe in chart.php (neuer Tab). */
+   Lupe in systemchart.php (neuer Tab). */
 .fm-verlauf-row {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -879,7 +891,167 @@ textarea:focus-visible,
   height: 14px;
 }
 
-/* ---------- Vollbild-Verlauf (chart.php, neuer Tab) ---------- */
+.fm-verlauf-freigabe {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 16px;
+  height: 16px;
+  color: var(--fm-danger);
+}
+.fm-verlauf-freigabe svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ---------- Reiter "Charts" (Phase 2 - Darstellung) ---------- */
+.fm-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.fm-charts-karte {
+  position: relative;
+  min-width: 0;
+  background: var(--fm-card-bg);
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius);
+  padding: 10px 12px 8px;
+}
+
+.fm-charts-karte-werkzeug {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 4px;
+}
+
+/* .fm-verlauf-zoom ist selbst position:absolute/top:8px/right:8px (eigene
+   Ecke einer Verlaufskachel ohne Zahnrad) - in dieser Werkzeugleiste kommt
+   ein zweites Icon (Zahnrad) dazu, und beide rutschten ohne diese Regel
+   uebereinander auf denselben Platz statt nebeneinander im Flex-Fluss
+   (Fund der abschliessenden Review). */
+.fm-charts-karte-werkzeug .fm-verlauf-zoom {
+  position: static;
+}
+
+.fm-charts-karte .fm-verlauf-kopf {
+  /* .fm-verlauf-kopf reserviert per Vorgabe nur 26px fuer EIN Icon; die
+     Karte hier traegt bis zu zwei (Lupe + Zahnrad) plus 4px Abstand ≈ 52px
+     breit - ohne Ueberschreibung ueberlappt die Beschriftung die
+     Werkzeugleiste. Die dritte, Freigabe-Markierung ist NICHT hier
+     eingerechnet (Nutzerkorrektur: der Platz blieb sonst auf jeder Karte
+     ohne aktive Freigabe leer/ungenutzt) - siehe die eigene Regel fuer
+     .fm-charts-karte-freigabe-aktiv direkt darunter, die den Platz NUR
+     erweitert, wenn die dritte Markierung tatsaechlich da ist. */
+  padding-right: 60px;
+}
+
+/* Card-Klasse (nicht die Icon-Klasse selbst), von kartenBauen() gesetzt,
+   wenn z.freigabe_aktiv true ist - reserviert genau dann den zusaetzlichen
+   Platz fuer das dritte Icon. */
+.fm-charts-karte-freigabe-aktiv .fm-verlauf-kopf {
+  padding-right: 84px;
+}
+
+/* Freigabe-Markierung: Nutzerkorrektur - saß vorher frei auf der Karte und
+   ueberlappte die Beschriftung ("unterhalb der Schrift"). Jetzt ein
+   gewoehnlicher Werkzeugleisten-Knopf wie die Lupe (dieselbe 24px-Groesse),
+   als LINKESTES Icon (siehe kartenBauen() in charts-view.js), rot
+   hinterlegt statt nur rot gezeichnet. */
+.fm-charts-karte-freigabe {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--fm-radius-sm);
+  background: var(--fm-danger);
+  color: var(--fm-accent-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.fm-charts-karte-freigabe svg {
+  width: 14px;
+  height: 14px;
+}
+
+.fm-charts-view-mehr {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.fm-charts-view-mehr[hidden] { display: none; }
+
+.fm-charts-reihenfolge-liste {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  max-height: 360px;
+  overflow-y: auto;
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius);
+}
+
+.fm-charts-reihenfolge-zeile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--fm-border);
+  background: var(--fm-card-bg);
+  color: var(--fm-text);
+}
+
+.fm-charts-reihenfolge-zeile:last-child {
+  border-bottom: none;
+}
+
+/* Griff links (drei horizontale Linien) - reine Anfass-Andeutung, das
+   Ziehen selbst funktioniert ueber die ganze Zeile. */
+.fm-charts-reihenfolge-griff {
+  flex: 0 0 auto;
+  display: flex;
+  color: var(--fm-text-muted);
+}
+.fm-charts-reihenfolge-griff svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.fm-charts-reihenfolge-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Die gerade gezogene Zeile abdunkeln, damit klar ist, welche Zeile
+   unterwegs ist. */
+.fm-charts-reihenfolge-ziehend {
+  opacity: 0.4;
+}
+
+/* Deutliche Einfuege-Markierung (Nutzerfund: "sieht man sehr schlecht wo
+   man hinschiebt") - box-shadow statt border, damit die Zeilenhoehe beim
+   Ein-/Ausblenden nicht springt. */
+.fm-charts-reihenfolge-ziel-oben {
+  box-shadow: inset 0 3px 0 0 var(--fm-accent);
+}
+.fm-charts-reihenfolge-ziel-unten {
+  box-shadow: inset 0 -3px 0 0 var(--fm-accent);
+}
+
+@media (max-width: 760px) {
+  .fm-charts-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- Vollbild-Verlauf (systemchart.php, neuer Tab) ---------- */
 
 .fm-verlauf-vollbild-kopf {
   display: flex;
@@ -888,6 +1060,42 @@ textarea:focus-visible,
   gap: 16px;
   flex-wrap: wrap;
   margin-bottom: 16px;
+}
+
+/* Der aktuelle Messwert in der Vollansicht eines Charts (chart.php): mittig
+   zwischen Titel links und Werkzeugleiste rechts, in derselben Schrift und
+   Groesse wie der Titel (.fm-card-title) - Nutzervorgabe 2026-09-25. flex:1
+   nimmt den Raum zwischen den beiden aeusseren Kindern ein, damit die Mitte
+   die Mitte des Kopfes ist und nicht die Mitte des uebrigen Textes; min-width
+   erlaubt das Schrumpfen, ohne den Titel zu verdraengen. Kein eigenes
+   display: Das Element ist Flex-Kind, und ein display wuerde [hidden]
+   aushebeln, falls es je versteckt werden soll. */
+.fm-verlauf-vollbild-aktuell {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: center;
+  font-weight: 700;
+  font-size: 19px;
+  color: var(--fm-text);
+}
+
+/* Umschlossen den Zeitraum-Umschalter UND die Icon-Knoepfe (Download,
+   Freigabe) in EINER Gruppe rechts. Ohne diese Gruppe wuerde jeder Knopf ein
+   eigenes Flex-Kind und justify-content:space-between verteilte sie
+   gleichmaessig ueber die Breite, statt sie zusammen am rechten Rand zu
+   halten. Der Kopf hat damit zwei Kinder (systemchart.php) oder drei
+   (chart.php: Titel links, aktueller Wert in der Mitte, diese Gruppe
+   rechts) - der Wert in der Mitte traegt dafuer flex:1, siehe oben. */
+.fm-verlauf-werkzeugleiste {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.fm-verlauf-werkzeug {
+  display: flex;
+  gap: 6px;
 }
 
 .fm-verlauf-bereich {
@@ -903,7 +1111,6 @@ textarea:focus-visible,
   border: 1px solid var(--fm-border);
   background: var(--fm-card-bg);
   color: var(--fm-text-muted);
-  cursor: pointer;
   transition: color var(--fm-trans), border-color var(--fm-trans), background var(--fm-trans);
 }
 
@@ -916,6 +1123,61 @@ textarea:focus-visible,
   border-color: var(--fm-accent);
   background: var(--fm-accent-soft);
   font-weight: 500;
+}
+
+/* Download/Kamera/Bereich-Zoom-Knopf (Nutzerfund: sollen quadratisch sein,
+   exakt so hoch wie "24 Std."/"Stundenwerte" - 33.5px gemessen). Eigene
+   Klasse statt Wiederverwendung von .fm-verlauf-bereich-knopf (die hatte
+   textbedingte Hoehe, keine feste Breite, und ihr generischer Klick-
+   Handler-Selektor haette diese Knoepfe sonst faelschlich als Zeitraum-
+   Umschalter behandelt). box-sizing:border-box + gleiche width/height
+   garantiert das Quadrat; flex zentriert das SVG exakt (Nutzerfund: das
+   Symbol sass vorher zu tief, weil vertical-align von der Textzeilenhoehe
+   abhing statt vom Button selbst). */
+.fm-verlauf-icon-knopf {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 33.5px;
+  height: 33.5px;
+  padding: 0;
+  border-radius: var(--fm-radius-sm);
+  border: 1px solid var(--fm-border);
+  background: var(--fm-card-bg);
+  color: var(--fm-text-muted);
+  transition: color var(--fm-trans), border-color var(--fm-trans), background var(--fm-trans);
+}
+.fm-verlauf-icon-knopf:hover {
+  border-color: var(--fm-accent);
+  color: var(--fm-accent-strong);
+}
+.fm-verlauf-icon-knopf.fm-aktiv {
+  color: var(--fm-accent-strong);
+  border-color: var(--fm-accent);
+  background: var(--fm-accent-soft);
+}
+/* Freigabe aktiv: bewusst eine EIGENE Klasse statt .fm-aktiv - .fm-aktiv
+   markiert bei den uebrigen Werkzeugleisten-Knoepfen einen Ein/Aus-Schalter,
+   hier zeigt eine VOLLE rote Fuellung einen bestehenden, wirksamen
+   OEFFENTLICHEN Zugang an (Nutzerkorrektur: vorher nur Rand/Text rot,
+   dieselbe kraeftige Fuellung wie der "Alle Freigaben loeschen"-Knopf und
+   die Markierung auf den Miniatur-Karten). */
+.fm-verlauf-icon-knopf-freigabe-aktiv {
+  background: var(--fm-danger);
+  border-color: var(--fm-danger);
+  color: var(--fm-accent-text);
+}
+.fm-verlauf-icon-knopf-freigabe-aktiv:hover {
+  background: var(--fm-danger);
+  border-color: var(--fm-danger);
+  color: var(--fm-accent-text);
+  opacity: 0.88;
+}
+.fm-verlauf-icon-knopf svg {
+  width: 16px;
+  height: 16px;
+  display: block;
 }
 
 .fm-verlauf-vollbild-chart {
@@ -934,6 +1196,152 @@ textarea:focus-visible,
     height: 320px;
   }
 }
+
+/* ---------- share.php: oeffentliche Chart-Freigabe (Minimal-Layout) ---------- */
+
+.fm-share-kopf {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--fm-border);
+  background: var(--fm-card-bg);
+}
+.fm-share-marke {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--fm-text);
+}
+.fm-share-partner {
+  color: var(--fm-text-muted);
+  font-size: 0.9em;
+}
+
+/* Alles, was rechts steht: der Name dessen, was gezeigt wird, und die
+   Werkzeuge dazu. margin-left: auto schiebt die Gruppe an den rechten Rand,
+   egal wie breit die Marke links ist. */
+.fm-share-kopf-rechts {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  min-width: 0;
+}
+
+/* EINE Zeile, nicht zwei: Name und Standort stehen nebeneinander, durch "·"
+   getrennt (Layout::shareKopf()). Ein <h1> der Groesse einer Ueberschrift
+   waere hier falsch - die Zeile soll den Kopf nicht hoeher machen, als die
+   Knoepfe daneben ohnehin sind. Wird der Platz eng, kuerzt die Ellipse den
+   Text, statt die Knoepfe aus dem Fenster zu schieben. */
+.fm-share-titel {
+  margin: 0;
+  font-size: 1em;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fm-share-werkzeug {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+/* Warnhinweis mittig im Kopf: "Aenderungen noch nicht gespeichert".
+   Absolut positioniert, weil "mittig" die Mitte der SEITE meint - als
+   Flex-Kind saesse er zwischen Marke und Werkzeugen und wanderte mit deren
+   Breite. pointer-events: none, damit er den Knoepfen darunter nicht im Weg
+   steht, wenn der Kopf einmal eng wird. */
+.fm-share-kopf {
+  position: relative;
+}
+
+.fm-share-warnung {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: var(--fm-radius-sm);
+  background: var(--fm-danger-bg);
+  color: var(--fm-danger);
+  border: 1px solid var(--fm-danger);
+  font-size: 0.85em;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Eigene display-Regel heisst: das eingebaute [hidden] verliert bei
+   gleicher Spezifitaet. Deshalb hier ausdruecklich - sonst liesse sich der
+   Hinweis per JS nicht mehr verstecken (dasselbe Muster wie bei
+   .fm-form-label[hidden] weiter oben). */
+.fm-share-warnung[hidden] {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  /* Auf schmalen Schirmen ist in der Mitte kein Platz - dort steht der
+     Hinweis im Fluss, unter der Marke. */
+  .fm-share-warnung {
+    position: static;
+    transform: none;
+    order: 3;
+    width: 100%;
+    text-align: center;
+  }
+}
+
+.fm-share-inhalt {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+/* Ein Dashboard nutzt die volle Fensterbreite (Nutzerwunsch 2026-09-24) -
+   es haengt auf einem Monitor, und 1100px davon zu benutzen waere die
+   Haelfte verschenkt. Gilt fuer beide Wege dorthin: die Freigabe-Seite ueber
+   diese Klasse, die Vollansicht ueber die Regel darunter. */
+.fm-share-inhalt-breit {
+  max-width: none;
+  padding: 12px 16px;
+}
+
+/* Eine Seite mit der Freigabe-Kopfzeile ist eine reine ANZEIGESEITE - ihr
+   <main> nutzt die volle Breite, statt bei 1440px aufzuhoeren. Ueber den
+   Nachbarschafts-Selektor statt ueber eine eigene Klasse: Genau die Seiten,
+   die diesen Kopf tragen, meinen es auch so, und Layout::head() braucht
+   dafuer keinen weiteren Parameter. */
+.fm-share-kopf + .fm-main {
+  max-width: none;
+  padding: 12px 16px;
+}
+
+@media (max-width: 640px) {
+  .fm-share-kopf { flex-wrap: wrap; padding: 12px 16px; gap: 8px; }
+  .fm-share-inhalt { padding: 16px; }
+  /* Auf dem Handy darf die Zeile umbrechen - dort ist die Ellipse
+     schlimmer als eine zweite Zeile. */
+  .fm-share-kopf-rechts { margin-left: 0; width: 100%; }
+  .fm-share-titel { white-space: normal; }
+}
+
+/* Zaehler bis zur naechsten Aktualisierung, unter der Karte rechts. Klein
+   und gedaempft: Er ist Betriebsanzeige, nicht Inhalt. :empty haelt ihn vor
+   dem ersten Takt unsichtbar - ohne Skript steht dort sonst eine leere
+   Zeile mit Abstand. */
+.fm-dashboard-takt {
+  margin: 6px 2px 0 0;
+  text-align: right;
+  font-size: 0.8em;
+  color: var(--fm-text-muted);
+}
+.fm-dashboard-takt:empty { display: none; }
 
 /* ---------- Standortkarte ---------- */
 
@@ -1087,18 +1495,48 @@ textarea:focus-visible,
   border: none;
   background: transparent;
   color: var(--fm-text-muted);
-  cursor: pointer;
   font: inherit;
   border-bottom: 2px solid transparent;
+  /* Oben rund, unten eckig: Die Hinterlegung beim Ueberfahren soll auf der
+     Trennlinie des Reiterstreifens aufsitzen, nicht daneben schweben. */
+  border-radius: var(--fm-radius-sm) var(--fm-radius-sm) 0 0;
   font-size: 14px;
-  transition: color var(--fm-trans), border-color var(--fm-trans);
+  /*
+   * Die Hand ueber einem Reiter - Nutzerwunsch 2026-09-25, und die zweite
+   * Ausnahme von "in dieser Oberflaeche aendert sich der Mauszeiger nie"
+   * (siehe den Block ganz unten in dieser Datei).
+   *
+   * Der Grund ist nicht Geschmack, sondern Gleichlauf: Die Hauptnavigation
+   * (Standorte, Miniserver, Systemadministration) besteht aus <a href>, dort
+   * zeigt der Browser die Hand von sich aus. Die Reiter darunter sind
+   * <button>, deren Vorgabe ist "default". Zwei Navigationsleisten
+   * uebereinander verhielten sich also verschieden, obwohl sie dasselbe tun.
+   *
+   * "pointer" aus demselben Grund wie im Dashboard: Chrome bildet es auf den
+   * Systemcursor IDC_HAND ab, also auf die Hand, die der Betreiber von jeder
+   * anderen Anwendung kennt.
+   */
+  cursor: pointer;
+  transition: background var(--fm-trans), color var(--fm-trans),
+    border-color var(--fm-trans);
 }
 
+/* Farbliche Hinterlegung beim Ueberfahren (Nutzerwunsch 2026-09-25),
+   derselbe Ton wie .fm-nav-item:hover in der Hauptnavigation - beide
+   Leisten sollen sich gleich anfuehlen. Gilt auch fuer den aktiven Reiter:
+   Er bleibt anklickbar, also soll er auch antworten. */
 .fm-tab:hover {
   color: var(--fm-text);
+  background: var(--fm-off-bg);
 }
 
-.fm-tab-active {
+.fm-tab-active,
+/* Der aktive Reiter behaelt seine Akzentfarbe auch unter dem Zeiger - ohne
+   diesen zweiten Selektor gewaenne .fm-tab:hover (eine Stufe hoeher) und der
+   Reiter wechselte beim Ueberfahren in die gewoehnliche Textfarbe, verloere
+   also ausgerechnet dann seine Kennzeichnung. Vor der Hinterlegung fiel das
+   kaum auf; mit ihr ist es der auffaelligste Sprung der Leiste. */
+.fm-tab-active:hover {
   color: var(--fm-accent);
   border-bottom-color: var(--fm-accent);
   font-weight: 600;
@@ -1169,12 +1607,10 @@ textarea:focus-visible,
   background: var(--fm-off-bg);
 }
 
-/* Ganze Zeile fuehrt woanders hin (initClickableRows(), fm.js) - der Cursor
-   ist die einzige Ankuendigung dafuer, da die Zeile sonst wie jede andere
-   aussieht. */
-.fm-table tbody tr[data-row-href] {
-  cursor: pointer;
-}
+/* Eine ganze Zeile kann woanders hinfuehren (initClickableRows(), fm.js) -
+   angekuendigt wird das ueber die :hover-Faerbung oben und, wo vorhanden,
+   ueber ein Symbol in der Aktionsspalte. NICHT ueber den Mauszeiger: der
+   aendert sich in dieser Oberflaeche nirgends (Nutzerwunsch 2026-09-24). */
 
 /* Zeilenfaerbung nach Schweregrad (Systemstatus-Meldungen, Nutzerwunsch:
    "die gesamte Zeile soll in der Farbe des Tags eingefaerbt sein") -
@@ -1183,6 +1619,10 @@ textarea:focus-visible,
    Faerbung soll immer sichtbar bleiben, nicht nur ohne Maus darueber. */
 .fm-table tbody tr.fm-row-error {
   background: var(--fm-danger-bg);
+}
+
+.fm-table tbody tr.fm-row-ok {
+  background: var(--fm-accent-soft);
 }
 
 .fm-table tbody tr.fm-row-warn {
@@ -1291,18 +1731,25 @@ textarea::placeholder {
    in das man tippen kann, von einem, das nur den Wert zeigt. select bekommt
    :read-only bewusst NICHT (ein <select> ohne readonly-Attribut gilt in
    allen Browsern selbst als :read-only, damit waere JEDES Auswahlfeld
-   betroffen - siehe MDN, "readonly does not apply to select"). */
-input:read-only,
+   betroffen - siehe MDN, "readonly does not apply to select").
+
+   Dasselbe gilt fuer Kontrollkaestchen und Optionsfelder: sie haben nie ein
+   readonly-Attribut und gelten deshalb ALLE als :read-only. Ohne die
+   :not()-Ausnahme bekam jedes Kontrollkaestchen der WebUI (z.B. die Spalte
+   "Aktiv" in den Systemwerten) einen grauen Hintergrund und gedaempfte
+   Schrift - gemessen im Browser am ganz normal bedienbaren
+   Kontrollkaestchen. Ein wirklich gesperrtes
+   (disabled) Kontrollkaestchen bleibt ueber input:disabled erfasst. */
+input:not([type="checkbox"]):not([type="radio"]):read-only,
 input:disabled,
 textarea:read-only,
 textarea:disabled,
 select:disabled {
   background: var(--fm-off-bg);
   color: var(--fm-text-muted);
-  cursor: not-allowed;
 }
 
-input:read-only:hover,
+input:not([type="checkbox"]):not([type="radio"]):read-only:hover,
 input:disabled:hover,
 textarea:read-only:hover,
 textarea:disabled:hover,
@@ -1546,7 +1993,6 @@ button:not([class]) {
   color: var(--fm-text);
   padding: 8px 16px;
   font-size: 14px;
-  cursor: pointer;
   transition: background var(--fm-trans), border-color var(--fm-trans);
 }
 
@@ -1614,6 +2060,15 @@ button:not([class]):hover {
   display: none;
 }
 
+/* Dieselbe Falle fuer die ZEILE. Ohne diese Regel gewinnt das display:flex
+   von .fm-form-row gegen [hidden], und ein per JavaScript verstecktes
+   Formularzeilen-Paket bleibt sichtbar - gefunden am 2026-09-27 an der
+   Wertzuordnung des Systemschemas, die bei jeder Elementart stand statt
+   nur beim Systemwert. */
+.fm-form-row[hidden] {
+  display: none;
+}
+
 /* 260px statt vormals 170px (Nutzerwunsch: "Label-Spalte breiter, wenn der
    Platz vorhanden ist") - die Beschriftungen im Reiter "Sicherheit"
    ("Authenticator-App-2FA verfuegbar") sind deutlich laenger als die
@@ -1625,6 +2080,23 @@ button:not([class]):hover {
   font-weight: 600;
   flex: 0 0 260px;
 }
+
+/* Die Popups der Dashboards bekommen eine schmalere Beschriftungsspalte.
+   Die 260px oben sind auf die langen Texte der Einstellungsseite gemuenzt
+   ("Authenticator-App-2FA verfuegbar"); in einer 440px breiten
+   .fm-modal-karte frisst damit das Wort "Name" fast sechzig Prozent der
+   Karte, und das Eingabefeld daneben wirkt eingequetscht. Die laengste
+   Beschriftung hier ist "Zoomausschnitt", 150px reichen dafuer mit Luft.
+
+   Nur fuer die Dashboard-Popups, nicht fuer alle: die uebrigen Popups des
+   Produkts sind auf die 260px eingerichtet, und eine Aenderung an allen
+   waere ohne Sichtpruefung im Browser ein Griff ins Dunkle.
+
+   Die Ruecknahme fuer schmale Bildschirme steht im @media-Block am
+   Dateiende - ein Klassenselektor schlaegt die dortige Basisregel
+   unabhaengig von der Reihenfolge, die Beschriftung stuende sonst auf dem
+   Handy weiter neben statt ueber dem Feld. */
+.fm-dashboard-modal .fm-form-label-text { flex-basis: 150px; }
 
 .fm-form-help {
   color: var(--fm-text-muted);
@@ -1639,6 +2111,12 @@ button:not([class]):hover {
    Farbkontrast als Link erkennbar. */
 .fm-form-help a {
   text-decoration: underline;
+}
+
+/* Hinweis "ab Rolle ..." anstelle eines Formulars: Abstand nach oben, damit er
+   nicht an der vorigen Zeile klebt. */
+.fm-form-help.fm-hinweis-abstand {
+  margin-top: 12px;
 }
 
 .fm-form-control {
@@ -1714,21 +2192,6 @@ button:not([class]):hover {
   font-weight: normal;
 }
 
-/* Nutzerwunsch 2026-09-06: die Eingabefelder im Formular "Neuen Nutzer
-   anlegen" sind 30% breiter als die sonst ueberall geltende Deckelung
-   (360px -> 468px) - eigens fuer DIESES eine Formular (id auf dem <form>
-   in settings.php), damit alle anderen Formulare der Partner-UI
-   unveraendert bleiben. Die .fm-eingabe-mit-status-Regel MUSS mitziehen,
-   sonst driftet das Status-Symbol wieder vom (jetzt breiteren)
-   Eingabefeld weg - siehe Kommentar dort. */
-#fm-nutzer-anlegen-formular .fm-form-control input[type="text"],
-#fm-nutzer-anlegen-formular .fm-form-control input[type="email"],
-#fm-nutzer-anlegen-formular .fm-form-control select,
-#fm-nutzer-anlegen-formular .fm-eingabe-mit-status,
-#fm-nutzer-anlegen-formular .fm-eingabe-mit-status input {
-  max-width: 468px;
-}
-
 /* Filterleiste der Meldungstabelle (Nutzerwunsch): eine schmale Zeile mit
    den vier Auswahllisten, darunter das Suchfeld ueber die volle Breite -
    beide Zeilen teilen sich ein gemeinsames .fm-filter-block (siehe
@@ -1763,6 +2226,18 @@ button:not([class]):hover {
 .fm-filter-zeile .fm-form-control select {
   min-width: 110px;
   max-width: 160px;
+}
+
+/* Nutzerwunsch 2026-09-22: Wert-Filter und Zuruecksetzen-Knopf sind EIN
+   Flex-Element der Zeile (siehe ChartsAuswahl.php) - reicht der Platz
+   nicht mehr, springen beide zusammen in die naechste Zeile, nie der
+   kleine Knopf allein. gap wie .fm-form-row, damit der Abstand zwischen
+   den beiden innen genauso aussieht wie zwischen den uebrigen Feldern. */
+.fm-filter-wert-reset {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  gap: 10px 24px;
 }
 
 .fm-filter-suche-zeile {
@@ -1930,6 +2405,10 @@ tr:hover .fm-meldung-link {
      fuer den Bildschirm und schnitt die Aktionen-Spalte an - ein iPad Pro
      (834px oder quer 1024px+) hatte zufällig genug Luft. Beide zusammen
      schaffen auch im 760-900px-Bereich genug Platz. */
+  #systemwerte-tabelle .fm-col-beschreibung,
+  #systemwerte-tabelle .fm-col-raum,
+  #systemwerte-tabelle .fm-col-kategorie,
+  #systemwerte-tabelle .fm-col-typ,
   #meldungen-tabelle .fm-col-raum,
   #meldungen-tabelle .fm-col-quelle {
     display: none;
@@ -2161,7 +2640,7 @@ tr:hover .fm-meldung-link {
    dabei die Obergrenze fuer kleine Bildschirme (s.o., calc(100vh - 40px)) -
    height setzt nur die Vorgabe darunter fest. */
 #fm-eigenes-konto-modal .fm-modal-karte {
-  height: 600px;
+  height: 440px;
 }
 
 /* Nutzerwunsch 2026-09-18: dasselbe Springen wie beim "Mein Konto"-Popup
@@ -2171,8 +2650,89 @@ tr:hover .fm-meldung-link {
    Bildschirme), dazu ein eigener Bildlauf NUR fuer die Zeilenliste
    (#fm-nb-standort-zeilen), damit viele Zuweisungen nicht die ganze Karte
    sprengen, sondern innen scrollen. */
-#fm-nutzer-modal .fm-modal-karte {
-  height: 680px;
+#fm-nutzer-modal .fm-modal-karte,
+#fm-nutzer-neu-modal .fm-modal-karte {
+  height: 480px;
+}
+
+/* Nutzerkorrektur 2026-09-23: dasselbe Springen wie bei den beiden Popups
+   oben, hier durch den Ergebnis-Bereich (Link + Loeschen-Knopf), der erst
+   nach dem Speichern erscheint. Eine .fm-charts-modal-reserve (56px) reichte
+   dafuer nicht annaehernd - dieser Bereich braucht selbst mit Trennlinie
+   deutlich mehr Platz. Gleiche Loesung wie oben: feste Hoehe auf den
+   groessten Zustand (Formular + Ergebnis-Bereich), max-height/overflow-y
+   von .fm-modal-karte bleibt die Obergrenze fuer kleine Bildschirme.
+
+   740px seit dem 2026-09-27: Das Feld "Darstellung" samt Hilfetext ist
+   dazugekommen. Die Zahl ist GESCHAETZT (Feldzeile plus Hilfetext), wie die
+   uebrigen Popup-Hoehen dieser Datei - nachzumessen bei der Sichtpruefung
+   im Browser. */
+#fm-freigabe-modal .fm-modal-karte {
+  height: 440px;
+}
+
+/* Fuenf Auswahlfelder (Geraet, Art, Quelle, Stufe, Zoom) statt eines -
+   deutlich hoeher als die beiden Popups oben, gleicher Grund
+   (Fehlermeldung data-db="kachel-fehler"). */
+#fm-dashboard-kachel-modal .fm-modal-karte {
+  height: 530px;
+}
+/* Die Art hat vier Stellungen mit langen Namen - als 2x2-Raster bleibt der
+   Umschalter so breit wie die Felder darunter (Raster-Achse). */
+#fm-dashboard-kachel-modal .fm-segment { display: grid; grid-template-columns: 1fr 1fr; }
+#fm-dashboard-kachel-modal .fm-segment button + button { border-left: 0; }
+#fm-dashboard-kachel-modal .fm-segment button:nth-of-type(even) { border-left: 1px solid var(--fm-border); }
+#fm-dashboard-kachel-modal .fm-segment button:nth-of-type(n+3) { border-top: 1px solid var(--fm-border); }
+#fm-dashboard-kachel-modal .fm-pop-abschnitt:first-child { margin-top: 0; }
+#fm-dashboard-konfig-modal .fm-modal-karte { height: 360px; }
+
+/* Die Beschriftung "Link" bekommt NICHT die 260px-Spalte der uebrigen
+   Formularzeilen (Nutzerkorrektur: "die Label Spalte ist viel zu gross, den
+   Link kann man nicht lesen"). Bei 640px Karte blieben dem Feld sonst 282px
+   - zu wenig fuer eine share.php-Adresse mit 48-stelligem Token. Mit
+   auto-Breite bleiben dem Feld rund 500px, und der Link ist ganz lesbar.
+   Gilt nur fuer diese eine Zeile, die uebrigen Formulare bleiben bei 260px
+   ausgerichtet. */
+.fm-freigabe-link-zeile-label .fm-form-label-text {
+  flex: 0 0 auto;
+}
+
+/* Kopieren-Knopf FEST NEBEN dem Link-Feld statt darunter (Nutzerkorrektur -
+   abweichend von der sonst geltenden "Hilfsknopf unter dem Feld"-Regel bei
+   readonly-Anzeigefeldern mit Kopierfunktion). */
+.fm-freigabe-link-zeile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* Ohne das bliebe .fm-form-control als Flex-Element bei seiner
+     Inhaltsbreite stehen (flex: 0 1 auto) und das Feld waere trotz
+     schmaler Beschriftung nur halb so breit wie der freie Platz. */
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* Das Link-Feld ist readonly, soll aber NICHT nach "gesperrt" aussehen
+   (Nutzerkorrektur): es zeigt ein Ergebnis zum Markieren und Kopieren, nicht
+   ein Feld, in das man nur gerade nicht tippen darf. Die allgemeine
+   :read-only-Daempfung weiter oben (grauer Grund, gedaempfte Schrift) wird
+   deshalb hier zurueckgenommen. */
+.fm-freigabe-link-zeile input[type="text"]:read-only,
+.fm-freigabe-link-zeile input[type="text"]:read-only:hover {
+  background: var(--fm-bg);
+  color: var(--fm-text);
+  border-color: var(--fm-border);
+}
+
+.fm-freigabe-link-zeile input[type="text"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  /* Die allgemeine 360px-Deckelung fuer Eingabefelder zuruecknehmen, wie es
+     .fm-textarea-breit beim Lizenzschluessel tut: eine share.php-Adresse mit
+     48-stelligem Token ist lang, und der Zweck dieses Felds ist, sie lesen
+     und markieren zu koennen. */
+  max-width: none;
+}
+.fm-freigabe-link-zeile button {
+  flex: 0 0 auto;
 }
 
 /* Popup mit dem einmaligen Klartextpasswort nach Aktivierung des Remote-
@@ -2256,7 +2816,6 @@ tr:hover .fm-meldung-link {
   border-radius: 50%;
   border: none;
   background: var(--fm-off-bg);
-  cursor: pointer;
   transition: background var(--fm-trans);
 }
 
@@ -2401,7 +2960,6 @@ tr:hover .fm-meldung-link {
   font-size: 14px;
   font-weight: 600;
   color: var(--fm-accent);
-  cursor: pointer;
   transition: background var(--fm-trans);
 }
 
@@ -2452,7 +3010,6 @@ tr:hover .fm-meldung-link {
   background: var(--fm-off-bg);
   border: 1px solid var(--fm-border);
   border-radius: 999px;
-  cursor: pointer;
   transition: background var(--fm-trans);
 }
 
@@ -2482,7 +3039,6 @@ tr:hover .fm-meldung-link {
    gedaempft, statt nur am (nicht erkennbaren) fehlenden Klick-Effekt. */
 .fm-switch input:disabled + .fm-switch-track {
   opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .fm-switch:has(input:disabled) + .fm-switch-label {
@@ -2715,7 +3271,6 @@ button[form="fm-ek-schritt-form"] {
   opacity: 0.55;
   font-size: 16px;
   line-height: 1;
-  cursor: pointer;
 }
 
 .fm-banner-close:hover {
@@ -2735,6 +3290,18 @@ button[form="fm-ek-schritt-form"] {
 .fm-banner-danger {
   border-left-color: var(--fm-danger);
   background: var(--fm-danger-bg);
+}
+
+/* Fehlte bisher (Fix-Runde 1, Task 14): dashboard.js setzt 'fm-banner-ok'
+   nach einem erfolgreichen "Layout speichern" (die einzige Stelle im
+   ganzen server/-Baum, die diese Klasse verwendet), es gab dafuer aber nie
+   eine Farbregel - die Meldung fiel auf die neutrale .fm-banner-Grundfarbe
+   zurueck. --fm-accent/--fm-accent-soft sind das etablierte gruene
+   "OK"-Paar dieses Projekts (siehe .fm-verlauf-wert-ok, .fm-map-pin-ok),
+   dieselbe Rolle wie --fm-danger/--fm-danger-bg oben. */
+.fm-banner-ok {
+  border-left-color: var(--fm-accent);
+  background: var(--fm-accent-soft);
 }
 
 /* Lange Zeichenketten ohne natuerliche Umbruchstellen (Bereitstellungscodes,
@@ -2779,7 +3346,6 @@ button[form="fm-ek-schritt-form"] {
   border-radius: var(--fm-radius-sm);
   background: var(--fm-card-bg);
   color: var(--fm-text);
-  cursor: pointer;
   transition: background var(--fm-trans), border-color var(--fm-trans), color var(--fm-trans);
 }
 
@@ -2827,7 +3393,6 @@ code + .fm-btn-icon {
    sortiert serverseitig, mit eigenem Pfeil - siehe index.php) noch
    data-nosort gesetzt hat. */
 .fm-table th[data-sortable] {
-  cursor: pointer;
   user-select: none;
   /* Woerter DUERFEN umbrechen (Nutzerwunsch, z.B. "Zuletzt"/"gesehen") -
      nur der Pfeil darf sich dabei nie von der Beschriftung abtrennen, das
@@ -2873,8 +3438,27 @@ code + .fm-btn-icon {
   font: inherit;
   font-size: 14px;
   font-weight: 600;
-  cursor: pointer;
   transition: background var(--fm-trans), opacity var(--fm-trans);
+}
+
+/* Ein gesperrter Knopf ist ausgegraut - und NUR das. Kein veraenderter
+   Mauszeiger (Nutzerwunsch 2026-09-24: der Zeiger bleibt in der ganzen
+   Oberflaeche der Standardzeiger), also insbesondere kein not-allowed, das
+   Browser sonst gern selbst anbieten. Auch der :hover-Wechsel unten darf
+   einen gesperrten Knopf nicht mehr erreichen, sonst sieht er beim
+   Darueberfahren wieder bedienbar aus. */
+.fm-btn:disabled,
+.fm-verlauf-icon-knopf:disabled {
+  opacity: 0.5;
+  background: var(--fm-off-bg);
+  color: var(--fm-text-muted);
+  border-color: var(--fm-border);
+}
+.fm-btn:disabled:hover,
+.fm-verlauf-icon-knopf:disabled:hover {
+  background: var(--fm-off-bg);
+  color: var(--fm-text-muted);
+  border-color: var(--fm-border);
 }
 
 .fm-btn:hover {
@@ -2894,7 +3478,6 @@ code + .fm-btn-icon {
 .fm-btn:disabled:hover {
   background: var(--fm-off-bg);
   color: var(--fm-text-muted);
-  cursor: not-allowed;
 }
 
 .fm-btn-sekundaer {
@@ -2986,7 +3569,6 @@ code + .fm-btn-icon {
   color: var(--fm-text);
   font-size: 12px;
   line-height: 1;
-  cursor: pointer;
   transition: background var(--fm-trans), opacity var(--fm-trans);
 }
 
@@ -3032,6 +3614,54 @@ code + .fm-btn-icon {
 
 .fm-btn-icon-aktion.fm-btn-loeschen:hover {
   opacity: 0.8;
+}
+
+/* Teilen-Button einer Listenzeile mit bestehender Freigabe (Dashboards,
+   Systemschemata): dieselbe Markierung wie in der Vollansicht. Allein
+   verliert .fm-verlauf-icon-knopf-freigabe-aktiv gegen die spaeter
+   stehende .fm-btn-icon-aktion - gleiche Spezifitaet. */
+.fm-btn-icon-aktion.fm-verlauf-icon-knopf-freigabe-aktiv,
+.fm-btn-icon-aktion.fm-verlauf-icon-knopf-freigabe-aktiv:hover {
+  background: var(--fm-danger);
+  border-color: var(--fm-danger);
+  color: var(--fm-accent-text);
+}
+.fm-btn-icon-aktion.fm-verlauf-icon-knopf-freigabe-aktiv:hover {
+  opacity: 0.88;
+}
+
+/* "Alle Freigaben loeschen" (Reiter Charts): quadratischer Icon-Knopf, VOLL
+   rot gefuellt statt sanft getoent wie .fm-btn-loeschen oben - Nutzerwunsch,
+   bewusst staerker als ein zeilenweiser Loeschen-Knopf, weil er ALLE
+   Freigaben eines Bereichs auf einmal entfernt. Dieselbe Farbsprache wie
+   .fm-btn-danger. Groesse 39x39px - exakt die gemessene Hoehe von .fm-btn
+   (Schriftgroesse 14px * body-Zeilenhoehe 1.5 = 21px + Polsterung 2x8px +
+   Rand 2x1px = 39px), damit er genau so hoch ist wie "Reihenfolge
+   festlegen" daneben, aber quadratisch statt textbreit (Nutzerkorrektur -
+   die kompakte 24px-Fassung .fm-btn-icon-aktion war zu klein). */
+.fm-charts-alle-freigaben-loeschen {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 39px;
+  height: 39px;
+  padding: 0;
+  border-radius: var(--fm-radius-sm);
+  background: var(--fm-danger);
+  border: 1px solid var(--fm-danger);
+  color: var(--fm-accent-text);
+  transition: background var(--fm-trans), opacity var(--fm-trans);
+}
+.fm-charts-alle-freigaben-loeschen svg {
+  width: 16px;
+  height: 16px;
+}
+.fm-charts-alle-freigaben-loeschen:hover {
+  background: var(--fm-danger);
+  opacity: 0.88;
+}
+.fm-charts-alle-freigaben-loeschen[hidden] {
+  display: none;
 }
 
 /* Quittieren: dieselbe gruene Akzentfarbe wie ein "ok"-Zustand
@@ -3110,7 +3740,6 @@ code + .fm-btn-icon {
   color: var(--fm-text);
   font: inherit;
   text-align: left;
-  cursor: pointer;
 }
 
 .fm-nb-standort-vorschlag:hover,
@@ -3138,7 +3767,9 @@ code + .fm-btn-icon {
 #projekt-custom-tabelle .fm-btn-icon-aktion,
 #standort-tabelle .fm-btn-icon-aktion,
 #nutzer-tabelle .fm-btn-icon-aktion,
-#ms-verwaltung-tabelle .fm-btn-icon-aktion {
+#ms-verwaltung-tabelle .fm-btn-icon-aktion,
+#dashboards-tabelle .fm-btn-icon-aktion,
+#schemata-tabelle .fm-btn-icon-aktion {
   width: 30px;
   height: 30px;
 }
@@ -3148,7 +3779,9 @@ code + .fm-btn-icon {
 #projekt-custom-tabelle .fm-btn-icon-aktion svg,
 #standort-tabelle .fm-btn-icon-aktion svg,
 #nutzer-tabelle .fm-btn-icon-aktion svg,
-#ms-verwaltung-tabelle .fm-btn-icon-aktion svg {
+#ms-verwaltung-tabelle .fm-btn-icon-aktion svg,
+#dashboards-tabelle .fm-btn-icon-aktion svg,
+#schemata-tabelle .fm-btn-icon-aktion svg {
   width: 18px;
   height: 18px;
 }
@@ -3330,8 +3963,10 @@ code + .fm-btn-icon {
 .fm-devicebaum-toggle {
   background: none;
   border: none;
-  cursor: pointer;
-  font-size: 13px;
+  /* Nutzerwunsch 2026-09-22: groesser, in der gesamten WebUI (vorher 13px,
+     nur im Reiter "Systemwerte" auf 18px angehoben - jetzt einheitlich
+     hier, die dortige Sonderregel ist damit entfallen). */
+  font-size: 18px;
   padding: 2px 5px;
   color: inherit;
   line-height: 1;
@@ -3364,10 +3999,8 @@ code + .fm-btn-icon {
 
 /* Die ganze Zeile ist klickbar, nicht nur der kleine Pfeil (Nutzerwunsch:
    der Baum soll deutlich erkennbar aufklappbar sein) - initDeviceTree()
-   (fm.js) bindet den Klick auf data-hat-kinder-Zeilen. */
-.fm-devicebaum-zeile[data-hat-kinder] {
-  cursor: pointer;
-}
+   (fm.js) bindet den Klick auf data-hat-kinder-Zeilen. Erkennbar ist das an
+   der :hover-Faerbung darunter, nicht am Mauszeiger. */
 .fm-devicebaum-zeile[data-hat-kinder]:hover {
   background: var(--fm-accent-soft);
 }
@@ -3428,7 +4061,6 @@ code + .fm-btn-icon {
    hat - auf der eigenstaendigen Download-Datei (kein JS dort) bleiben
    Ueberschriften schlicht Ueberschriften, ohne Klick-Optik. */
 .dk-doc .dk-abschnitt-kopf {
-  cursor: pointer;
   user-select: none;
 }
 .dk-doc .dk-abschnitt-kopf::before {
@@ -3501,6 +4133,198 @@ code + .fm-btn-icon {
   color: var(--fm-text-muted);
 }
 
+/* ---------- Reiter "Charts" (Auswahl der Werte, charts-auswahl.js) ---------- */
+.fm-charts-werkzeug { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin: 12px 0; }
+.fm-charts-werkzeug-links, .fm-charts-werkzeug-rechts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fm-charts-werkzeug-rechts { margin-left: auto; justify-content: flex-end; }
+/* Seit 2026-10-01 ein ganzer Satz ("Aktuell: 12 von 15 Werten an diesem
+   Standort aktiv.") statt "12 von 15" - darf deshalb umbrechen. */
+.fm-charts-zaehler { min-width: 0; }
+.fm-col-aktiv { width: 1%; }
+.fm-charts-modal-reserve { min-height: 56px; }
+.fm-modal-aktion-zeile.fm-modal-aktion-primaer { color: var(--fm-accent-text); background: var(--fm-accent); border-bottom: none; }
+.fm-modal-aktion-zeile.fm-modal-aktion-primaer:hover { background: var(--fm-accent-strong); }
+.fm-charts-wert { white-space: nowrap; text-align: right; }
+.fm-charts-meldung:empty { display: none; }
+.fm-charts-hinweis { color: var(--fm-text-muted); font-size: .9rem; margin: .5rem 0; }
+/* "Mehr laden" unter der Tabelle: Zaehler, Knopf und der Hinweis, den
+   Filter enger zu setzen - untereinander und linksbuendig, damit der Knopf
+   nicht zwischen zwei Saetzen verschwindet. */
+.fm-charts-mehr { margin-top: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+/* Ohne diese Regel gewinnt das eigene display:flex gegen die Browser-Vorgabe
+   [hidden]{display:none} - gleiche Spezifitaet, und eine Autorenregel schlaegt
+   die Vorgabe (dasselbe Muster wie .fm-btn-icon-aktion[hidden] weiter oben).
+   Der Block ist anfangs hidden, also faellt das sofort auf. */
+.fm-charts-mehr[hidden] { display: none; }
+/* Derselbe Fall fuer den Knopf selbst (.fm-btn setzt display:inline-block):
+   er wird ausgeblendet, sobald alles geladen ist, der Zaehler daneben bleibt. */
+.fm-charts-mehr .fm-btn[hidden] { display: none; }
+.fm-charts-mehr p { margin: 0; }
+/* Wertspalte ohne Messwert: "Nicht lesbar", gedaempft wie jeder Hinweistext.
+   "Kann bis zu 1 Minute dauern"/"Dauert bis zu 3 Minuten" stehen seit
+   2026-09-22 nur noch im title (Tooltip) des Anfordern-Knopfes, nicht mehr
+   als eigener Satz in der Zelle - deshalb keine .fm-charts-wert-hinweis-
+   Regel mehr. */
+.fm-charts-wert-leer { color: var(--fm-text-muted); }
+/* Der Anfordern-Knopf folgt der groesseren 30px/18px-Fassung der uebrigen
+   Tabellen-Symbolknoepfe (Backup-, Projekt-, Nutzertabelle), nicht der
+   kompakten 24px-Vorgabe. Keine cursor-Regel: der Mauszeiger bleibt ueberall
+   der Standardzeiger. */
+/* Nutzerwunsch 2026-09-22: Bezeichnung und Beschreibung gleich breit - ohne
+   width richtete table-layout:auto die Spaltenbreite nach dem laengsten
+   Inhalt, und "Bezeichnung" (meist ein einzelnes Wort, der Bausteinname)
+   wurde dadurch sehr viel breiter als "Beschreibung" (oft ein ganzer Satz,
+   aber mit Leerzeichen und daher leichter umbrechbar). overflow-wrap:
+   anywhere erlaubt den Umbruch auch mitten in einem langen Wort ohne
+   Leerzeichen - sonst haette "Bezeichnung" die width-Vorgabe trotzdem
+   gesprengt. */
+#systemwerte-tabelle .fm-col-bezeichnung,
+#systemwerte-tabelle .fm-col-beschreibung {
+  width: 18%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#systemwerte-tabelle .fm-btn-icon-aktion { width: 30px; height: 30px; }
+#systemwerte-tabelle .fm-btn-icon-aktion svg { width: 18px; height: 18px; }
+/* Anfordern-Knopf, Zustand vor der Anforderung: dasselbe Zeichen wie der
+   Filter-Zuruecksetzen-Knopf (&#8634;, Meldungen.php), nur vertikal
+   gespiegelt (Nutzerwunsch 2026-09-22). Ein Schriftzeichen statt eines
+   gezeichneten SVG ist hier die Ausnahme von der sonstigen Regel - der
+   Nutzer wollte ausdruecklich genau dieses Symbol. font-size angeglichen
+   an die 18px-SVGs der uebrigen Knoepfe dieser Tabelle, sonst wirkt das
+   Zeichen im 30px-Knopf zu klein. */
+#systemwerte-tabelle .fm-icon-gespiegelt {
+  font-size: 18px;
+  transform: scaleY(-1);
+}
+/* Nutzerwunsch 2026-09-22: eine Zeile mit laufender Wertanforderung ODER
+   bereits bekanntem Wert wird gelb hervorgehoben (fm-row-warn, dasselbe
+   Token wie die anderen Status-Zeilen - siehe
+   charts-auswahl.js::wertFarbeSetzen()). Traegt dieselbe Zeile zugleich
+   fm-row-ok (aktiv/ausgewaehlt), soll Gruen gewinnen. Die
+   allgemeine Regel weiter oben (.fm-table tbody tr.fm-row-warn) steht dort
+   NACH .fm-row-ok und würde sonst gelb gewinnen - hier reicht die
+   ID-Spezifitaet, unabhaengig von der Reihenfolge im Stylesheet. */
+#systemwerte-tabelle tbody tr.fm-row-ok {
+  background: var(--fm-accent-soft);
+}
+/* Baustein-Baum (Nutzerwunsch 2026-09-22): oberste Ebene ist der Baustein,
+   Aufklappen zeigt seine Ausgaenge als Kindzeilen darunter - dieselbe
+   Aufklapp-Optik wie der Geraetebaum (fm-devicebaum-*, miniserver.php),
+   hier aber selbst verkabelt (charts-auswahl.js), nicht ueber
+   initDeviceTree() (nur zwei Ebenen, kein data-tiefe noetig).
+   Erkennbar ist das Aufklappen an der :hover-Faerbung, nicht am
+   Mauszeiger - der bleibt in dieser Oberflaeche ueberall der Standardzeiger
+   (Nutzerwunsch 2026-09-24). Frueher stand hier eine cursor-Regel: die Zeile hat sonst
+   kein Bedienelement (die Checkbox ist disabled), das Aufklappen IST die
+   einzige Wirkung eines Klicks. */
+/* Zweiter Fund zum selben Nutzerkorrektur-Thema ("beim Anklicken der
+   Zeile ... faerbt sich diese immer noch gruen"): NICHT nur die inzwischen
+   entfernte eigene :hover-Regel dieser Zeile war die Ursache, sondern auch
+   die GENERISCHE ".fm-table tbody tr:hover" (fm.css, gilt fuer jede
+   Tabelle der WebUI) - ihr Hintergrund ist var(--fm-off-bg), im
+   Dunkelmodus #1b2921, ebenso gruenstichig wie var(--fm-accent-soft) bei
+   fm-row-ok. Explizit auf "transparent" zurueckgesetzt, nur fuer die
+   Bausteinzeile: Kind- und flache Zeilen behalten den generischen
+   Hover-Hinweis, dort ist er nicht mit einer Aktivierung zu verwechseln. */
+#systemwerte-tabelle tbody tr.fm-baustein-zeile:hover { background: transparent; }
+/* Kindzeilen (Ausgaenge): die befuellten Spalten (Ausgang, Wert) ruecken
+   sichtbar ein, alle anderen Zellen bleiben leer (charts-auswahl.js,
+   ausgangsZeileErzeugen()). KEIN eigener Hintergrund (Nutzerkorrektur 2026-09-22:
+   --fm-off-bg ist im Dunkelmodus #1b2921 - deutlich gruenstichig und liess
+   beim Aufklappen ALLE Ausgaenge eines Bausteins gruen erscheinen, nicht
+   nur den tatsaechlich aktiven. Farbe bleibt allein fm-row-ok (echte
+   Aktivierung) und fm-row-warn (bekannter/angeforderter Wert)
+   vorbehalten - das Aufklappen selbst faerbt nichts. */
+#systemwerte-tabelle tbody tr.fm-baustein-kind .fm-baustein-einzug { padding-left: 2rem; }
+/* Kindzeile, Spalte Bezeichnung: wiederholt den Bausteinnamen mit einem
+   gezeichneten Pfeil davor (Nutzerwunsch 2026-09-22). Flexbox statt eines
+   haengenden Einzugs (padding-left/text-indent, zwei fruehere Versuche):
+   align-items: center zentriert Pfeil und Text nach ihrer tatsaechlichen
+   Boxhoehe, nicht nach der Schrift-Grundlinie - das sass trotz
+   vertical-align: middle weiterhin zu tief (Nutzerkorrektur: "der Pfeil
+   haengt immer noch zu tief"). Der Zeilenumbruch des Textteils bleibt
+   dabei automatisch auf dessen eigene, schmalere Flex-Box beschraenkt -
+   ohne einen fest gewaehlten Einzugswert, der die zweite Zeile zuvor zu
+   weit nach rechts geschoben hatte. */
+#systemwerte-tabelle .fm-baustein-name-kind-reihe {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#systemwerte-tabelle .fm-baustein-pfeil-zeichen {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+}
+/* min-width: 0 erlaubt dem Textteil, innerhalb seiner eigenen (schmaleren)
+   Flex-Box umzubrechen, statt sich auf die Breite des laengsten
+   unteilbaren Worts aufzublaehen (Standard-Flex-Verhalten ohne diese
+   Regel) und damit die Zelle zu sprengen. */
+#systemwerte-tabelle .fm-baustein-name-kind-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#systemwerte-tabelle .fm-baustein-pfeil-zeichen svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+/* Die Checkbox des Bausteins ist nie selbst bedienbar (disabled, siehe
+   baustainZeileErzeugen()) - sie zeigt nur an, ob IRGENDEIN Ausgang aktiv
+   ist, und tut das in Hellblau statt der normalen Akzentfarbe, damit sie
+   sich sichtbar von einer echten, direkten Aktivierung unterscheidet
+   (Nutzerwunsch 2026-09-22). accent-color ist die einzige breit
+   unterstuetzte Art, die Fuellfarbe einer nativen Checkbox zu aendern. */
+#systemwerte-tabelle .fm-checkbox-abgeleitet { accent-color: var(--fm-info); }
+/* Die Grenzen-Box (nur Enterprise, nur Inhaber): drei Zahlenfelder und zwei
+   Knoepfe, von charts-auswahl.js unter die Tabelle gehaengt. Sie hatte bis
+   2026-09-21 ueberhaupt keine Regel - Beschriftung und Feld klebten
+   aneinander, und auf einem schmalen Bildschirm stand alles in einer Zeile.
+   Reines Layout, Farben nur ueber Tokens, keine cursor-Regel (der
+   Mauszeiger bleibt ueberall der Standardzeiger). flex-wrap statt fester
+   Breiten: Auf dem Handy rutschen die Felder von selbst untereinander,
+   ohne eigene Media Query - eine Pixelbreite hier wuerde im
+   Spalten-Umbruch zur Mindesthoehe. */
+.fm-charts-grenzen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 16px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--fm-border);
+}
+/* Die Ueberschrift nimmt die volle Breite, damit die Felder darunter beginnen. */
+.fm-charts-grenzen h4 {
+  flex: 1 0 100%;
+  margin: 0;
+}
+/* Beschriftung ueber dem Feld: Die drei Beschriftungen sind verschieden lang,
+   nebeneinander staende keine Feldkante unter der anderen. */
+.fm-charts-grenze {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.fm-charts-grenze span {
+  color: var(--fm-text-muted);
+  font-size: .85rem;
+}
+.fm-charts-grenze input {
+  width: 9em;
+  max-width: 100%;
+}
+/* Auf dem Handy passen Aktiv, Baustein, Ausgang und Wert nur mit engerem
+   Zellenrand ohne seitlichen Bildlauf in die Tabelle (gemessen bei 390 px:
+   347 px Tabelle in 302 px Behaelter; der ID-Selektor gewinnt gegen
+   ".fm-table td"). */
+@media (max-width: 640px) {
+  #systemwerte-tabelle th,
+  #systemwerte-tabelle td { padding-left: 4px; padding-right: 4px; }
+}
+
 /* ---------- Formulare: schmale Bildschirme ----------
    Dieser Block MUSS ganz am Dateiende stehen, nicht direkt hinter der
    Kopfzeile, wo er lange stand. Grund (per Chrome-DevTools an der echten
@@ -3517,7 +4341,14 @@ code + .fm-btn-icon {
    folgen, die das erneut ueberschreibt. */
 @media (max-width: 640px) {
   .fm-main { padding: 16px; }
+  .fm-version { padding: 0 16px 12px; }
   .fm-head { padding: 10px 16px; }
+  /* Mailadresse, Rolle, Sprache, Theme und Abmelden passten bei 390 px nicht
+     in eine Zeile - die Benutzerzeile ragte ~20 px hinaus, und JEDE Seite
+     scrollte waagrecht. Jetzt darf sie umbrechen, und eine lange Adresse
+     bricht notfalls in sich. */
+  .fm-head-user { flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; }
+  .fm-user-email, .fm-user-email-knopf { overflow-wrap: anywhere; text-align: left; }
   .fm-form-row { flex-direction: column; align-items: stretch; gap: 10px; }
   .fm-form-label { flex-direction: column; align-items: stretch; gap: 4px; flex-basis: auto; }
   /* Auf schmalen Bildschirmen steht die Beschriftung UEBER dem Feld statt
@@ -3525,6 +4356,11 @@ code + .fm-btn-icon {
      Entsprechung mehr. */
   .fm-form-label + .fm-form-help { margin: 0; }
   .fm-form-label-text { flex-basis: auto; }
+  /* Die schmalere Spalte der Dashboard-Popups (s.o.) muss hier ausdruecklich
+     zurueckgenommen werden: ihr Klassenselektor ist spezifischer als die
+     Zeile darueber und gewinnt sonst auch auf dem Handy - die Beschriftung
+     stuende dann neben dem Feld statt darueber. */
+  .fm-dashboard-modal .fm-form-label-text { flex-basis: auto; }
   /* "flex: 1 1 200px" auf .fm-form-control (s.u.) ist eine Breiten-Vorgabe
      fuer die Desktop-Zeile (.fm-form-label als row). Sobald .fm-form-label
      hier auf "column" kippt, ist die Hauptachse senkrecht - dieselbe 200px-
@@ -3608,7 +4444,6 @@ code + .fm-btn-icon {
   border-radius: 8px;
   padding: 24px;
   text-align: center;
-  cursor: pointer;
 }
 .fm-dropzone-aktiv {
   border-color: var(--fm-accent);
@@ -3627,6 +4462,43 @@ code + .fm-btn-icon {
   background: var(--fm-accent);
   transition: width 0.2s ease;
 }
+
+/* Reiter "Updates" (Spec 2026-09-28-server-updates, Abschnitt 7). */
+.fm-update h3 { margin: 24px 0 8px; }
+.fm-update h3:first-of-type { margin-top: 0; }
+/* Abschnitte wie in den anderen Reitern: die Luft kommt vom <hr> (32px
+   oben und unten), die Ueberschrift darunter setzt keine eigene dazu. */
+.fm-update hr + h3 { margin-top: 0; }
+.fm-update-marke {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  background: var(--fm-off-bg);
+  color: var(--fm-text-muted);
+}
+/* Voraussetzungen: der Statuspunkt ersetzt den Aufzaehlungspunkt. */
+.fm-update-vor { margin: 0 0 8px; padding: 0; list-style: none; }
+.fm-update-vor li { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.fm-update-vor .fm-status-punkt { flex: none; }
+.fm-update-knoepfe { display: flex; justify-content: center; gap: 8px; margin: 12px 0; }
+/* .fm-btn setzt ein eigenes display - ohne diese spezifischere Regel
+   bliebe ein per hidden verborgener Knopf sichtbar. */
+.fm-update-knoepfe [hidden] { display: none; }
+/* Geprueftes Paket: gestrichelter Kasten wie die Upload-Flaeche, darin
+   Haken und Dateiname. display:flex schluege sonst das hidden-Attribut. */
+.fm-update-bereit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.fm-update-bereit[hidden] { display: none; }
+.fm-update-bereit .fm-status-punkt { flex: none; }
+.fm-update-bereit-version { color: var(--fm-text-muted); font-size: 13px; }
 
 /* Abstand zwischen den Abschnitten des Projekt-Reiters (Nutzerwunsch
    2026-09-13: sichtbarer Abstand nach der automatischen Tabelle vor
@@ -3741,14 +4613,9 @@ code + .fm-btn-icon {
   gap: 6px;
   font-size: 12px;
   color: var(--fm-text-muted);
-  cursor: pointer;
 }
 .fm-vault-neuer-tab input {
   margin: 0;
-  /* Ein Ankreuzfeld ist fuer input:read-only "schreibgeschuetzt" und bekaeme sonst
-     Sperr-Zeiger und graue Flaeche - hier ist es bedienbar. */
-  cursor: pointer;
-  background: none;
 }
 /* Kennwortfeld im Popup: Auge rechts neben dem Feld. */
 .fm-vault-einrichten-form .fm-form-control {
@@ -3819,10 +4686,7 @@ code + .fm-btn-icon {
 .fm-vault-kein {
   margin-top: 14px;
 }
-/* Ueberschrift ohne vorangehende Trennlinie (Standort Management, keine offenen Codes). */
-.fm-form-row.fm-form-row-ohne-linie {
-  border-bottom: none;
-}
+/* Abstand vor "Vorhandene Standorte" (Standort Management). */
 .fm-titel-abstand {
   margin-top: 28px;
 }
@@ -3839,6 +4703,75 @@ code + .fm-btn-icon {
   display: none;
 }
 
+/* ---------- Banner "Neue Bausteindaten" (Ui\ElementBanner) ----------
+
+   Ein Streifen zwischen Kopfzeile und Inhalt, kein Popup (Spec
+   2026-09-21-elementdatei, Abschnitt 6). Bewusst KEINE .fm-banner-Klasse:
+   die bekommt von initDismissableBanners() (fm.js) ein X, das den Streifen
+   ersatzlos entfernt - hier waere das ein drittes, stilles "Nein", das
+   nichts vermerkt.
+
+   Der Streifen liegt ausserhalb von .fm-main, zieht sich also ueber die
+   volle Breite; der Inhalt darin bekommt dieselbe Hoechstbreite und
+   dieselben Innenabstaende wie .fm-main, damit Text und Seite fluchten.
+   Steht VOR dem mobilen Formular-Block am Dateiende (siehe dort). */
+.fm-elemente-streifen {
+  background: var(--fm-info-bg);
+  border-bottom: 1px solid var(--fm-info);
+  transition: background var(--fm-trans), border-color var(--fm-trans);
+}
+
+.fm-elemente-banner {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 12px 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  color: var(--fm-text);
+}
+
+/* flex-basis 320px mit Umbruch: auf einem breiten Bildschirm stehen Text und
+   Knoepfe nebeneinander, unterhalb von rund 520px rutschen die Knoepfe unter
+   den Text. Die Hauptachse bleibt dabei immer waagerecht (kein "column"),
+   die Basis wird also nie zur Mindesthoehe. */
+.fm-elemente-banner-text {
+  margin: 0;
+  flex: 1 1 320px;
+  font-size: 14px;
+}
+
+.fm-elemente-banner-knoepfe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.fm-elemente-banner-meldung {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--fm-danger);
+  font-size: 13px;
+}
+
+/* Eine eigene display-Regel schlaegt das eingebaute [hidden] des Browsers bei
+   gleicher Spezifitaet - ohne diese Gegenregel bliebe die Fehlermeldung
+   sichtbar, obwohl das Skript hidden setzt. */
+.fm-elemente-banner-meldung[hidden] {
+  display: none;
+}
+
+/* Derselbe Umbruchpunkt und dieselben Raender wie .fm-main auf schmalen
+   Bildschirmen (max-width: 640px, weiter oben) - zwei verschiedene Punkte
+   ergaeben einen Bereich, in dem der Streifen breiter einrueckt als der
+   Inhalt darunter. */
+@media (max-width: 640px) {
+  .fm-elemente-banner { padding: 12px 16px; }
+}
+/* Ende Banner "Neue Bausteindaten" */
+
 /* Tresor-Popups auf schmalen Bildschirmen: Beschriftung steht ueber dem Feld
    (siehe Formular-Block oben), also entfaellt auch der Einzug des Knopfes.
    Steht am Dateiende, damit keine gleich spezifische Basisregel danach folgt. */
@@ -3850,4 +4783,1749 @@ code + .fm-btn-icon {
   .fm-vault-einrichten-karte { padding-left: 16px; padding-right: 16px; }
   .fm-vault-einrichten-karte { --fm-vault-reserve: 104px; }
   .fm-vault-einrichten-form .fm-eingabe-mit-status input { font-size: 13px; padding-right: 34px; }
+}
+
+/* ---- Dashboards (Reiter "Dashboards" und Vollansicht, dashboard.js/
+   dashboard-liste.js) -------------------------------------------------- */
+.fm-dashboard-kopf { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.fm-dashboard-werkzeug { display: flex; gap: 8px; align-items: center; }
+
+/* dashboard.js blendet "Kachel hinzufuegen" auf schmalen Geraeten aus (dort
+   ist das Raster fest, ein Speichern waere ohnehin gesperrt). Das hidden-
+   Attribut allein reicht dafuer NICHT: .fm-btn setzt display: inline-block,
+   und eine Autorenregel schlaegt die [hidden]-Regel des Browsers bei
+   gleicher Spezifitaet. Ohne diese Zeile bliebe der Knopf sichtbar und
+   reagierte auf nichts. */
+.fm-dashboard-werkzeug .fm-btn[hidden] { display: none; }
+
+/* .fm-dashboard-meldung und .fm-dashboard-hinweis bekommen ABSICHTLICH KEIN
+   eigenes display: beide werden ausschliesslich ueber das hidden-Attribut
+   gezeigt/versteckt (dashboard.js: meldung() setzt m.hidden; der Schmal-
+   Hinweis data-db="schmal" ebenso) - NICHT ueber :empty wie .fm-charts-
+   meldung. Ein eigenes display auf einer dieser beiden Klassen haette
+   dieselbe Spezifitaet wie die eingebaute Browser-Regel [hidden]{display:
+   none} und gewinnt als spaetere Autorenregel - das Element liesse sich
+   dann per JS nicht mehr verstecken (dasselbe Muster wie schon bei
+   .fm-form-label[hidden] und .fm-elemente-banner-meldung[hidden] weiter
+   oben gefunden). Braucht eine der beiden Klassen doch einmal ein display,
+   gehoert eine zusaetzliche .klasse[hidden] { display: none; }-Regel
+   daneben, nie ein display auf der Klasse selbst. */
+.fm-dashboard-hinweis { color: var(--fm-text-muted); }
+
+/* KEINE eigene Hoehe hier. Gridstack setzt auf dieses Element (== .grid-
+   stack-item-content) top UND bottom auf den Randabstand; daraus ergibt
+   sich die Hoehe von selbst. Ein zusaetzliches height: 100% stand hier bis
+   2026-09-24 und war ein echter Fehler: Bei einem absolut positionierten
+   Element gewinnt height gegen bottom, die Karte wurde also so hoch wie die
+   GANZE Kachel und begann trotzdem 8px weiter unten. Gemessen: 400 statt
+   384 Pixel, die Karte ragte 16px unter den Groessen-Anfasser (und ueber
+   ihre Kachel hinaus in die naechste Zeile). Der Anfasser sass dadurch
+   scheinbar "zwanzig Pixel zu hoch" - er sass richtig, die Karte war zu
+   gross. */
+.fm-dashboard-kachel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--fm-card-bg);
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius);
+}
+/* KEIN eigenes position hier: gridstack setzt auf .grid-stack-item-content
+   (== dieses Element, siehe die grid-stack-item-content-fm-dashboard-
+   kachel-Zeile in dashboard.php) bereits position: absolute, ueber die
+   Regel ".grid-stack > .grid-stack-item > .grid-stack-item-content" in
+   gridstack-12.4.0.min.css - drei Klassenstufen schlagen jede einstufige
+   Regel hier ohnehin. Das reicht bereits als Anker fuer den absolut
+   positionierten Weg-Knopf unten. Aus demselben Grund bleibt "overflow:
+   hidden" oben ohne Wirkung auf overflow-y (gridstack setzt dort explizit
+   overflow-y: auto mit hoeherer Spezifitaet) - unschaedlich, weil der
+   Chartkasten unten (min-height: 0, flex: 1 1 auto) ohnehin exakt in die
+   Kachel passt und normalerweise nichts zum Scrollen uebrig bleibt.
+   Absichtlich nicht mit einer hoeher spezifischen Regel erzwungen, um
+   gridstacks eigene Groessensteuerung nicht zu unterlaufen. */
+
+/* Kopf einer Kachel: links der Name, rechts der zuletzt gemessene Wert
+   (dashboard.js, .fm-verlauf-wert - dieselbe Klasse wie auf der Chart-Karte
+   im Reiter "Charts" und in der Verlaufskachel der Geraeteseite).
+   Rechts bleiben 30px frei: das Entfernen-Kreuz sitzt im Bearbeitungsmodus
+   absolut positioniert bei top/right 6px und 24px breit - ohne den Platz
+   laege es ueber dem Wert. Ein einheitlicher Abstand statt zweier Faelle,
+   damit der Kopf beim Umschalten des Modus nicht springt. */
+.fm-dashboard-kachel-titel {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 30px 6px 10px;
+  font-weight: 600;
+  font-size: .9em;
+}
+
+/* Die Ellipse sitzt am Namen, nicht am Flex-Container - dort haette sie
+   keine Wirkung, und der Wert rechts wuerde vom langen Namen verdraengt. */
+.fm-dashboard-kachel-name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fm-dashboard-kachel-titel .fm-verlauf-wert { flex: 0 0 auto; }
+
+/* Der Chart braucht eine echte Hoehe - ohne min-height: 0 wuerde der
+   Flex-Kindkasten seine Inhaltshoehe behalten und ueber die Kachel
+   hinauswachsen (dieselbe Falle wie bei flex-basis, siehe Memory). */
+.fm-dashboard-kachel-chart { flex: 1 1 auto; min-height: 0; }
+.fm-dashboard-kachel-fehlt { padding: 10px; color: var(--fm-text-muted); }
+
+/* Kreuz zum Entfernen einer Kachel (dashboard.js: wegKnopf()) - oben
+   rechts in der Kachel, vom Skript nur im Bearbeitungsmodus angehaengt.
+   Gleiche 24px/14px-Symbolgroesse wie .fm-btn-icon-aktion, aber
+   eigenstaendig statt darauf aufgesetzt, weil sie absolut positioniert
+   werden muss (siehe Kommentar bei .fm-dashboard-kachel oben). */
+.fm-dashboard-kachel-weg {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius-sm);
+  background: var(--fm-card-bg);
+  color: var(--fm-text);
+}
+.fm-dashboard-kachel-weg svg { width: 14px; height: 14px; }
+.fm-dashboard-kachel-weg:hover { background: var(--fm-off-bg); }
+
+/* Zahnrad "Kachel einstellen" - links neben dem Kreuz, gleiche Groesse.
+   Der Abstand rechts (6px Rand + 24px Kreuz + 6px Luecke) haelt beide
+   Knoepfe auseinander; das Loeschen soll dort bleiben, wo es der Partner
+   schon kennt, damit ein Fehlgriff nicht loescht. */
+.fm-dashboard-kachel-konfig {
+  position: absolute;
+  top: 6px;
+  right: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius-sm);
+  background: var(--fm-card-bg);
+}
+.fm-dashboard-kachel-konfig svg { width: 14px; height: 14px; }
+.fm-dashboard-kachel-konfig:hover { background: var(--fm-off-bg); }
+
+/* Die Listen-Meldung im Reiter "Dashboards" (dashboard-liste.js) zeigt
+   ausschliesslich Fehlertexte - meldungZeigen() kennt anders als
+   charts-auswahl.js keinen Erfolgsfall und schaltet nie auf eine
+   .fm-banner-info-Farbe um. Deshalb hier fest die Fehlerfarbe statt einer
+   per JS umgeschalteten Klasse. .fm-charts-meldung selbst (liefert
+   display:none bei :empty, weiter oben) bleibt dabei unveraendert - sonst
+   zoege das auch den Reiter "Systemwerte" mit. */
+.fm-dashboards-meldung {
+  border-left: 3px solid var(--fm-danger);
+  background: var(--fm-danger-bg);
+  border-radius: var(--fm-radius);
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+
+/* ---- Gridstack: eigene Mauszeiger neutralisieren ---------------------- */
+/*
+ * gridstack-12.4.0.min.css bringt acht cursor-Regeln fuer seine
+ * Groessen-Anfasser mit (n/e/s/w und die vier Ecken). In dieser Oberflaeche
+ * aendert sich der Mauszeiger nirgends (Nutzerwunsch 2026-09-24) - auch
+ * nicht durch eine Fremdbibliothek.
+ *
+ * Die EINZIGE Ausnahme steht im naechsten Abschnitt: das Dashboard im
+ * Bearbeitungsmodus. Dort ist der Zeiger die Ankuendigung der Geste, und
+ * die Regeln dort sind spezifischer als diese hier.
+ *
+ * Warum hier und mit !important, beides ausnahmsweise:
+ * Die Vendor-Datei bleibt unangetastet, damit sie Byte fuer Byte dem
+ * entspricht, was unter der dokumentierten URL liegt (siehe
+ * README-gridstack.md) - eine Aenderung darin waere beim naechsten
+ * Versionswechsel still wieder da. Und Layout::head() gibt fm.css VOR dem
+ * $extraHead der Seite aus, die Gridstack-Datei laedt also spaeter; ohne
+ * !important gewaenne sie bei gleicher Spezifitaet.
+ */
+.grid-stack .ui-resizable-handle,
+.grid-stack .ui-resizable-n,
+.grid-stack .ui-resizable-e,
+.grid-stack .ui-resizable-s,
+.grid-stack .ui-resizable-w,
+.grid-stack .ui-resizable-ne,
+.grid-stack .ui-resizable-se,
+.grid-stack .ui-resizable-sw,
+.grid-stack .ui-resizable-nw {
+  cursor: auto !important;
+}
+
+/* ---- Bearbeitungsmodus: Rahmen und Mauszeiger ------------------------ */
+/*
+ * Solange der Stift gruen ist, traegt JEDE Kachel einen BLAUEN Rahmen von
+ * 2pt: die Antwort auf "was kann ich hier tun", sichtbar am ganzen Raster
+ * und nicht erst beim Ueberfahren - auf einem Tablet gibt es kein
+ * Ueberfahren.
+ *
+ * Blau und 2pt, nicht mehr gestrichelt und gruen (Nutzerwunsch
+ * 2026-09-27): Das Systemschema zeichnet ein gewaehltes Element genau so
+ * (.fm-schema-el-gewaehlt), und zwei Bearbeitungsmodi derselben Oberflaeche
+ * sollen gleich aussehen. --fm-info ist derselbe Token wie dort - in hell
+ * UND dunkel definiert, ein eigener haette im Dunkelmodus nachgepflegt
+ * werden muessen.
+ *
+ * Technisch ein outline, kein border: Ein breiterer border verschoebe den
+ * Inhalt um 1,67 px nach innen (box-sizing: border-box haelt nur das
+ * Aussenmass). outline-offset: -2pt legt die Linie von innen genau auf die
+ * Kante und verdeckt dabei den grauen 1-px-Rahmen der Kachel vollstaendig -
+ * ohne den Versatz stuenden zwei Rahmen uebereinander, innen grau, aussen
+ * blau. Das overflow: hidden der Kachel schneidet sie nicht ab: eine
+ * outline gehoert dem Element, nicht seinem Inhalt.
+ */
+.fm-dashboard-bearbeiten .fm-dashboard-kachel {
+  outline: 2pt solid var(--fm-info);
+  outline-offset: -2pt;
+}
+
+/*
+ * Wo genau man anfasst, sagt der Mauszeiger - die EINZIGE Stelle dieser
+ * Oberflaeche, an der er sich aendert (Nutzerentscheidung 2026-09-24, siehe
+ * den Block "Gridstack: eigene Mauszeiger neutralisieren" oben). Ein
+ * gezeichnetes Griff-Symbol in der Ecke stand vorher hier und wurde
+ * verworfen: Es lag auf dem Diagramm und verdeckte es.
+ *
+ * Die Ausnahme ist eng gefasst - sie gilt nur im Bearbeitungsmodus, nur auf
+ * einem Dashboard, und nur fuer die zwei Gesten, die es dort gibt:
+ * schieben (Hand) und Groesse aendern (Doppelpfeil in der Ecke).
+ */
+/*
+ * "pointer", NICHT "grab" - und das ist der Unterschied zwischen einer
+ * Systemhand und einer gemalten:
+ *
+ * Windows kennt keinen Cursor "offene Hand". Fuer "grab"/"grabbing" zeichnet
+ * Chrome deshalb eine eigene Bitmap, und die kam auf dem Rechner des Nutzers
+ * als weisse Flaeche ohne Umriss an. "pointer" dagegen bildet Chrome auf den
+ * Systemcursor IDC_HAND ab - dieselbe Hand, die jede andere Anwendung zeigt,
+ * in der Skalierung und dem Cursorschema des Betreibers.
+ *
+ * Ein selbst gezeichnetes SVG war der Zwischenschritt und ist wieder raus:
+ * Es hatte zwar einen Umriss, sah aber nicht aus wie die Hand, die man auf
+ * diesem System erwartet - und eine fremd aussehende Hand ist schlimmer als
+ * gar keine. Bei Symbolen IM Fenster zeichnen wir selbst; der Mauszeiger
+ * gehoert dem Betriebssystem.
+ *
+ * Kein eigener Zeiger fuer :active. Windows hat auch dafuer keinen, und
+ * "grabbing" haette dasselbe Problem wie "grab".
+ */
+.fm-dashboard-bearbeiten .grid-stack-item > .grid-stack-item-content {
+  cursor: pointer;
+}
+
+/*
+ * Der Inhalt der Kachel nimmt im Bearbeitungsmodus KEINE Mausereignisse mehr
+ * an. Drei Dinge haengen daran, alle drei gemessen:
+ *
+ * 1. echarts bleibt sonst interaktiv - der Tooltip laeuft mit dem Zeiger mit
+ *    und tauscht den halben Kachelinhalt aus, waehrend man sie schieben will.
+ * 2. zrender schreibt den Mauszeiger als INLINE-Style auf seinen Container
+ *    ('default', ueber einem anfassbaren Element 'pointer'). Ein Inline-Style
+ *    schlaegt jede Regel dieser Datei, also blieb die Hand ueber dem
+ *    Diagramm aus - und je nach Zustand stand dort irgendein anderer Zeiger.
+ * 3. Ein Element mit pointer-events: none ist nicht mehr trefferbar; der
+ *    Zeiger und das mousedown gehen an den Elternknoten, und genau der ist
+ *    Gridstacks Ziehgriff (.grid-stack-item-content).
+ *
+ * Die zwei Knoepfe bekommen die Ereignisse zurueck. Das ist keine Kosmetik:
+ * Gridstack bricht das Ziehen selbst ab, sobald der Griff auf einem input,
+ * textarea, button, select, option oder contenteditable beginnt - eine Hand
+ * ueber einem Knopf verspraeche eine Geste, die dort nicht ausgeloest wird.
+ */
+.fm-dashboard-bearbeiten .grid-stack-item > .grid-stack-item-content > * {
+  pointer-events: none;
+}
+
+.fm-dashboard-bearbeiten .grid-stack-item > .grid-stack-item-content > button {
+  pointer-events: auto;
+  cursor: auto;
+}
+
+/*
+ * Der Anfasser: Zeiger ja, Bild nein - und vor allem OHNE Gridstacks
+ * Drehung. Die ist der eigentliche Grund, warum der Doppelpfeil in der Ecke
+ * ausblieb und der Griff "nicht genau unten in der Ecke" haengt:
+ * gridstack-12.4.0.min.css dreht das 20x20-Feld mit
+ * transform: rotate(-45deg). Aus dem Quadrat wird eine Raute, und die
+ * TATSAECHLICHE untere rechte Ecke der Kachel liegt danach AUSSERHALB davon.
+ * Wer dort hinzeigt, trifft den Kachelinhalt, nicht den Anfasser - kein
+ * Zeigerwechsel, und ein Ziehen von genau dort beginnt gar nicht erst.
+ *
+ * Gridstacks eigenes Bild faellt mit weg: ein um 45 Grad gedrehter
+ * Doppelpfeil als data-URI mit fest verdrahteter Strichfarbe #666 - er
+ * folgte keinem Token, war im Dunkelmodus kaum zu sehen und stand wegen
+ * background-position:center rund zehn Pixel von der Ecke entfernt.
+ *
+ * !important nur beim Zeiger, weil die Neutralisierung weiter oben selbst
+ * mit !important arbeitet. Bild und Drehung brauchen es nicht: dieser
+ * Selektor hat drei Klassenstufen, die Vendor-Regeln zwei - das schlaegt
+ * durch, obwohl die Gridstack-Datei spaeter laedt (Layout::head() gibt
+ * fm.css VOR dem $extraHead aus). Die Vendor-Datei bleibt unangetastet,
+ * byteidentisch zur Bezugsquelle.
+ *
+ * Die Trefferflaeche waechst von Gridstacks 20x20 auf 32x32
+ * (Nutzerwunsch). Sie waechst nach oben und nach links, weil bottom und
+ * right gesetzt bleiben - die Ecke selbst verschiebt sich also nicht.
+ */
+.fm-dashboard-bearbeiten .grid-stack-item > .ui-resizable-se {
+  cursor: nwse-resize !important;
+  background-image: none;
+  transform: none;
+  width: 32px;
+  height: 32px;
+}
+
+/*
+ * Das SICHTBARE Quadrat in der Ecke (Nutzerwunsch 2026-09-27): dasselbe
+ * Bild wie am gewaehlten Element eines Systemschemas - 14 px, ausgefuellt,
+ * --fm-info, auf der Ecke zentriert (-7 px ist die halbe Kantenlaenge).
+ *
+ * Es sitzt als ::after IM Anfasser, nicht auf der Kachel: So bleibt die
+ * Trefferflaeche bei 32x32 (Nutzerwunsch von 2026-09-24, unveraendert) und
+ * das Bild ist trotzdem nur 14 px gross. Zwei getrennte Elemente waeren
+ * sonst noetig, eines zum Greifen und eines zum Ansehen, die bei jeder
+ * Groessenaenderung zusammenpassen muessten.
+ *
+ * Nur HIER, nicht an allen vier Ecken: Gridstack bietet in dieser
+ * Konfiguration allein den Griff unten rechts an (`ui-resizable-se`), und
+ * ein Quadrat ohne Geste dahinter waere ein Knopf ohne Wirkung - anders als
+ * beim Systemschema, wo alle vier Ecken ziehen.
+ *
+ * Es ragt 7 px ueber die Kachelecke hinaus, hat dort aber Platz: Gridstack
+ * laeuft mit margin: 8 (dashboard.js), zwischen zwei Kacheln liegen also
+ * 16 px. Der Zeiger bleibt der Doppelpfeil - beim Systemschema tragen die
+ * Eckquadrate ihn ebenso, das Quadrat ersetzt ihn nicht.
+ */
+.fm-dashboard-bearbeiten .grid-stack-item > .ui-resizable-se::after {
+  content: "";
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 14px;
+  height: 14px;
+  background: var(--fm-info);
+}
+
+/* Ausserhalb des Bearbeitungsmodus gibt es keinen Anfasser. Gridstack
+   blendet ihn bei setStatic(true) selbst aus (ui-resizable-disabled);
+   diese Regel ist die zweite Sperre, damit ein halb umgeschalteter Zustand
+   nichts anbietet, was gerade nicht geht. */
+.fm-dashboard:not(.fm-dashboard-bearbeiten) .grid-stack-item > .ui-resizable-handle {
+  display: none;
+}
+
+/* ---- Kacheln: kein Scrollbalken -------------------------------------- */
+/*
+ * Gridstack setzt auf .grid-stack-item-content ein overflow-y: auto. Auf
+ * einer Dashboard-Kachel ist das falsch: Was nicht hineinpasst, soll
+ * kleiner werden, nicht scrollbar (Nutzerbefund: "bei den Gauges habe ich
+ * immer einen vertikalen Scrollbalken"). Eine Kachel, die man erst scrollen
+ * muss, ist auf einem Monitor an der Wand unbedienbar.
+ *
+ * Drei Klassenstufen, damit die Regel Gridstacks eigene (zwei Stufen)
+ * schlaegt - die Vendor-Datei laedt spaeter, bleibt aber unangetastet.
+ */
+.fm-dashboard .grid-stack > .grid-stack-item > .grid-stack-item-content {
+  overflow: hidden;
+}
+
+/* ---- Zustandskachel: skaliert mit der Kachel ------------------------- */
+/*
+ * Die Statusbox ist fuer die Geraeteseite gezeichnet, mit festen Pixeln
+ * (Kreis 84, Typ-Symbol 56, Schrift 12-16). Auf einer kleinen Kachel passte
+ * das nicht hinein, auf einer grossen klebte alles oben (Nutzerbefund: "bei
+ * einer zu hohen Kachel fuellt er die Kachel nicht aus, bei einer zu
+ * kleinen kommen Scrollbalken").
+ *
+ * Gerechnet wird mit Container-Einheiten: 1cqmin ist ein Prozent der
+ * kleineren Kachelseite. Dafuer traegt NUR die Zustandskachel ein
+ * container-type (dashboard.js setzt die Klasse je Art neu) - auf einer
+ * Diagrammkachel waere die Groesseneinschliessung ueberfluessig und ein
+ * Risiko fuer echarts' eigene Messung.
+ *
+ * Kennt ein Browser keine Container-Einheiten, faellt jede dieser
+ * Deklarationen weg und es bleibt bei den festen Pixeln von oben - also
+ * beim Stand vor dieser Aenderung, nicht bei etwas Kaputtem.
+ */
+.fm-dashboard-kachel.fm-dashboard-zustand {
+  container-type: size;
+}
+
+.fm-dashboard-zustand .fm-systemstatus {
+  flex: 1 1 auto;
+  min-height: 0;
+  /* Rand und Rundung traegt schon die Kachel selbst - zwei ineinander
+     gezeichnete Rahmen sahen aus wie ein Fehler. */
+  border: 0;
+  padding: clamp(4px, 3cqmin, 12px) clamp(6px, 4cqmin, 16px);
+  overflow: hidden;
+}
+
+.fm-dashboard-zustand .fm-systemstatus-icon {
+  width: clamp(28px, 34cqmin, 84px);
+  height: clamp(28px, 34cqmin, 84px);
+}
+
+.fm-dashboard-zustand .fm-systemstatus-icon svg {
+  width: 55%;
+  height: 55%;
+}
+
+.fm-dashboard-zustand .fm-systemstatus-typicon svg {
+  width: clamp(20px, 22cqmin, 56px);
+  height: auto;
+}
+
+.fm-dashboard-zustand .fm-systemstatus-label {
+  font-size: clamp(8px, 5cqmin, 12px);
+}
+
+.fm-dashboard-zustand .fm-systemstatus-text {
+  font-size: clamp(11px, 9cqmin, 22px);
+}
+
+.fm-dashboard-zustand .fm-systemstatus-meta {
+  font-size: clamp(8px, 5cqmin, 13px);
+}
+
+/* Unter dieser Kachelgroesse bleibt kein Platz fuer die Metazeilen
+   (Version, Seriennummer). Weglassen statt abschneiden: Eine halbe
+   Seriennummer ist schlechter als keine. */
+@container (max-height: 150px) {
+  .fm-dashboard-zustand .fm-systemstatus-meta {
+    display: none;
+  }
+}
+
+/* ======================================================================
+   Systemschema (Subsystem 10)
+
+   Die Flaeche ist KEIN Raster: ein Container mit dem Seitenverhaeltnis des
+   Hintergrundbildes, darin absolut positionierte Elemente in Prozent. Die
+   Schriftgroesse setzt schema.js (sie haengt an der Anzeigebreite), hier
+   steht alles uebrige.
+   ====================================================================== */
+
+.fm-schema {
+  padding: 0;
+  overflow: hidden;
+}
+
+/* .fm-schema-meldung bekommt ABSICHTLICH KEIN eigenes display: Sie wird
+   ausschliesslich ueber das hidden-Attribut gezeigt/versteckt (schema.js,
+   bannerSetzen()). Ein eigenes display haette dieselbe Spezifitaet wie die
+   eingebaute Browser-Regel [hidden]{display:none} und gewaenne als spaetere
+   Autorenregel - das Element liesse sich dann per JS nicht mehr verstecken.
+   Dasselbe Muster wie bei .fm-dashboard-meldung weiter oben.
+
+   Farbe und Innenabstand kommen von .fm-banner / .fm-banner-danger /
+   .fm-banner-ok, die schema.js mitsetzt. Hier steht nur, was die Meldung an
+   DIESER Stelle braucht: kein Aussenabstand, damit sie buendig oben in der
+   Karte sitzt. Eine eigene Hintergrundfarbe hatte hier bis zum 2026-09-27
+   gestanden und griff auf ein Token zurueck, das es gar nicht gibt
+   (--fm-danger-soft) - der Rueckfall war --fm-accent-soft, also GRUEN fuer
+   eine Fehlermeldung. */
+.fm-schema-meldung {
+  margin: 0;
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+  border-top: none;
+}
+
+.fm-schema-hinweis {
+  margin: 0;
+  padding: 10px 14px;
+  color: var(--fm-text-muted);
+}
+
+/* aspect-ratio setzt der Server je Schema als Inline-Style - die Flaeche
+   haelt damit die Proportion des Bildes schon, bevor das Bild geladen ist.
+   Ohne das sprangen beim Laden alle Elemente einmal. */
+/* Die Flaeche bekommt ihre Masse von schema.js (layoutAnwenden()) - sie
+   haengen am Fenster und an der gewaehlten Anzeigeart, und "passend"
+   braucht Breite UND Hoehe gleichzeitig, was aspect-ratio nicht kann.
+   Hier steht nur, was davon unabhaengig ist. */
+.fm-schema-flaeche {
+  position: relative;
+  overflow: hidden;
+  background: var(--fm-card-bg);
+  /* Waagerecht mittig, solange sie schmaler ist als die Karte - bei
+     "passend" ist das der Normalfall. */
+  margin: 0 auto;
+}
+
+/* Originalaufloesung: Die Flaeche ist so gross wie das Bild, die Karte
+   scrollt in beide Richtungen. overflow gehoert an die KARTE, nicht an die
+   Flaeche - dort schnitte es das Bild ab, statt es erreichbar zu machen. */
+.fm-schema-modus-original {
+  margin: 0;
+}
+
+.fm-schema:has(.fm-schema-modus-original) {
+  overflow: auto;
+}
+
+/* Rueckfall fuer Browser ohne :has() - dann scrollt die Karte immer, was
+   bei den beiden anderen Arten nie auffaellt: dort passt der Inhalt. */
+@supports not selector(:has(*)) {
+  .fm-schema {
+    overflow: auto;
+  }
+}
+
+/* Ohne Hintergrundbild ein dezentes Raster, damit die Flaeche als Flaeche
+   erkennbar bleibt und nicht als Ladefehler. */
+.fm-schema-flaeche-leer {
+  background-image:
+    linear-gradient(to right, var(--fm-border) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--fm-border) 1px, transparent 1px);
+  background-size: 5% 5%;
+}
+
+.fm-schema-bild {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+  /* contain: Bei "original" und "passend" hat die Flaeche bereits das
+     Seitenverhaeltnis des Bildes, contain aendert dort nichts - es ist die
+     Absicherung gegen eine gerundete Kante. */
+  object-fit: contain;
+}
+
+/* Verzerrt: ausdruecklich fill - das Bild gibt sein Seitenverhaeltnis auf
+   und fuellt die Flaeche vollstaendig. */
+.fm-schema-modus-verzerrt .fm-schema-bild {
+  object-fit: fill;
+}
+
+/* Die Vorgabe eines Elements: duenner Rand, runde Ecken, weisser
+   Hintergrund - wie im Loxone-Vorbild. Farben kommen als Inline-Style von
+   schema.js, wenn der Partner welche gesetzt hat. */
+.fm-schema-el {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 0.2em 0.4em;
+  border: 1px solid var(--fm-border);
+  border-radius: 0.35em;
+  background: var(--fm-card-bg);
+  color: var(--fm-text);
+  line-height: 1.2;
+  text-align: center;
+  overflow: hidden;
+  /* Der Ursprung der Drehung ist die Mitte - schema.js rechnet den
+     Drehwinkel gegen genau diesen Punkt. */
+  transform-origin: 50% 50%;
+}
+
+/* Symbol und Text nebeneinander (Spec 2026-09-30-schema-symbole). Das
+   Symbol steht NEBEN dem Text, nicht darin: Wird die Box zu schmal, kuerzt
+   .fm-schema-el-text mit "...", das Symbol bleibt stehen. */
+.fm-schema-el-inhalt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.fm-schema-el-text {
+  min-width: 0;
+  overflow: hidden;
+  /* Zahl und Einheit haengen mit einem geschuetzten Leerzeichen zusammen;
+     ein Umbruch mittendrin zerrisse eine kleine Box auf einem Grundriss. */
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Ein leerer Text (Form, Symbol ohne Beschriftung) nimmt keinen Platz und
+   keinen Abstand ein - sonst stuende das Symbol um 0.3em versetzt. */
+.fm-schema-el-text:empty { display: none; }
+
+/* 1.25-mal die Schrift: waechst mit schrift_pt und damit mit der
+   Bildbreite, ohne eigene Rechnung in FMSchemaGeo. Ohne eigene Farbe die
+   Schriftfarbe des Elements. */
+.fm-schema-el-icon {
+  flex: none;
+  width: 1.25em;
+  height: 1.25em;
+  fill: currentColor;
+}
+
+.fm-schema-icon-vorrat {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.fm-schema-takt {
+  margin: 6px 0 0;
+  text-align: right;
+  font-size: 0.8rem;
+  color: var(--fm-text-muted);
+}
+
+.fm-schema-takt:empty {
+  display: none;
+}
+
+.fm-schema-verlauf-chart {
+  width: 100%;
+  height: 320px;
+}
+
+/* FESTE Hoehen, nicht min-height (Popup-Design-Regeln): Ein Popup darf NIE
+   seine Groesse aendern - auch nicht beim Erscheinen einer Meldung. Mit
+   min-height waechst die Karte genau dann, und das ist der erste Punkt, an
+   dem der Nutzer hinsieht. Hier stand bis zum 2026-09-27 min-height, und
+   genau das ist passiert.
+
+   Bemessen auf den groessten regelmaessig vorkommenden Zustand (Meldung
+   sichtbar, alle Felder der Art eingeblendet). Kuerzere Zustaende lassen
+   unten Luft - das ist gewollt. Reicht der Platz in einem seltenen Fall
+   nicht, greift das von .fm-modal-karte geerbte max-height + overflow-y und
+   es erscheint ein Bildlaufbalken; genau das ist das gewuenschte Verhalten,
+   nicht ein Wachsen der Karte. */
+#fm-schema-verlauf-modal .fm-modal-karte {
+  height: 600px;
+}
+
+/* Ein Popup statt zwei: Quelle, Wertzuordnung und Darstellung stehen jetzt
+   untereinander. Die Karte bleibt FEST und bekommt bei Bedarf einen
+   Bildlaufbalken (max-height + overflow-y von .fm-modal-karte) - genau das
+   ist das gewuenschte Verhalten, nicht ein Wachsen. */
+#fm-schema-element-modal .fm-modal-karte {
+  height: 820px;
+}
+
+#fm-schema-bild-modal .fm-modal-karte {
+  height: 500px;
+}
+
+/* Die Vorschau steht oben im Popup, ueber der Dateiauswahl. Feste Hoehe,
+   damit die Karte nicht springt, wenn ein hohes Bild ein breites ersetzt -
+   dasselbe Prinzip wie bei der Karte selbst. */
+/* Die Vorschau eines Elements im Popup. Die innere Box traegt dieselbe
+   Klasse wie ein echtes Element (.fm-schema-el) - sie ist dort aber absolut
+   positioniert, was hier nicht passt. Deshalb diese Ruecknahme: Sie ist die
+   EINZIGE Stelle, an der ein Element nicht auf der Flaeche liegt. */
+.fm-schema-el-vorschau {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 92px;
+  margin: 0 0 16px;
+  padding: 10px;
+  border: 1px solid var(--fm-border);
+  border-radius: 6px;
+  background: var(--fm-bg);
+}
+
+.fm-schema-el-vorschau .fm-schema-el {
+  position: static;
+  max-width: 100%;
+  width: auto;
+  height: auto;
+}
+
+/* Die Beschriftungsspalte dieses Popups ist schmaler als die 260px der
+   Einstellungsseite - dieselbe Ueberlegung wie bei .fm-dashboard-modal:
+   In einer 640px breiten Karte frisst "Zoomausschnitt" bei 260px die halbe
+   Zeile, und das Feld daneben wirkt eingequetscht.
+
+   Der Einzug des Hilfetexts MUSS mitwandern: Er kommt aus der
+   Geschwisterregel .fm-form-label + .fm-form-help (270px = 260 + 10 gap),
+   und bliebe er stehen, staende der graue Text weit rechts neben dem Feld,
+   zu dem er gehoert. Genau das war am 2026-09-27 zu sehen. */
+.fm-schema-modal .fm-form-label-text { flex-basis: 170px; }
+
+.fm-schema-modal .fm-form-label + .fm-form-help {
+  margin-left: 180px;
+}
+
+@media (max-width: 640px) {
+  .fm-schema-modal .fm-form-label + .fm-form-help {
+    margin-left: 0;
+  }
+}
+
+/* Fett und Kursiv als Umschaltknoepfe mit F und K, wie in einem
+   Textverarbeitungsprogramm (Nutzerwunsch 2026-09-27). Der Zustand haengt
+   an aria-pressed - EIN Ort fuer die Information, statt einer Klasse
+   daneben, die mit ihr auseinanderlaufen kann. */
+.fm-schrift-knoepfe {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.fm-schrift-knopf {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius-sm);
+  background: var(--fm-card-bg);
+  color: var(--fm-text);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.fm-schrift-knopf[aria-pressed="true"] {
+  background: var(--fm-accent-soft);
+  border-color: var(--fm-accent);
+  color: var(--fm-accent);
+}
+
+.fm-schrift-fett {
+  font-weight: 700;
+}
+
+.fm-schrift-kursiv {
+  font-style: italic;
+  font-weight: 600;
+}
+
+/* Mehrere Felder in EINER Zeile - abweichend von der sonstigen Regel
+   "ein Feld je Zeile" und nur im Abschnitt "Darstellung" (Nutzerwunsch
+   2026-09-27): Schriftgroesse, Fett, Kursiv und Textfarbe sind EINE
+   Entscheidung ueber die Schrift, so wie in einem
+   Textverarbeitungsprogramm. Dasselbe gilt fuer Farbe und Deckkraft des
+   Hintergrunds und fuer Rahmen und Rahmenfarbe. */
+.fm-schrift-zeile,
+.fm-stil-zeile {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  /* FEST in einer Zeile (Nutzerwunsch 2026-09-27): Mit flex-wrap rutschten
+     Fett, Kursiv und Farbe in die zweite Zeile, sobald das Groessenfeld zu
+     breit wurde. */
+  flex-wrap: nowrap;
+}
+
+/* Die 100%-Regel fuer Eingabefelder in einer .fm-form-control hat hoehere
+   Spezifitaet als eine blosse Klasse - genau daran ist das Groessenfeld am
+   2026-09-27 ueber die ganze Zeile gelaufen und hat die Knoepfe daneben
+   verdraengt. Deshalb hier MIT .fm-form-control davor, wie es
+   .fm-input-tage weiter oben schon vormacht.
+
+   56 px: Eine zweistellige Zahl und der Pfeil, mehr steht nicht darin. Der
+   Pfeil liegt INNERHALB des Feldes (Nutzerwunsch 2026-09-27) - daneben
+   verdeckte er den Fett-Knopf. */
+.fm-form-control .fm-schrift-groesse {
+  width: 56px;
+  max-width: 56px;
+  flex: 0 0 auto;
+  padding-right: 20px;
+  text-align: left;
+}
+
+/* Eigene Auswahlliste fuer die Schriftgroesse - <datalist> liess sich je
+   nach Browser nicht oeffnen. Das Feld und der Pfeil bilden eine Einheit,
+   die Liste haengt darunter. */
+.fm-groesse-feld {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+/* Der Pfeil liegt IM Feld, rechts - wie bei einem Auswahlfeld. Absolut
+   positioniert, damit er die Breite des Feldes nicht vergroessert; das
+   padding-right des Eingabefeldes haelt den Text von ihm frei. */
+.fm-groesse-pfeil {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--fm-text-muted);
+}
+
+.fm-groesse-pfeil svg {
+  width: 12px;
+  height: 12px;
+}
+
+.fm-groesse-liste {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  z-index: 5;
+  width: 72px;
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius-sm);
+  background: var(--fm-card-bg);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+}
+
+.fm-groesse-eintrag {
+  display: block;
+  width: 100%;
+  padding: 5px 12px;
+  border: none;
+  background: transparent;
+  color: var(--fm-text);
+  font-family: inherit;
+  font-size: 14px;
+  text-align: left;
+}
+
+.fm-groesse-eintrag:hover,
+.fm-groesse-eintrag:focus-visible {
+  background: var(--fm-off-bg);
+}
+
+/* Ein Zahlenfeld mit Schieber: Das Feld steht immer da, der Schieber
+   erscheint, sobald irgendetwas darin den Fokus hat. :focus-within statt
+   eines Klick-Listeners - so bleibt er offen, WAEHREND man den Schieber
+   zieht (der Fokus liegt dann auf ihm), und schliesst beim Klick daneben
+   von selbst. Kein JavaScript fuer die Sichtbarkeit. */
+.fm-schieber-feld {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.fm-schieber-eingabe {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Wie beim Groessenfeld: mit .fm-form-control davor, sonst gewinnt die
+   allgemeine 100%-Regel fuer Eingabefelder. */
+.fm-form-control .fm-schieber-eingabe input {
+  width: 64px;
+  max-width: 64px;
+  flex: 0 0 auto;
+  text-align: right;
+}
+
+.fm-schieber-einheit {
+  color: var(--fm-text-muted);
+}
+
+.fm-schieber {
+  display: none;
+  width: 180px;
+  max-width: 100%;
+}
+
+.fm-schieber-feld:focus-within .fm-schieber {
+  display: block;
+}
+
+/* Ueberschrift eines Abschnitts im Popup (z.B. "Darstellung"). */
+.fm-modal-abschnitt {
+  margin: 18px 0 8px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.fm-schema-vorschau {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 140px;
+  margin: 0 0 16px;
+  padding: 6px;
+  border: 1px solid var(--fm-border);
+  border-radius: 6px;
+  background: var(--fm-bg);
+}
+
+.fm-schema-vorschau-bild {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.fm-schema-vorschau-leer {
+  margin: 0;
+  color: var(--fm-text-muted);
+}
+
+/* Die beiden Knoepfe des Bild-Popups nebeneinander: links gruen hochladen,
+   rechts rot entfernen (Nutzerwunsch 2026-09-27). Die Zeile erbt die
+   Zentrierung von .fm-modal-karte; der Abstand dazwischen kommt aus gap,
+   nicht aus einem zweiten Block darunter. */
+.fm-schema-knopfzeile {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* Ein Element, dessen Klick etwas AUSLOEST, zeigt die Hand (Nutzerwunsch
+   2026-09-27) - die vierte und vorerst letzte Ausnahme von der Regel "der
+   Mauszeiger aendert sich nie".
+
+   Begruendung wie bei der Reiterleiste: Die Hauptnavigation besteht aus
+   <a href> und zeigt die Hand von sich aus; diese Elemente sind <div> und
+   zeigten sie nicht, obwohl ein Klick sie oeffnet. Ohne den Zeiger sieht
+   man einem Wert auf einem Grundriss nicht an, dass dahinter ein Verlauf
+   liegt, und einem Link nicht, dass er einer ist.
+
+   NUR die Arten, deren Klick wirklich etwas tut: wert und system oeffnen
+   das Verlaufs-Popup, die drei Link-Arten navigieren. Ein Text und eine
+   Flaeche tun nichts - dort waere die Hand ein Versprechen ohne Einloesung.
+
+   NUR ausserhalb des Bearbeitungsmodus: Dort gilt der Zeiger der Geste
+   (schieben, skalieren, drehen), und ein Klick oeffnet kein Popup. */
+.fm-schema:not(.fm-schema-bearbeiten) .fm-schema-el[data-art="wert"],
+.fm-schema:not(.fm-schema-bearbeiten) .fm-schema-el[data-art="system"],
+.fm-schema:not(.fm-schema-bearbeiten) .fm-schema-el[data-art="weblink"],
+.fm-schema:not(.fm-schema-bearbeiten) .fm-schema-el[data-art="schemalink"],
+.fm-schema:not(.fm-schema-bearbeiten) .fm-schema-el[data-art="dashlink"] {
+  cursor: pointer;
+}
+
+/* ----------------------------------------------------------------------
+   Bearbeitungsmodus
+
+   Die DRITTE und letzte Ausnahme von der Regel "der Mauszeiger aendert sich
+   nie" (t_150_kein_mauszeiger.php). Begruendung wie beim Dashboard: Der
+   Zeiger kuendigt die Geste an. Und wie dort KEIN grab - Windows hat dafuer
+   keinen Systemcursor, Chrome zeichnet eine randlose Bitmap.
+   ---------------------------------------------------------------------- */
+
+.fm-schema-bearbeiten .fm-schema-el {
+  cursor: pointer;
+}
+
+/* Knoepfe und Felder IM Element sind ausgenommen: Eine Hand dort
+   verspraeche eine Geste, die nicht ausgeloest wird - dieselbe Ueberlegung
+   wie beim Dashboard. */
+.fm-schema-bearbeiten .fm-schema-el button,
+.fm-schema-bearbeiten .fm-schema-el input,
+.fm-schema-bearbeiten .fm-schema-el select {
+  cursor: auto;
+}
+
+/* Das gewaehlte Element bekommt einen BLAUEN Rahmen von 2pt
+   (Nutzerwunsch 2026-09-27: erst gruen, dann blau).
+
+   --fm-info und kein neuer Token: Das Blau ist in hell UND dunkel schon
+   definiert, ein eigenes haette im Dunkelmodus nachgepflegt werden
+   muessen.
+
+   Technisch ein outline, kein border: Ein border aenderte die
+   Kantenlaenge und damit die Lage des Inhalts - das Element zuckte beim
+   Anklicken um zwei Punkt. Mit outline-offset: 0 sitzt die Linie genau auf
+   der Kante und sieht aus wie der Rahmen des Elements, kostet aber keinen
+   Platz. */
+.fm-schema-bearbeiten .fm-schema-el-gewaehlt {
+  outline: 2pt solid var(--fm-info);
+  outline-offset: 0;
+  /* .fm-schema-el schneidet seinen Inhalt ab (overflow: hidden) - und
+     damit auch die Eckquadrate und den Drehgriff, die ABSICHTLICH ueber
+     die Kante hinausragen. Der Drehgriff sitzt 52 px darueber und war
+     deshalb gar nicht zu sehen (Nutzermeldung 2026-09-27).
+
+     Nur am gewaehlten Element zuruecknehmen, und der Text bleibt trotzdem
+     beschnitten: Das besorgt .fm-schema-el-inhalt mit seinem eigenen
+     overflow. */
+  overflow: visible;
+}
+
+/* Das Zahnrad sitzt in jedem Element oben rechts und erscheint erst im
+   Bearbeitungsmodus. Im Lesemodus ist es weg - dort gibt es nichts
+   einzustellen, und auf einem Grundriss mit vielen Elementen waere es
+   Rauschen. */
+.fm-schema-el-zahnrad {
+  display: none;
+}
+
+.fm-schema-bearbeiten .fm-schema-el-zahnrad {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--fm-border);
+  border-radius: 4px;
+  background: var(--fm-card-bg);
+  color: var(--fm-text);
+  /* Ueber dem Inhalt, aber unter dem Auswahlrahmen. */
+  z-index: 2;
+}
+
+.fm-schema-bearbeiten .fm-schema-el-zahnrad svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Der Auswahlrahmen traegt KEINE eigene Linie: Die gruene Kante ist der
+   outline des Elements selbst (oben), und zwei Linien uebereinander sahen
+   nach einem doppelten Rahmen aus. Was bleibt, ist der Bezugsrahmen fuer
+   Eckquadrate und Dreher - er MUSS positioniert sein, beide haengen mit
+   position:absolute an ihm.
+
+   pointer-events: none, damit ein Klick auf die Flaeche des Elements beim
+   Element landet; die Griffe schalten es einzeln wieder ein. */
+.fm-schema-bearbeiten .fm-schema-auswahl {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Die Eckquadrate waren mit 9 px zu klein zum Greifen (Nutzerkorrektur
+   2026-09-27: "um Faktor 10 groesser"). 28 px ist das Zehnfache der
+   FLAECHE (9² × 10 ≈ 28²) und damit bequem greifbar; das Zehnfache der
+   KANTE waeren 90 px gewesen - groesser als die meisten Elemente, die sie
+   umfassen sollen.
+
+   Ausgefuellt statt hohl (Nutzerwunsch 2026-09-27): Ein weisses Quadrat mit
+   farbigem Rand verschwand auf einem hellen Grundriss.
+
+   Nachtrag desselben Tages: 28 px waren zu gross, jetzt die Haelfte. 14 px
+   bleiben bequem greifbar (die Vorgabe des Betriebssystems fuer ein
+   Ziel liegt bei rund 10 px) und verdecken deutlich weniger vom Element.
+   Die Versaetze der vier Ecken sind mitgewandert: -7 px ist die halbe
+   Kantenlaenge, damit jedes Quadrat auf seiner Ecke zentriert sitzt. */
+.fm-schema-bearbeiten .fm-schema-griff {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  background: var(--fm-info);
+  border: none;
+  pointer-events: auto;
+}
+
+.fm-schema-bearbeiten .fm-schema-griff[data-griff="ol"] {
+  left: -7px;
+  top: -7px;
+  cursor: nwse-resize;
+}
+
+.fm-schema-bearbeiten .fm-schema-griff[data-griff="or"] {
+  right: -7px;
+  top: -7px;
+  cursor: nesw-resize;
+}
+
+.fm-schema-bearbeiten .fm-schema-griff[data-griff="ul"] {
+  left: -7px;
+  bottom: -7px;
+  cursor: nesw-resize;
+}
+
+.fm-schema-bearbeiten .fm-schema-griff[data-griff="ur"] {
+  right: -7px;
+  bottom: -7px;
+  cursor: nwse-resize;
+}
+
+/* Der Drehgriff: oben mittig, an einer senkrechten Linie nach oben, und
+   dort ein AUSGEFUELLTES Quadrat (Nutzerwunsch 2026-09-27 - vorher ein
+   hohler Kreis). So liegt er nie auf dem Inhalt des Elements; das war der
+   Fehler des gezeichneten Eckgriffs beim Dashboard, der auf dem Diagramm
+   lag.
+
+   Die Eckgriffe ragen seit ihrer Halbierung nur noch 7 px ueber die Kante,
+   der Dreher darf deshalb naeher heran (vorher -52 px). */
+.fm-schema-bearbeiten .fm-schema-dreher {
+  position: absolute;
+  left: 50%;
+  top: -40px;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  border: none;
+  background: var(--fm-info);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* Die senkrechte Linie vom Quadrat hinunter zur oberen Kante. */
+.fm-schema-bearbeiten .fm-schema-dreher::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 18px;
+  width: 2px;
+  height: 22px;
+  margin-left: -1px;
+  background: var(--fm-info);
+}
+
+/* Auf schmalen Bildschirmen wird nur angesehen (Spec 7.5). Die Sperre sitzt
+   in schema.js; hier steht nur, dass der Hinweis dann sichtbar wird. */
+@media (max-width: 767px) {
+  .fm-schema-bearbeiten .fm-schema-auswahl {
+    display: none;
+  }
+}
+
+/* Update-Popup (Nutzerwunsch 2026-09-28): Fortschritt oben, darunter das
+   ausfuehrliche Protokoll, das den restlichen Platz der fest hohen Karte
+   fuellt und selbst scrollt. Eine Meldung verkleinert nur das Protokoll,
+   nie waechst die Karte. */
+#fm-update-modal .fm-modal-karte {
+  height: 640px;
+  display: flex;
+  flex-direction: column;
+}
+/* Nur das Protokoll gibt nach - sonst schrumpfte der Balken
+   (overflow:hidden) auf eine Linie. */
+#fm-update-modal .fm-modal-karte > * {
+  flex: none;
+}
+#fm-update-modal .fm-update-log {
+  flex: 1 1 auto;
+}
+.fm-update-modal-schritt {
+  margin: 0 0 8px;
+  color: var(--fm-text-muted);
+}
+.fm-update-modal-meldung .fm-banner {
+  margin: 0 0 8px;
+  text-align: left;
+}
+.fm-update-log-kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 16px 0 6px;
+  font-weight: 600;
+  text-align: left;
+}
+.fm-update-log {
+  min-height: 120px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  text-align: left;
+  font-family: var(--fm-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--fm-bg);
+  color: var(--fm-text);
+  border: 1px solid var(--fm-border);
+  border-radius: 6px;
+}
+.fm-update [hidden] { display: none; }
+/* "Jetzt pruefen" laeuft: das Symbol dreht sich (Nutzermeldung 2026-09-28,
+   vorher kein Feedback). */
+.fm-update-dreht svg { animation: fm-update-drehen 0.7s linear infinite; }
+@keyframes fm-update-drehen { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .fm-update-dreht svg { animation: none; opacity: 0.5; }
+}
+
+/* ----------------------------------------------------------------------
+   Alarmmanagement (Reiter "Alarmmanagement", Regel-Popup, Vorgaben).
+   Eigene Klassen mit hoeherer Spezifitaet als die Basisregeln - der Block
+   steht deshalb am Dateiende und bringt seine mobile Ruecknahme selbst mit.
+   ---------------------------------------------------------------------- */
+
+.fm-alarm-meldung { margin: 0 0 12px; text-align: left; }
+.fm-alarm-meldung[hidden] { display: none; }
+.fm-alarm-grenze[hidden] { display: none; }
+.fm-alarm-neu { display: inline-flex; align-items: center; gap: 6px; }
+.fm-alarm-neu svg { width: 16px; height: 16px; }
+
+/* Schweregrad: Farbpunkt vor dem Text. */
+.fm-alarm-sev { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.fm-alarm-punkt { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; background: var(--fm-border); }
+.fm-alarm-punkt-niedrig  { background: var(--fm-accent); }
+.fm-alarm-punkt-mittel   { background: var(--fm-warn-solid); }
+.fm-alarm-punkt-hoch     { background: var(--fm-alarm-hoch); }
+.fm-alarm-punkt-kritisch { background: var(--fm-danger); }
+
+.fm-alarm-zustand-ausgeloest { display: inline-flex; align-items: center; gap: 6px; color: var(--fm-danger); font-weight: 600; white-space: nowrap; }
+.fm-alarm-zustand-ausgeloest svg { width: 16px; height: 16px; }
+.fm-alarm-zustand-prueft { color: var(--fm-warn); white-space: nowrap; }
+.fm-alarm-zustand-ok { color: var(--fm-text-muted); white-space: nowrap; }
+
+.fm-alarm-aktionen { display: inline-flex; gap: 2px; }
+/* Dieselben 2px in den Listen der Dashboards und Systemschemata: deren
+   Buttons haengt das Skript ohne Leerraum direkt aneinander. */
+#dashboards-tabelle .fm-btn-icon-aktion + .fm-btn-icon-aktion,
+#schemata-tabelle .fm-btn-icon-aktion + .fm-btn-icon-aktion { margin-left: 2px; }
+#alarme-tabelle .fm-btn-icon-aktion { width: 30px; height: 30px; }
+#alarme-tabelle .fm-btn-icon-aktion svg { width: 18px; height: 18px; }
+#alarme-tabelle td { vertical-align: middle; }
+
+/* Regel-Popup: eine fm-pop-Karte (820 px, Raster 200 px, Fuss unten, siehe
+   Popup-Bausteine am Dateiende), FESTE Hoehe - bemessen auf den Bereich
+   "Alarm" mit offener Vorschlagsliste. */
+#fm-alarm-regel-modal .fm-modal-karte { height: 720px; }
+
+.fm-alarm-kopf { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px 14px; align-items: end; text-align: left; }
+.fm-alarm-feld-oben { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fm-alarm-feld-oben > span { font-size: 12.5px; font-weight: 600; color: var(--fm-text-muted); }
+.fm-alarm-feld-oben input { width: 100%; max-width: none; }
+.fm-alarm-aktiv-feld { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; }
+
+/* Die Kette Quelle -> Bedingung -> Alarm: drei Karten mit Verbindungslinie.
+   Popup-Baustein (fm-pop-*), heute nur im Alarm-Popup benutzt. */
+.fm-pop-kette { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin: 16px 0 14px; }
+.fm-pop-glied {
+  position: relative; display: flex; flex-direction: column; gap: 6px; min-height: 88px; padding: 12px 14px;
+  border: 1px solid var(--fm-border); border-radius: var(--fm-radius); background: var(--fm-card-bg);
+  color: var(--fm-text); font: inherit; text-align: left;
+}
+.fm-pop-glied + .fm-pop-glied::before {
+  content: ""; position: absolute; left: -19px; top: 50%; width: 18px; border-top: 1.5px solid var(--fm-border);
+}
+.fm-pop-glied + .fm-pop-glied::after {
+  content: ""; position: absolute; left: -4px; top: calc(50% - 3.5px); width: 7px; height: 7px; border-radius: 50%;
+  background: var(--fm-card-bg); border: 1.5px solid var(--fm-text-muted);
+}
+.fm-pop-glied-titel { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; }
+.fm-pop-glied-titel svg { width: 18px; height: 18px; flex: 0 0 auto; color: var(--fm-text-muted); }
+.fm-pop-glied-text { color: var(--fm-text-muted); font-size: 13px; overflow-wrap: anywhere; }
+.fm-pop-glied-aktiv { border-color: var(--fm-accent); box-shadow: 0 0 0 1px var(--fm-accent); }
+.fm-pop-glied-aktiv .fm-pop-glied-titel svg { color: var(--fm-accent); }
+.fm-pop-glied-offen { border-style: dashed; border-color: var(--fm-warn-solid); }
+.fm-pop-glied-offen .fm-pop-glied-text { color: var(--fm-warn); }
+
+.fm-alarm-bereich[hidden],
+.fm-alarm-modal-karte .fm-form-label[hidden],
+.fm-alarm-modal-karte .fm-form-help[hidden],
+.fm-alarm-modal-karte select[hidden],
+.fm-alarm-modal-karte input[hidden] { display: none; }
+.fm-alarm-bereich { text-align: left; }
+/* "Ausloesen, wenn": Operator, Schwelle und Einheit zusammen genau so breit
+   wie die Auswahl darunter (.fm-form-control select: 100 %, hoechstens
+   360 px). Operator und Schwelle teilen sich den Platz, die Einheit nimmt,
+   was sie braucht; ohne Einheit faellt auch ihr Abstand weg. */
+.fm-alarm-ausloesen { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 360px; min-width: 0; }
+.fm-alarm-ausloesen .fm-alarm-operator,
+.fm-alarm-ausloesen .fm-alarm-level,
+.fm-alarm-ausloesen .fm-alarm-schwelle { flex: 1 1 0; width: auto; min-width: 0; max-width: none; }
+.fm-alarm-schwelle { font-variant-numeric: tabular-nums; }
+.fm-alarm-einheit { flex: 0 0 auto; color: var(--fm-text-muted); white-space: nowrap; }
+.fm-alarm-einheit:empty { display: none; }
+
+/* Empfaenger als Zeilen mit Symbol, Name, Art und Entfernen-Knopf. */
+.fm-alarm-empf-zeile { align-items: flex-start; }
+.fm-alarm-empf-liste { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.fm-alarm-empf {
+  display: flex; align-items: center; gap: 10px; padding: 4px 6px 4px 10px;
+  border: 1px solid var(--fm-border); border-radius: var(--fm-radius-sm); background: var(--fm-bg);
+}
+.fm-alarm-empf-icon { display: inline-flex; color: var(--fm-text-muted); }
+.fm-alarm-empf-icon svg { width: 16px; height: 16px; }
+.fm-alarm-empf-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.fm-alarm-empf-art { font-size: 12px; color: var(--fm-text-muted); white-space: nowrap; }
+.fm-alarm-vorschlag-gruppe { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.fm-nb-standort-vorschlag.fm-alarm-vorschlag-aktiv { background: var(--fm-accent-soft); }
+.fm-nb-standort-vorschlaege[hidden] { display: none; }
+
+@media (max-width: 640px) {
+  #fm-alarm-regel-modal .fm-modal-karte { height: 680px; }
+  .fm-alarm-kopf { grid-template-columns: 1fr; }
+  .fm-alarm-aktiv-feld { padding-bottom: 0; }
+  .fm-pop-kette { grid-template-columns: 1fr; gap: 14px; }
+  .fm-pop-glied { min-height: 0; }
+  .fm-pop-glied + .fm-pop-glied::before { left: 50%; top: -15px; width: 0; height: 14px; border-top: 0; border-left: 1.5px solid var(--fm-border); }
+  .fm-pop-glied + .fm-pop-glied::after { left: calc(50% - 3.5px); top: -4px; }
+  .fm-alarm-empf-art { display: none; }
+}
+
+/* ===== Popup-Bausteine (Spec 2026-09-29-popup-redesign) =====
+   Vorbild ist das Alarmregel-Popup. .fm-pop ist ein Modifikator von
+   .fm-modal-karte (FM\Ui\Popup::karte): Flex-Stapel, damit der Fuss unten
+   steht, egal wie viel Inhalt der offene Reiter hat; Raster 200 px statt
+   der 260 px der Einstellungsseite. Die Hoehe setzt JEDES Popup fest an
+   #<id> .fm-modal-karte (height, nie min-height). Verhalten: assets/popup.js. */
+.fm-pop { display: flex; flex-direction: column; }
+.fm-pop > * { flex-shrink: 0; }
+.fm-pop > .fm-modal-speichern-zeile { margin-top: auto; padding-top: 16px; display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; }
+.fm-pop > .fm-modal-speichern-zeile[hidden] { display: none; }
+.fm-pop > .fm-modal-speichern-zeile .fm-btn { display: inline-flex; align-items: center; gap: 6px; }
+.fm-pop > .fm-modal-speichern-zeile .fm-btn svg { width: 16px; height: 16px; flex: 0 0 auto; }
+.fm-pop .fm-form-label-text { flex-basis: 200px; }
+.fm-pop .fm-form-label + .fm-form-help { margin-left: 210px; }
+.fm-pop .fm-form-control { gap: 8px; }
+.fm-pop-klein { max-width: 440px; }
+.fm-pop-mittel { max-width: 720px; }
+.fm-pop-breit { max-width: 820px; }
+.fm-pop-untertitel { margin: -8px 0 14px; color: var(--fm-text-muted); font-size: 13px; overflow-wrap: anywhere; }
+.fm-pop-pflicht { color: var(--fm-danger); }
+.fm-pop-meldung { text-align: left; }
+.fm-pop-meldung[hidden] { display: none; }
+.fm-pop-oben { align-items: flex-start; }
+.fm-pop-oben > .fm-form-label-text { padding-top: 7px; }
+.fm-form-label[hidden] { display: none; }
+
+.fm-pop-abschnitt {
+  display: flex; align-items: center; gap: 8px; margin: 16px 0 10px; text-align: left;
+  font-size: 11.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fm-text-muted);
+}
+.fm-pop-abschnitt::after { content: ""; flex: 1 1 auto; border-top: 1px solid var(--fm-border); }
+.fm-pop-abschnitt svg { width: 15px; height: 15px; flex: 0 0 auto; }
+.fm-pop-abschnitt[hidden] { display: none; }
+
+.fm-pop-reiter { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--fm-border); margin: 2px 0 16px; }
+.fm-pop-reiter button {
+  display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; padding: 8px 12px; margin-bottom: -1px;
+  border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--fm-text-muted); font: inherit;
+}
+.fm-pop-reiter button svg { width: 15px; height: 15px; }
+.fm-pop-reiter button[aria-selected="true"] { color: var(--fm-text); font-weight: 600; border-bottom-color: var(--fm-accent); }
+.fm-pop-reiter[hidden] { display: none; }
+/* Ein Reiterinhalt steht auch direkt in einem .fm-form-row (Flex mit
+   Umbruch) - ohne volle Breite schrumpfte er auf seinen Inhalt. */
+.fm-pop-reiter-inhalt { text-align: left; flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.fm-pop .fm-form-row { border-bottom: none; }
+.fm-pop-reiter-inhalt[hidden] { display: none; }
+
+/* Umschalter: zusammen so breit wie ein Feld (100 %, hoechstens 360 px). */
+.fm-segment { display: inline-flex; width: 100%; max-width: 360px; border: 1px solid var(--fm-border); border-radius: var(--fm-radius-sm); overflow: hidden; }
+.fm-segment button {
+  flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 7px 8px; border: 0; background: var(--fm-card-bg); color: var(--fm-text); font: inherit;
+}
+.fm-segment button + button { border-left: 1px solid var(--fm-border); }
+.fm-segment button svg { width: 16px; height: 16px; flex: 0 0 auto; }
+.fm-segment button[aria-pressed="true"] { background: var(--fm-accent-soft); color: var(--fm-accent-strong); font-weight: 600; }
+.fm-segment button:disabled { opacity: 0.5; }
+.fm-segment[hidden] { display: none; }
+
+/* Zusammengesetztes Feld (Feld + Einheit, Feld + Symbolknopf). */
+.fm-pop-kombi { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 360px; min-width: 0; }
+.fm-pop-kombi > input, .fm-pop-kombi > select { flex: 1 1 0; width: auto; min-width: 0; max-width: none; }
+.fm-pop-kombi[hidden] { display: none; }
+
+.fm-wertliste { display: flex; flex-direction: column; width: 100%; max-width: 360px; margin: 0; text-align: left; }
+.fm-wertliste > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--fm-border); font-size: 13px; }
+.fm-wertliste dt { color: var(--fm-text-muted); }
+.fm-wertliste dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.fm-wertliste[hidden] { display: none; }
+
+.fm-gefahrenzone { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--fm-danger); border-radius: var(--fm-radius); text-align: left; }
+.fm-gefahrenzone[hidden] { display: none; }
+
+@media (max-width: 640px) {
+  .fm-pop .fm-form-label-text { flex-basis: auto; }
+  .fm-pop .fm-form-label + .fm-form-help { margin-left: 0; }
+  .fm-pop-oben > .fm-form-label-text { padding-top: 0; }
+  .fm-segment, .fm-pop-kombi, .fm-wertliste { max-width: none; }
+}
+
+/* Vorlage E: Loeschabfrage / Bestaetigung (FM\Ui\Popup::loeschabfrage).
+   Die Hoehe steht als Inline-Stil an der Karte (270 px + 26 je Folge + 70
+   mit Namenspruefung), weil jede Abfrage andere Folgen hat. */
+.fm-pop-symbol { width: 44px; height: 44px; margin: -6px auto 10px; border-radius: 50%; display: grid; place-items: center; }
+.fm-pop-symbol svg { width: 22px; height: 22px; }
+.fm-pop-symbol-loeschen { background: var(--fm-danger-bg); color: var(--fm-danger); }
+.fm-pop-symbol-warn { background: var(--fm-warn-bg); color: var(--fm-warn); }
+.fm-pop-abfrage > .fm-modal-titel { margin-bottom: 8px; }
+/* Das Symbol steht UEBER dem Titel; karte() gibt den Titel zuerst aus. */
+.fm-pop-abfrage > .fm-pop-symbol { order: -1; margin: 0 auto 10px; }
+.fm-pop-frage { margin: 0 auto; max-width: 46ch; text-align: center; line-height: 1.5; overflow-wrap: anywhere; }
+.fm-pop-folgen { list-style: none; margin: 12px auto 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-width: 100%; font-size: 13.5px; text-align: left; }
+.fm-pop-folgen li { display: flex; align-items: baseline; gap: 8px; overflow-wrap: anywhere; }
+.fm-pop-folgen li::before { content: ""; flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--fm-danger); transform: translateY(-1px); }
+.fm-pop-symbol-warn ~ .fm-pop-folgen li::before { background: var(--fm-warn-solid); }
+.fm-pop-folgen[hidden] { display: none; }
+.fm-pop-name { display: flex; flex-direction: column; gap: 4px; width: 100%; max-width: 360px; margin: 16px auto 0; text-align: left; }
+.fm-pop-name > span { font-size: 12.5px; font-weight: 600; color: var(--fm-text-muted); overflow-wrap: anywhere; }
+.fm-pop-name input { width: 100%; }
+.fm-pop-name[hidden] { display: none; }
+.fm-btn.fm-btn-danger-voll { background: var(--fm-danger); border-color: var(--fm-danger); color: #fff; }
+.fm-btn.fm-btn-warn-voll { background: var(--fm-warn-solid); border-color: var(--fm-warn-solid); color: #1c1400; }
+.fm-btn.fm-btn-danger-voll:disabled,
+.fm-btn.fm-btn-warn-voll:disabled { background: var(--fm-off-bg); border-color: var(--fm-border); color: var(--fm-text-muted); }
+
+/* Vorlage C: kleines Formular (FM\Ui\Popup::formularKlein) - Beschriftung
+   ueber dem Feld, Felder in voller Breite. Hoehe als Inline-Stil. */
+.fm-pop-felder { display: flex; flex-direction: column; gap: 12px; text-align: left; }
+.fm-pop-feld-oben { display: flex; flex-direction: column; gap: 4px; }
+.fm-pop-feld-oben > span { font-weight: 600; }
+.fm-pop-feld-oben input,
+.fm-pop-feld-oben select,
+.fm-pop-feld-oben textarea { width: 100%; max-width: none; }
+.fm-pop-feld-oben[hidden] { display: none; }
+
+/* Standort bearbeiten (Variante Gefahrenzone): feste Hoehe fuer Name,
+   Status und die Gefahrenzone. */
+#fm-standort-modal .fm-modal-karte { height: 420px; }
+/* Gefaehrliche Knoepfe in Popups rot umrandet statt gefuellt - gefuellt
+   ist nur die bestaetigende Aktion der Loeschabfrage (fm-btn-danger-voll). */
+.fm-pop .fm-btn.fm-btn-danger { background: var(--fm-card-bg); color: var(--fm-danger); border-color: var(--fm-danger); }
+.fm-pop .fm-btn.fm-btn-danger:hover { background: var(--fm-danger-bg); }
+.fm-gefahrenzone .fm-form-control { flex-wrap: wrap; }
+.fm-gefahrenzone .fm-btn { display: inline-flex; align-items: center; gap: 6px; }
+.fm-gefahrenzone .fm-btn svg { width: 16px; height: 16px; }
+
+/* Miniserver bearbeiten (Variante "Mit Geraetedaten"). */
+#fm-ms-modal .fm-modal-karte { height: 460px; }
+#fm-ms-modal .fm-pop-abschnitt:first-child { margin-top: 0; }
+
+/* Nutzer aktiviert: das Passwort ist ein Ergebnis zum Kopieren - kein
+   gedaempftes Nur-Lese-Feld (Popup-Regeln). */
+#fm-nutzer-aktiviert-modal .fm-modal-karte { height: 330px; }
+.fm-pop input.fm-pop-ergebnis:read-only,
+.fm-pop input.fm-pop-ergebnis:read-only:hover { background: var(--fm-bg); color: var(--fm-text); }
+
+/* Passwortfeld mit Symbolknoepfen im Feld (Tresor-Popups, Popup-Redesign):
+   Feld und Knoepfe zusammen so breit wie jedes andere Feld. */
+.fm-pop-kombi > .fm-eingabe-mit-status { flex: 1 1 0; min-width: 0; max-width: none; }
+.fm-pop-kombi > .fm-eingabe-mit-status input { max-width: none; }
+.fm-pop-kombi > .fm-btn-icon { flex: 0 0 auto; }
+/* Unsichtbarer Knopf-Platzhalter (Popup::knopfPlatz()): haelt die Breite,
+   damit ein Feld ohne Knoepfe so lang ist wie das Feld mit Knoepfen darueber. */
+.fm-pop-kombi > .fm-pop-platz { visibility: hidden; }
+/* Staerkebalken unter dem Passwortfeld (vault-einrichten.js). */
+.fm-staerke { display: flex; align-items: center; gap: 10px; max-width: 360px; }
+.fm-staerke-spur { flex: 1 1 auto; height: 6px; border-radius: 999px; background: var(--fm-off-bg); overflow: hidden; }
+.fm-staerke-spur i { display: block; height: 100%; width: 0; border-radius: 999px; background: var(--fm-danger); }
+.fm-staerke[data-stufe="mittel"] .fm-staerke-spur i { background: var(--fm-warn-solid); }
+.fm-staerke[data-stufe="stark"] .fm-staerke-spur i { background: var(--fm-accent); }
+.fm-staerke > span:last-child { white-space: nowrap; }
+.fm-pop-hinweis { margin-bottom: 12px; text-align: left; }
+#fm-vault-einrichten .fm-modal-karte { height: 420px; }
+#fm-vault-verwalten .fm-modal-karte { height: 470px; }
+.fm-pop .fm-form-control .fm-btn { display: inline-flex; align-items: center; gap: 6px; }
+.fm-pop .fm-form-control .fm-btn svg { width: 16px; height: 16px; }
+/* In der Gefahrenzone ruecken die Felder sonst um deren Innenabstand nach
+   rechts - die Beschriftung gibt ihn ab, damit die Achse stimmt. */
+.fm-pop .fm-gefahrenzone .fm-form-label-text { flex-basis: 185px; }
+@media (max-width: 640px) {
+  .fm-pop .fm-gefahrenzone .fm-form-label-text { flex-basis: auto; }
+}
+#fm-vault-eintrag-modal .fm-modal-karte { height: 480px; }
+#fm-vault-eintrag-modal .fm-pop-abschnitt:first-child { margin-top: 0; }
+
+/* Knoepfe in Popups tragen ein eigenes display (inline-flex fuer Symbol und
+   Text) - [hidden] braucht deshalb eine eigene Regel mit mindestens gleicher
+   Spezifitaet, sonst bleibt ein verborgener Knopf sichtbar (gefunden am
+   Loeschen-Knopf der Freigabe). */
+.fm-pop > .fm-modal-speichern-zeile .fm-btn[hidden],
+.fm-pop .fm-form-control .fm-btn[hidden],
+.fm-gefahrenzone .fm-btn[hidden] { display: none; }
+#fm-charts-konfig-modal .fm-modal-karte { height: 380px; }
+/* Element-Popup: die Zeilenbloecke im Reiter ohne eigenen Innenabstand,
+   sonst sammelt sich zwischen Quelle und Wertzuordnung doppelter Leerraum. */
+#fm-schema-element-modal .fm-pop-reiter-inhalt > .fm-form-row { padding: 0; }
+#fm-schema-element-modal .fm-pop-kombi .fm-switch { flex: 0 0 auto; }
+/* Im Kombifeld teilen sich die Felder die 360 px - die allgemeine Regel
+   ".fm-form-control input { width: 100% }" haette sonst Vorrang und das
+   Kombifeld liefe ueber die Achse hinaus. */
+.fm-pop .fm-form-control .fm-pop-kombi > input,
+.fm-pop .fm-form-control .fm-pop-kombi > select { flex: 1 1 0; width: auto; min-width: 0; max-width: none; }
+#fm-schema-bild-modal .fm-pop-meldung + .fm-banner-warn { margin-bottom: 12px; }
+
+/* Element-Popup, Reiter "Symbol" (Spec 2026-09-30-schema-symbole).
+   Ein ausgeblendeter Reiterknopf (bei einer Form) braucht die [hidden]-
+   Regel: .fm-pop-reiter button setzt ein eigenes display. */
+.fm-pop-reiter button[hidden] { display: none; }
+.fm-schema-el-vorschau { position: relative; }
+/* Unten IM Vorschaukasten statt darunter - so waechst die feste Karte
+   nicht, wenn der Hinweis erscheint. */
+.fm-schema-vorschau-zustand {
+  position: absolute; left: 0; right: 0; bottom: 3px; margin: 0;
+  font-size: 12px; color: var(--fm-text-muted); text-align: center;
+}
+.fm-schema-vorschau-zustand:empty { display: none; }
+.fm-icon-slots button { gap: 6px; }
+.fm-icon-slot-bild { width: 18px; height: 18px; flex: 0 0 auto; fill: currentColor; }
+.fm-icon-slot-leer { width: 16px; height: 16px; flex: 0 0 auto; border: 1.5px dashed var(--fm-border); border-radius: 4px; }
+.fm-icon-slots button > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fm-icon-wahl { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.fm-icon-suche { position: relative; display: block; }
+.fm-icon-suche svg { position: absolute; left: 10px; top: 50%; width: 16px; height: 16px; transform: translateY(-50%); color: var(--fm-text-muted); pointer-events: none; }
+.fm-pop .fm-icon-suche input { width: 100%; max-width: none; padding-left: 34px; }
+.fm-icon-gruppen { display: flex; flex-wrap: wrap; gap: 6px; }
+.fm-icon-gruppe {
+  padding: 3px 10px; border: 1px solid var(--fm-border); border-radius: 999px;
+  background: var(--fm-card-bg); color: var(--fm-text-muted); font: inherit; font-size: 12.5px;
+}
+.fm-icon-gruppe[aria-pressed="true"] { background: var(--fm-accent-soft); color: var(--fm-accent-strong); border-color: var(--fm-accent); font-weight: 600; }
+/* Feste Hoehe mit eigenem Bildlauf: Die Karte bleibt fest (Popup-Regel 1),
+   gescrollt wird nur im Raster. */
+.fm-icon-raster {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 6px; align-content: start;
+  height: 224px; overflow-y: auto; padding: 8px;
+  border: 1px solid var(--fm-border); border-radius: var(--fm-radius-sm); background: var(--fm-bg);
+}
+.fm-icon-kachel {
+  display: grid; place-items: center; aspect-ratio: 1; min-height: 40px; padding: 0;
+  border: 1px solid transparent; border-radius: var(--fm-radius-sm); background: var(--fm-card-bg); color: var(--fm-text);
+}
+.fm-icon-kachel svg { width: 24px; height: 24px; fill: currentColor; }
+.fm-icon-kachel-leer svg { fill: none; stroke: var(--fm-text-muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.fm-icon-kachel[aria-pressed="true"] { border-color: var(--fm-accent); background: var(--fm-accent-soft); color: var(--fm-accent-strong); box-shadow: 0 0 0 1px var(--fm-accent); }
+.fm-icon-kachel:focus-visible, .fm-icon-gruppe:focus-visible { outline: 2px solid var(--fm-accent); outline-offset: 1px; }
+.fm-icon-raster-leer { grid-column: 1 / -1; margin: 0; padding: 24px 8px; text-align: center; color: var(--fm-text-muted); }
+.fm-icon-gewaehlt { min-height: 19px; font-size: 13px; color: var(--fm-text-muted); }
+.fm-icon-farbe-schalter { display: inline-flex; align-items: center; gap: 8px; margin-left: 10px; }
+
+/* Chart-Reihenfolge (Variante Griffe): die Liste fuellt die feste Hoehe
+   zwischen Suchfeld und Fuss und scrollt in sich. */
+#fm-charts-reihenfolge-modal .fm-modal-karte { height: 560px; }
+#fm-charts-reihenfolge-modal .fm-charts-reihenfolge-liste { flex: 1 1 auto; min-height: 0; max-height: none; margin: 0; text-align: left; }
+.fm-charts-reihenfolge-suche { margin-bottom: 10px; }
+.fm-charts-reihenfolge-suche input { width: 100%; }
+.fm-charts-reihenfolge-label small { display: block; font-size: 12px; color: var(--fm-text-muted); }
+.fm-charts-reihenfolge-zeile[hidden] { display: none; }
+
+/* Meldungsdetail (Variante "Mit Zeitleiste"). */
+#fm-meldung-modal .fm-modal-karte { height: 540px; }
+.fm-meldung-detail > .fm-pop-symbol { order: -1; margin: -6px auto 10px; }
+.fm-pop-symbol-info { background: var(--fm-info-bg); color: var(--fm-info); }
+.fm-meldung-detail > .fm-modal-titel { margin-bottom: 4px; overflow-wrap: anywhere; }
+.fm-meldung-chip { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--fm-off-bg); color: var(--fm-text-muted); }
+.fm-meldung-chip-error { background: var(--fm-danger-bg); color: var(--fm-danger); }
+.fm-meldung-chip-warn { background: var(--fm-warn-bg); color: var(--fm-warn); }
+.fm-meldung-chip-info { background: var(--fm-info-bg); color: var(--fm-info); }
+.fm-meldung-beschreibung { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--fm-border); border-radius: var(--fm-radius-sm); background: var(--fm-bg); text-align: left; overflow-wrap: anywhere; }
+.fm-meldung-beschreibung:empty { display: none; }
+.fm-zeitleiste { list-style: none; margin: 0; padding: 0; text-align: left; }
+.fm-zeitleiste li { position: relative; padding: 0 0 12px 24px; font-size: 13.5px; }
+.fm-zeitleiste li::before { content: ""; position: absolute; left: 4px; top: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--fm-accent); border: 2px solid var(--fm-accent); }
+.fm-zeitleiste li::after { content: ""; position: absolute; left: 9px; top: 18px; bottom: 0; border-left: 1.5px solid var(--fm-border); }
+.fm-zeitleiste li:last-child::after { display: none; }
+.fm-zeitleiste li[data-modal-quittiert-zeile]:not(.an)::before { background: var(--fm-card-bg); border-color: var(--fm-text-muted); }
+.fm-zeitleiste li > span:last-child { margin-left: 6px; color: var(--fm-text-muted); font-size: 12.5px; }
+
+/* Update-Lauf (Variante Schrittliste). */
+#fm-update-modal .fm-modal-karte { height: 560px; }
+.fm-update-fz { display: flex; justify-content: space-between; gap: 12px; margin: 6px 0 12px; font-size: 13px; color: var(--fm-text-muted); text-align: left; }
+.fm-schrittliste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; text-align: left; }
+.fm-schrittliste li { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--fm-text-muted); }
+.fm-schrittliste li.fertig, .fm-schrittliste li.aktiv { color: var(--fm-text); }
+.fm-schrittliste li.aktiv { font-weight: 600; }
+.fm-schrittliste li.fehler { color: var(--fm-danger); font-weight: 600; }
+.fm-schritt-punkt { width: 20px; height: 20px; flex: 0 0 auto; border-radius: 50%; border: 1.5px solid var(--fm-border); display: grid; place-items: center; }
+.fm-schritt-punkt svg { width: 13px; height: 13px; }
+.fm-schritt-haken, .fm-schritt-kreuz { display: none; }
+.fm-schrittliste li.fertig .fm-schritt-punkt { background: var(--fm-accent); border-color: var(--fm-accent); color: var(--fm-accent-text); }
+.fm-schrittliste li.fertig .fm-schritt-haken { display: grid; }
+.fm-schrittliste li.fehler .fm-schritt-punkt { background: var(--fm-danger); border-color: var(--fm-danger); color: #fff; }
+.fm-schrittliste li.fehler .fm-schritt-kreuz { display: grid; }
+.fm-schrittliste li.aktiv .fm-schritt-punkt { border: 2.5px solid var(--fm-accent); border-right-color: transparent; animation: fm-dreh 1s linear infinite; }
+@keyframes fm-dreh { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .fm-schrittliste li.aktiv .fm-schritt-punkt { animation: none; } }
+.fm-update-protokoll { margin-top: 14px; text-align: left; }
+.fm-update-protokoll summary { font-weight: 600; font-size: 13px; }
+.fm-update-protokoll .fm-update-log { max-height: 180px; overflow: auto; }
+
+/* Schema-Verlauf (Variante "Mit Kennzahlen"): Kennzahlen, Leiste, darunter
+   das Diagramm, das die feste Hoehe fuellt. */
+#fm-schema-verlauf-modal .fm-modal-karte { height: 600px; }
+#fm-schema-verlauf-modal .fm-schema-verlauf-chart { flex: 1 1 auto; height: auto; min-height: 240px; }
+.fm-kennzahlen { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; text-align: left; }
+.fm-kennzahl { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--fm-border); border-radius: var(--fm-radius-sm); }
+.fm-kennzahl span { font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--fm-text-muted); }
+.fm-kennzahl b { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.fm-verlauf-leiste { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.fm-verlauf-leiste .fm-segment { max-width: 260px; }
+.fm-verlauf-leiste-knoepfe { display: inline-flex; gap: 6px; }
+@media (max-width: 640px) {
+  .fm-kennzahlen { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* Projektdatei hochladen/einchecken (Variante "Mit Bezugsdatei"). */
+#fm-projekt-custom-upload-modal .fm-modal-karte { height: 440px; }
+.fm-pc-bezug { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; padding: 10px 12px; border: 1px solid var(--fm-border); border-radius: var(--fm-radius-sm); background: var(--fm-bg); text-align: left; }
+.fm-pc-bezug[hidden] { display: none; }
+.fm-pc-bezug svg { width: 22px; height: 22px; color: var(--fm-text-muted); flex: 0 0 auto; }
+.fm-pc-bezug div { display: flex; flex-direction: column; min-width: 0; }
+.fm-pc-bezug b { overflow-wrap: anywhere; }
+.fm-pc-bezug small { color: var(--fm-text-muted); font-size: 12px; }
+.fm-pc-ablage { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+.fm-pc-ablage > svg { width: 26px; height: 26px; color: var(--fm-text-muted); }
+.fm-pc-ablage p { margin: 0; }
+.fm-pc-ablage small { color: var(--fm-text-muted); font-size: 12px; }
+.fm-pc-ablage .fm-fortschritt { width: 100%; max-width: 300px; }
+/* Beim Hochladen: Dateiname und Balken statt Hinweis, Knopf und Endungen. */
+.fm-pc-ablage.fm-pc-laedt > p,
+.fm-pc-ablage.fm-pc-laedt > .fm-btn,
+.fm-pc-ablage.fm-pc-laedt > small { display: none; }
+.fm-pc-name { max-width: 100%; overflow-wrap: anywhere; text-align: center; }
+
+/* Ergebnis "Neuer Bereitstellungscode": der Code in einem Kasten, darunter
+   Ablauf und Kopieren. Der Code (rund 200 Zeichen) bricht um, mobil in
+   mehr Zeilen - dort deshalb hoeher. */
+#fm-code-ergebnis-modal .fm-modal-karte { height: 340px; }
+.fm-code-ergebnis-ok { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; color: var(--fm-accent); font-weight: 500; }
+.fm-code-ergebnis-ok svg { width: 16px; height: 16px; flex: none; }
+.fm-code-ergebnis { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: var(--fm-bg);
+  border: 1px solid var(--fm-border); border-radius: var(--fm-radius-sm); }
+.fm-code-ergebnis .fm-code { margin: 0; font-size: 12px; }
+.fm-code-ergebnis-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--fm-text-muted); }
+@media (max-width: 640px) {
+  #fm-code-ergebnis-modal .fm-modal-karte { height: 420px; }
+}
+
+/* Loeschabfrage: feste Hoehe aus der Variablen der Karte; auf schmalen
+   Bildschirmen brechen Frage und Folgen um, dort 60 px mehr. */
+.fm-pop-abfrage { height: var(--fm-pop-h); }
+@media (max-width: 640px) {
+  .fm-pop-abfrage { height: calc(var(--fm-pop-h) + 60px); }
+}
+
+/* ---------- Fernwartung (FM\Ui\FernwartungPopup, fernwartung.js) ----------
+   Referenz: Artefakt "Fernwartung-Popup", Knopf K1, Warten W1. */
+.fm-fw-knopf .fm-fw-punkt { display: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.fm-fw-knopf.fm-fw-knopf-wartet .fm-fw-punkt,
+.fm-fw-knopf.fm-fw-knopf-aktiv .fm-fw-punkt { display: inline-block; animation: fm-fw-puls 1.6s ease-in-out infinite; }
+/* K1: offen zeigt Punkt und Text, das Symbol weicht dem Punkt. */
+.fm-geraet-links .fm-fw-knopf.fm-fw-knopf-aktiv svg { display: none; }
+.fm-btn.fm-fw-knopf.fm-fw-knopf-aktiv,
+.fm-btn.fm-fw-knopf.fm-fw-knopf-aktiv:hover { background: var(--fm-danger); border-color: var(--fm-danger); color: #fff; opacity: 1; }
+@keyframes fm-fw-puls { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+#fm-fernwartung-modal .fm-modal-karte { height: 430px; }
+.fm-fw { display: flex; flex-direction: column; gap: 12px; text-align: left; }
+.fm-fw-teil { display: flex; flex-direction: column; gap: 12px; }
+.fm-fw-teil[hidden], .fm-fw-fehler[hidden], .fm-fw-master[hidden], .fm-fw .fm-banner[hidden] { display: none; }
+.fm-fw .fm-banner { margin: 0; padding-right: 16px; }
+.fm-fw .fm-pop-kombi { max-width: none; }
+.fm-fw-trenn { border: 0; border-top: 1px solid var(--fm-border); margin: 0 0 12px; }
+/* Schalter "dauerhaft offen lassen": Schalter links, Beschriftung daneben;
+   eingeschaltet in Warnfarbe - er ist die Ausnahme, nicht die Bestaetigung. */
+/* flex-direction: row ausdruecklich - sonst erbt dieses <label> die globale
+   Basisregel "label { flex-direction: column }" und der Schalter rutscht
+   unter die Beschriftung (Nutzerkorrektur 2026-09-30, derselbe Fall wie
+   .fm-zeitplan-tag). */
+.fm-fw-schalter { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; margin: 0; font-weight: 600; }
+.fm-fw-schalter .fm-switch { flex: 0 0 auto; }
+.fm-fw-schalter .fm-switch input:checked + .fm-switch-track { background: var(--fm-warn-solid); border-color: var(--fm-warn-solid); }
+.fm-fw-offen-kopf[hidden] { display: none; }
+
+/* Fehler: gross und deutlich oben im Popup, nicht nur als Meldungszeile. */
+.fm-fw-fehler { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; align-items: start;
+  padding: 12px 36px 12px 12px; border: 1.5px solid var(--fm-danger); background: var(--fm-danger-bg); border-radius: var(--fm-radius-sm); }
+.fm-fw-fehler > svg { width: 26px; height: 26px; color: var(--fm-danger); }
+.fm-fw-fehler-titel { margin: 0; font-weight: 600; font-size: 15px; line-height: 1.4; color: var(--fm-danger); overflow-wrap: anywhere; }
+.fm-fw-fehler-zeit { margin: 4px 0 0; font: 11px var(--fm-mono); color: var(--fm-text-muted); }
+.fm-fw-fehler-zeit:empty { display: none; }
+.fm-fw-fehler.fm-fw-fehler-gelb { border-color: var(--fm-warn-solid); background: var(--fm-warn-bg); }
+.fm-fw-fehler.fm-fw-fehler-gelb > svg,
+.fm-fw-fehler.fm-fw-fehler-gelb .fm-fw-fehler-titel { color: var(--fm-warn); }
+
+/* Warten (W1): Balken und drei Schritte. Der Balken steht, sobald der
+   Server nicht mehr antwortet (fm-fw-balken-steht). */
+.fm-fw-warten { align-items: center; text-align: center; padding-top: 6px; }
+.fm-fw-warten-titel { margin: 0; font-weight: 600; font-size: 15px; }
+.fm-fw-warten-hinweis { margin: 0; font-size: 12.5px; color: var(--fm-text-muted); max-width: 38ch; }
+.fm-fw-balken { position: relative; width: 100%; height: 6px; border-radius: 3px; background: var(--fm-off-bg); overflow: hidden; }
+.fm-fw-balken i { position: absolute; top: 0; bottom: 0; left: -35%; width: 35%; border-radius: 3px; background: var(--fm-accent);
+  animation: fm-fw-lauf 1.4s ease-in-out infinite; }
+.fm-fw-balken.fm-fw-balken-steht i { animation-play-state: paused; }
+@keyframes fm-fw-lauf { from { left: -35%; } to { left: 100%; } }
+.fm-fw-schritte { list-style: none; margin: 4px 0 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 8px; text-align: left; font-size: 13px; }
+.fm-fw-schritte li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.fm-fw-s { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--fm-border); display: grid; place-items: center; color: transparent; }
+.fm-fw-s svg { width: 12px; height: 12px; }
+.fm-fw-schritt-fertig .fm-fw-s { background: var(--fm-accent); border-color: var(--fm-accent); color: var(--fm-accent-text); }
+.fm-fw-schritt-laeuft .fm-fw-s { border-color: var(--fm-accent); border-top-color: transparent; animation: fm-fw-dreh 1s linear infinite; }
+.fm-fw-schritt-offen { color: var(--fm-text-muted); }
+.fm-fw-zeit { font: 12px var(--fm-mono); color: var(--fm-text-muted); font-variant-numeric: tabular-nums; }
+@keyframes fm-fw-dreh { to { transform: rotate(360deg); } }
+
+/* Offen: Adresse als Link in Feldoptik, Kopieren daneben. */
+.fm-fw-offen-kopf { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; color: var(--fm-accent); font-weight: 600; }
+.fm-fw-offen-kopf svg { width: 18px; height: 18px; }
+.fm-fw-link-zeile { display: flex; gap: 8px; align-items: center; }
+.fm-fw-link { flex: 1 1 auto; min-width: 0; padding: 7px 10px; border: 1px solid var(--fm-border); border-radius: var(--fm-radius-sm);
+  background: var(--fm-bg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fm-fw-link a { color: var(--fm-info); }
+.fm-fw-link-zeile > .fm-btn-icon { flex: 0 0 auto; }
+.fm-fw .fm-wertliste { max-width: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fm-fw-balken i, .fm-fw-schritt-laeuft .fm-fw-s, .fm-fw-knopf .fm-fw-punkt { animation: none; }
+  .fm-fw-balken i { left: 0; width: 100%; opacity: .5; }
+}
+
+/* ---------- Reiter "Auftraege" (FM\Ui\Auftraege), Fassung B ----------
+   Referenz: Artefakt "Reiter Auftraege". Buttons mit Symbol in den
+   Werkzeugzeilen (Auftraege, Backups, Alarmmanagement). */
+.fm-charts-werkzeug-rechts .fm-btn,
+.fm-charts-werkzeug-rechts .fm-aktion-form { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.fm-charts-werkzeug-rechts .fm-btn svg { width: 16px; height: 16px; flex: 0 0 auto; }
+.fm-auftrag-ziel { display: block; font-size: 12px; color: var(--fm-text-muted); }
+.fm-auftrag-fehler { color: var(--fm-danger); }
+#auftraege-tabelle .fm-col-zeitpunkt { white-space: nowrap; }
+.fm-auftrag-zustand-mobil { display: none; }
+/* Tablet: "Versuche" steht im Detail-Popup. Handy: nur Angelegt und
+   Auftrag, der Zustand als Abzeichen unter dem Auftrag, das Datum bricht
+   um - sonst ist die Tabelle breiter als der Bildschirm. */
+@media (max-width: 900px) {
+  #auftraege-tabelle .fm-col-versuche { display: none; }
+}
+@media (max-width: 640px) {
+  #auftraege-tabelle .fm-col-von,
+  #auftraege-tabelle .fm-col-zustand,
+  #auftraege-tabelle .fm-col-rueck { display: none; }
+  #auftraege-tabelle .fm-col-zeitpunkt { white-space: normal; }
+  .fm-auftrag-zustand-mobil { display: block; margin-top: 4px; }
+}
+/* Der lange Hinweis im Reiter Backups nimmt die Zeile, der Button steht
+   rechts daneben und rutscht auf schmalen Bildschirmen darunter. */
+.fm-backups-werkzeug .fm-charts-werkzeug-links { flex: 1 1 360px; }
+.fm-backups-werkzeug .fm-form-help { margin: 0; }
+/* Stummschaltung im Reiter Alarmmanagement: Zustand als Chip. */
+.fm-stumm-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 600; background: var(--fm-warn-bg); color: var(--fm-warn); }
+.fm-stumm-chip svg { width: 14px; height: 14px; }
+#fm-stumm-modal .fm-modal-karte { height: 360px; }
+#fm-auftrag-modal .fm-modal-karte { height: 470px; }
+.fm-auftrag-detail .fm-modal-titel { overflow-wrap: anywhere; }
+.fm-auftrag-detail .fm-wertliste dd { overflow-wrap: anywhere; }
+.fm-auftrag-roh[hidden] { display: none; }
+
+/* Mobil stehen die Beschriftungen ueber den Feldern, die Popups werden
+   hoeher als ihre festen Desktop-Hoehen. Statt je Popup eine zweite Hoehe
+   zu pflegen, nehmen die groesseren fm-pop-Karten dort fest fast die ganze
+   Bildschirmhoehe - fest, also springt nichts, und uebliche Inhalte passen.
+   !important, weil die Desktop-Hoehen an #<id> haengen (hoehere
+   Spezifitaet). Kleine Formulare und Loeschabfragen (fm-pop-klein) bleiben. */
+@media (max-width: 640px) {
+  .fm-modal-karte.fm-pop:not(.fm-pop-klein) { height: calc(100vh - 40px) !important; }
+  /* Die Formularzeile kippt hier auf column: flex-basis 100% eines
+     Hilfetexts (etwa der Staerkebalken zwischen Passwort und Wiederholung)
+     wuerde zur Hoehe und schoebe das naechste Feld in eine zweite Spalte. */
+  .fm-pop .fm-form-row > .fm-form-help { flex-basis: auto; }
 }

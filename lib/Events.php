@@ -68,9 +68,11 @@ final class Events
         $skipped = 0;
 
         $up = $pdo->prepare(
-            'INSERT INTO fm_event (site_id,ts,last_ts,bucket,sev,src,msno,msg,room,detail,n,created_at) '
-            . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?) '
-            . 'ON DUPLICATE KEY UPDATE n = n + VALUES(n), last_ts = GREATEST(last_ts, VALUES(last_ts)), quittiert = 0'
+            'INSERT INTO fm_event (site_id,ts,last_ts,bucket,sev,src,msno,msg,room,detail,n,created_at,seen_at) '
+            . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) '
+            . 'ON DUPLICATE KEY UPDATE n = n + VALUES(n), last_ts = GREATEST(last_ts, VALUES(last_ts)), quittiert = 0, quittiert_at = NULL, quittiert_von = NULL, '
+
+            . 'seen_at = VALUES(seen_at)'
         );
 
         foreach ($events as $e) {
@@ -133,7 +135,7 @@ final class Events
 
             $bucket = self::bucket($ts);
 
-            $up->execute(array($siteId, $ts, $ts, $bucket, $sev, $src, $msno, $msg, $room, $detail, $n, $now));
+            $up->execute(array($siteId, $ts, $ts, $bucket, $sev, $src, $msno, $msg, $room, $detail, $n, $now, $now));
             $stored++;
         }
 
@@ -146,11 +148,12 @@ final class Events
         $msg = mb_substr($msg, 0, self::MSG_MAX, 'UTF-8');
         $bucket = self::bucket($now);
         $up = $pdo->prepare(
-            'INSERT INTO fm_event (site_id,ts,last_ts,bucket,sev,src,msno,msg,n,created_at) '
-            . 'VALUES (?,?,?,?,?,?,?,?,1,?) '
-            . 'ON DUPLICATE KEY UPDATE n = n + 1, last_ts = GREATEST(last_ts, VALUES(last_ts)), quittiert = 0'
+            'INSERT INTO fm_event (site_id,ts,last_ts,bucket,sev,src,msno,msg,n,created_at,seen_at) '
+            . 'VALUES (?,?,?,?,?,?,?,?,1,?,?) '
+            . 'ON DUPLICATE KEY UPDATE n = n + 1, last_ts = GREATEST(last_ts, VALUES(last_ts)), quittiert = 0, quittiert_at = NULL, quittiert_von = NULL, '
+            . 'seen_at = VALUES(seen_at)'
         );
-        $up->execute(array($siteId, $now, $now, $bucket, $sev, $src, $msno, $msg, $now));
+        $up->execute(array($siteId, $now, $now, $bucket, $sev, $src, $msno, $msg, $now, $now));
     }
 
     public static function tunnelOffen(PDO $pdo, string $siteId): bool
@@ -224,13 +227,18 @@ final class Events
         }
         $st = $pdo->prepare(
             'SELECT agg.ts_min AS ts, agg.last_ts_max AS last_ts, e.sev, e.src, e.msno, e.msg, '
-            . 'e.room, e.detail, agg.n_summe AS n, agg.quittiert_min AS quittiert '
+            . 'e.room, e.detail, agg.n_summe AS n, agg.quittiert_min AS quittiert, '
+            . 'agg.quittiert_at, agg.quittiert_von, COALESCE(NULLIF(u.name, \'\'), u.email) AS quittiert_name '
             . 'FROM fm_event e '
             . 'JOIN ( '
             . '  SELECT sev, src, msno, msg, MIN(ts) AS ts_min, MAX(last_ts) AS last_ts_max, '
-            . '         SUM(n) AS n_summe, MAX(id) AS id_max, MIN(quittiert) AS quittiert_min '
+            . '         SUM(n) AS n_summe, MAX(id) AS id_max, MIN(quittiert) AS quittiert_min, '
+
+            . '         CASE WHEN MIN(quittiert) = 1 THEN MAX(quittiert_at) END AS quittiert_at, '
+            . '         CASE WHEN MIN(quittiert) = 1 THEN MAX(quittiert_von) END AS quittiert_von '
             . '  FROM fm_event WHERE site_id = ? GROUP BY sev, src, msno, msg '
             . ') agg ON agg.id_max = e.id '
+            . 'LEFT JOIN fm_puser u ON u.id = agg.quittiert_von '
             . 'WHERE e.site_id = ? '
             . 'ORDER BY agg.last_ts_max DESC, agg.ts_min DESC LIMIT ' . (int)$limit
         );
@@ -245,13 +253,18 @@ final class Events
         }
         $st = $pdo->prepare(
             'SELECT agg.ts_min AS ts, agg.last_ts_max AS last_ts, e.sev, e.src, e.msno, e.msg, '
-            . 'e.room, e.detail, agg.n_summe AS n, agg.quittiert_min AS quittiert '
+            . 'e.room, e.detail, agg.n_summe AS n, agg.quittiert_min AS quittiert, '
+            . 'agg.quittiert_at, agg.quittiert_von, COALESCE(NULLIF(u.name, \'\'), u.email) AS quittiert_name '
             . 'FROM fm_event e '
             . 'JOIN ( '
             . '  SELECT sev, src, msno, msg, MIN(ts) AS ts_min, MAX(last_ts) AS last_ts_max, '
-            . '         SUM(n) AS n_summe, MAX(id) AS id_max, MIN(quittiert) AS quittiert_min '
+            . '         SUM(n) AS n_summe, MAX(id) AS id_max, MIN(quittiert) AS quittiert_min, '
+
+            . '         CASE WHEN MIN(quittiert) = 1 THEN MAX(quittiert_at) END AS quittiert_at, '
+            . '         CASE WHEN MIN(quittiert) = 1 THEN MAX(quittiert_von) END AS quittiert_von '
             . '  FROM fm_event WHERE site_id = ? AND msno = ? GROUP BY sev, src, msno, msg '
             . ') agg ON agg.id_max = e.id '
+            . 'LEFT JOIN fm_puser u ON u.id = agg.quittiert_von '
             . 'WHERE e.site_id = ? AND e.msno = ? '
             . 'ORDER BY agg.last_ts_max DESC, agg.ts_min DESC LIMIT ' . (int)$limit
         );
@@ -266,13 +279,21 @@ final class Events
         string $src,
         int $msno,
         string $msg,
-        bool $quittiert
+        bool $quittiert,
+        ?int $von = null,
+        ?int $at = null
     ): void {
+
         $up = $pdo->prepare(
-            'UPDATE fm_event SET quittiert = ? '
+            'UPDATE fm_event SET quittiert = ?, quittiert_at = ?, quittiert_von = ? '
             . 'WHERE site_id = ? AND sev = ? AND src = ? AND msno = ? AND msg = ?'
         );
-        $up->execute(array($quittiert ? 1 : 0, $siteId, $sev, $src, $msno, $msg));
+        $up->execute(array($quittiert ? 1 : 0, $quittiert ? $at : null, $quittiert ? $von : null, $siteId, $sev, $src, $msno, $msg));
+
+        if ($quittiert) {
+            require_once __DIR__ . '/AlarmLauf.php';
+            AlarmLauf::zustaendeZuMeldungLoeschen($pdo, $siteId, $sev, $src, $msno, $msg);
+        }
     }
 
     public static function loeschen(PDO $pdo, string $siteId, string $sev, string $src, int $msno, string $msg): void
@@ -281,6 +302,8 @@ final class Events
             'DELETE FROM fm_event WHERE site_id = ? AND sev = ? AND src = ? AND msno = ? AND msg = ?'
         );
         $del->execute(array($siteId, $sev, $src, $msno, $msg));
+        require_once __DIR__ . '/AlarmLauf.php';
+        AlarmLauf::zustaendeZuMeldungLoeschen($pdo, $siteId, $sev, $src, $msno, $msg);
     }
 
     public static function prune(PDO $pdo, string $siteId, int $keepDays, int $now, float $deadline): int

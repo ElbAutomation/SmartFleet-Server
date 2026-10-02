@@ -5,11 +5,15 @@
 // Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 
 declare(strict_types=1);
+require_once __DIR__ . '/lib/Wartung.php';
+FM\Wartung::sperre('ui');
 
 const WURZEL = __DIR__;
 const CONFIG = WURZEL . '/config.php';
 
 require_once WURZEL . '/lib/Lang.php';
+require_once WURZEL . '/lib/Setup.php';
+require_once WURZEL . '/lib/Version.php';
 
 function ist_https(): bool
 {
@@ -55,90 +59,19 @@ function pruefe_umgebung(): array
     return $p;
 }
 
-function erzeuge_srv_zertifikat(string $partnerId, string $caSeedB64, string $caCert): array
+const SPERRPROBE = FM\Setup::SPERRPROBE;
+
+function sperrproben(string $wurzel): array
 {
-    require_once WURZEL . '/lib/B64.php';
-    require_once WURZEL . '/lib/Ed.php';
-    require_once WURZEL . '/lib/Cert.php';
-
-    $jetzt = time();
-    $nbf   = $jetzt - 3600;
-    $exp   = $jetzt + (10 * 365 * 86400);
-
-    $caSeed = FM\B64::decode($caSeedB64);
-    list(, $caSec) = FM\Ed::seedKeypair($caSeed);
-
-    $srvSeed = random_bytes(32);
-    list($srvPub, $srvSec) = FM\Ed::seedKeypair($srvSeed);
-
-    $srvCert = FM\Cert::encode(array(
-        'v'   => 1,
-        'typ' => 'srv',
-        'sub' => $partnerId . '/srv',
-        'pub' => FM\B64::encode($srvPub),
-        'iss' => $partnerId,
-        'nbf' => $nbf,
-        'exp' => $exp,
-    ), $caSec);
-
-    return array(
-        'srv_seed'  => FM\B64::encode($srvSeed),
-        'srv_chain' => $srvCert . '~' . $caCert,
-    );
-}
-
-function config_inhalt(array $e, array $partnerDaten, array $srv): string
-{
-    $z = static function ($s) { return var_export((string) $s, true); };
-
-    return "<?php\n"
-        . "// Erzeugt von setup.php am " . date('Y-m-d H:i') . ".\n"
-        . "//\n"
-        . "// DIESE DATEI ENTHAELT GEHEIMNISSE: die Zugangsdaten der Datenbank\n"
-        . "// und die privaten Schluessel dieser Installation. Sie gehoert nicht\n"
-        . "// in ein Repository, nicht in eine Sicherung, die andere lesen\n"
-        . "// koennen, und nicht in ein Verzeichnis, das der Webserver\n"
-        . "// ausliefert. Die .htaccess daneben sperrt sie zusaetzlich.\n"
-        . "//\n"
-        . "// srv_seed und ca_seed sind ERSATZLOS. Geht diese Datei verloren,\n"
-        . "// muessen alle Standorte neu gekoppelt werden.\n"
-        . "return array(\n"
-        . "    // table_prefix steht MIT IN diesem Block, nicht daneben: jeder\n"
-        . "    // Aufrufer im Server reicht \$cfg['db'] unveraendert an\n"
-        . "    // FM\\Db::connect() weiter (siehe dort) - ein Prefix ausserhalb\n"
-        . "    // dieses Blocks wuerde nie ankommen.\n"
-        . "    'db' => array(\n"
-        . "        'dsn'          => " . $z($e['dsn']) . ",\n"
-        . "        'user'         => " . $z($e['db_user']) . ",\n"
-        . "        'pass'         => " . $z($e['db_pass']) . ",\n"
-        . "        'table_prefix' => " . $z($e['table_prefix']) . ",\n"
-        . "    ),\n"
-        . "    'partner_id'  => " . $z($partnerDaten['partner_id']) . ",\n"
-        . "    'srv_chain'   => " . $z($srv['srv_chain']) . ",\n"
-        . "    'srv_seed'    => " . $z($srv['srv_seed']) . ",\n"
-        . "    'ca_seed'     => " . $z($partnerDaten['ca_seed']) . ",\n"
-        . "    'ca_cert'     => " . $z($partnerDaten['ca_cert']) . ",\n"
-        . "    'admin_mail'  => " . $z($e['admin_mail']) . ",\n"
-        . "    'base_url'    => " . $z($e['base_url']) . ",\n"
-        . "    'data_dir'    => __DIR__ . '/fmdata',\n"
-        . "    'storage_dir' => __DIR__ . '/fmdata/storage',\n"
-        . "    // Notzugang: siehe Handbuch. Auf true gesetzt und diese Datei\n"
-        . "    // gespeichert, schaltet er sich ein; auf false wieder aus.\n"
-        . "    'notzugang'   => false,\n"
-        . ");\n";
-}
-
-function verzeichnis_anlegen(string $pfad): bool
-{
-    if (!is_dir($pfad) && !@mkdir($pfad, 0755, true)) {
-        return false;
+    $proben = array();
+    if (FM\Setup::verzeichnisAnlegen($wurzel . '/fmdata')
+        && (is_file($wurzel . '/fmdata/' . SPERRPROBE)
+            || @file_put_contents($wurzel . '/fmdata/' . SPERRPROBE,
+                "SmartFleet: Diese Datei darf ueber das Web NICHT erreichbar sein.\n") !== false)) {
+        $proben['fmdata'] = 'fmdata/' . SPERRPROBE;
     }
-    @file_put_contents($pfad . '/.htaccess',
-        "# Kein Zugriff ueber den Webserver.\n"
-        . "<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n"
-        . "<IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n</IfModule>\n");
-    @file_put_contents($pfad . '/index.html', '');
-    return true;
+    $proben['lib'] = 'lib/VERSION';
+    return $proben;
 }
 
 function post(string $k, bool $trim = true): string
@@ -155,123 +88,6 @@ function h(string $s): string
     return htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 }
 
-function partner_code_entpacken(string $code): ?array
-{
-    require_once WURZEL . '/lib/B64.php';
-    require_once WURZEL . '/lib/Ed.php';
-    require_once WURZEL . '/lib/Cert.php';
-
-    $code = trim($code);
-    if (strpos($code, 'PM1-') !== 0) {
-        return null;
-    }
-    try {
-        $json = FM\B64::decode(substr($code, 4));
-    } catch (\Throwable $e) {
-        return null;
-    }
-    $daten = json_decode($json, true);
-    if (!is_array($daten)) {
-        return null;
-    }
-    foreach (array('partner_id', 'ca_seed', 'ca_cert', 'name') as $f) {
-        if (!isset($daten[$f]) || !is_string($daten[$f]) || $daten[$f] === '') {
-            return null;
-        }
-    }
-
-    if (!preg_match('/\Apartner:[a-z0-9][a-z0-9_.-]{1,60}\z/', $daten['partner_id'])
-        || strlen($daten['partner_id']) > 190) {
-        return null;
-    }
-
-    try {
-        $caPayload = FM\Cert::decode($daten['ca_cert']);
-    } catch (\Throwable $e) {
-        return null;
-    }
-
-    try {
-        $caSeed = FM\B64::decode($daten['ca_seed']);
-        if (strlen($caSeed) !== 32) {
-            return null;
-        }
-        list($abgeleiteterPub, ) = FM\Ed::seedKeypair($caSeed);
-        $imZertifikat = FM\B64::decode(isset($caPayload['pub']) ? (string)$caPayload['pub'] : '');
-    } catch (\Throwable $e) {
-        return null;
-    }
-
-    if (!hash_equals($imZertifikat, $abgeleiteterPub)) {
-        return null;
-    }
-
-    if (!isset($caPayload['sub']) || (string)$caPayload['sub'] !== $daten['partner_id']) {
-        return null;
-    }
-
-    return $daten;
-}
-
-const FREE_LIZENZ_URL = 'https://www.smartfleetmanager.de/free_licence/index.php';
-
-function free_lizenz_anfordern(string $kennung, string $name): array
-{
-    if ($kennung === '') {
-        return array('', FM\Lang::t('setup.frei.kennung_fehlt'));
-    }
-    if ($name === '') {
-        return array('', FM\Lang::t('setup.frei.name_fehlt'));
-    }
-
-    $body    = http_build_query(array('kennung' => $kennung, 'name' => $name));
-    $header  = "Accept: application/json\r\nContent-Type: application/x-www-form-urlencoded\r\n";
-    $antwort = null;
-
-    if (function_exists('curl_init')) {
-        $ch = curl_init(FREE_LIZENZ_URL);
-        curl_setopt_array($ch, array(
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => $body,
-            CURLOPT_HTTPHEADER     => array('Accept: application/json', 'Content-Type: application/x-www-form-urlencoded'),
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 15,
-
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-        ));
-        $ergebnis = curl_exec($ch);
-        curl_close($ch);
-        $antwort = $ergebnis === false ? null : $ergebnis;
-    } elseif ((string)ini_get('allow_url_fopen') !== '') {
-        $kontext = stream_context_create(array('http' => array(
-            'method'        => 'POST',
-            'header'        => $header,
-            'content'       => $body,
-            'timeout'       => 15,
-            'ignore_errors' => true,
-        )));
-        $ergebnis = @file_get_contents(FREE_LIZENZ_URL, false, $kontext);
-        $antwort  = $ergebnis === false ? null : $ergebnis;
-    }
-
-    if ($antwort === null) {
-        $urlEsc = htmlspecialchars(FREE_LIZENZ_URL, ENT_QUOTES, 'UTF-8');
-        return array('', FM\Lang::t('setup.frei.keine_verbindung', $urlEsc, $urlEsc));
-    }
-
-    $daten = json_decode($antwort, true);
-    if (!is_array($daten)) {
-        return array('', FM\Lang::t('setup.frei.antwort_unlesbar'));
-    }
-    if (isset($daten['code']) && is_string($daten['code']) && strpos($daten['code'], 'PM1-') === 0) {
-        return array($daten['code'], '');
-    }
-    $fehlertext = isset($daten['error']) && is_string($daten['error']) && $daten['error'] !== ''
-        ? $daten['error'] : FM\Lang::t('setup.frei.kein_code');
-    return array('', $fehlertext);
-}
-
 function basis_url_vorschlag(): string
 {
     $https = ist_https();
@@ -284,45 +100,6 @@ function basis_url_vorschlag(): string
     }
 
     return ($https ? 'https://' : 'http://') . $host . $pfad;
-}
-
-function baue_dsn(string $host, string $port, string $name): string
-{
-    $dsn = 'mysql:host=' . $host;
-    if ($port !== '') {
-        $dsn .= ';port=' . $port;
-    }
-    return $dsn . ';dbname=' . $name . ';charset=utf8mb4';
-}
-
-function fehler_der_eingaben(array $e): array
-{
-    $f = array();
-
-    if ($e['db_host'] === '') {
-        $f[] = FM\Lang::t('setup.fehler.db_host');
-    }
-    if ($e['db_port'] !== '' && !preg_match('/\A[0-9]{1,5}\z/', $e['db_port'])) {
-        $f[] = FM\Lang::t('setup.fehler.db_port');
-    }
-    if ($e['db_name'] === '') {
-        $f[] = FM\Lang::t('setup.fehler.db_name');
-    }
-    if ($e['db_user'] === '') {
-        $f[] = FM\Lang::t('setup.fehler.db_user');
-    }
-
-    if (!preg_match('/\A[a-z][a-z0-9_]{0,30}_\z/', $e['table_prefix'])) {
-        $f[] = FM\Lang::t('setup.fehler.table_prefix');
-    }
-    if (!filter_var($e['admin_mail'], FILTER_VALIDATE_EMAIL)) {
-        $f[] = FM\Lang::t('setup.fehler.admin_mail');
-    }
-    if ($e['base_url'] === '' || !preg_match('#\Ahttps?://#', $e['base_url'])) {
-        $f[] = FM\Lang::t('setup.fehler.base_url');
-    }
-
-    return $f;
 }
 
 if (defined('FM_SETUP_TESTMODUS')) {
@@ -339,6 +116,7 @@ foreach ($umgebung as $u) {
 }
 
 $schonInstalliert = is_file(CONFIG);
+$sperrProben      = $schonInstalliert ? array() : sperrproben(WURZEL);
 
 $e = array(
     'db_host'      => post('db_host') !== '' ? post('db_host') : 'localhost',
@@ -354,87 +132,18 @@ $e = array(
     'frei_kennung' => post('frei_kennung'),
     'frei_name'    => post('frei_name'),
 );
-$e['dsn'] = baue_dsn($e['db_host'], $e['db_port'], $e['db_name']);
-
-$partnerDaten = null;
-
 if (!$schonInstalliert && $bereit && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    require_once WURZEL . '/lib/B64.php';
-    $fehler = fehler_der_eingaben($e);
 
-    if (!$fehler) {
+    if (post('sperre_ok') !== '1') {
+        $fehler = FM\Setup::fehlerDerEingaben($e);
+        array_unshift($fehler, FM\Lang::t('setup.ablauf.sperre_fehlt'));
+    } else {
 
-        try {
-            require_once WURZEL . '/lib/Db.php';
-
-            $pdo = FM\Db::connect(array(
-                'dsn' => $e['dsn'], 'user' => $e['db_user'], 'pass' => $e['db_pass'],
-                'table_prefix' => $e['table_prefix'],
-            ));
-            FM\Db::migrate($pdo);
-        } catch (Throwable $ex) {
-            $fehler[] = FM\Lang::t('setup.ablauf.db_antwortet_nicht', $ex->getMessage());
-        }
-    }
-
-    if (!$fehler) {
-        if ($e['lizenz_art'] === 'frei') {
-            list($freierCode, $freiFehler) = free_lizenz_anfordern($e['frei_kennung'], $e['frei_name']);
-            if ($freiFehler !== '') {
-                $fehler[] = $freiFehler;
-            } else {
-                $partnerDaten = partner_code_entpacken($freierCode);
-                if ($partnerDaten === null) {
-
-                    $fehler[] = FM\Lang::t('setup.ablauf.frei_fehlgeschlagen');
-                }
-            }
-        } else {
-            $partnerDaten = partner_code_entpacken(post('partner_code'));
-            if ($partnerDaten === null) {
-                $fehler[] = FM\Lang::t('setup.ablauf.code_ungueltig');
-            }
-        }
-    }
-
-    if (!$fehler) {
-        $srv = erzeuge_srv_zertifikat(
-            $partnerDaten['partner_id'], $partnerDaten['ca_seed'], $partnerDaten['ca_cert']
-        );
-
-        if (!verzeichnis_anlegen(WURZEL . '/fmdata')
-            || !verzeichnis_anlegen(WURZEL . '/fmdata/storage')) {
-            $fehler[] = FM\Lang::t('setup.ablauf.fmdata_fehlgeschlagen');
-        }
-
-        $configText = config_inhalt($e, $partnerDaten, $srv);
-
-        $ok1 = @file_put_contents(CONFIG, $configText) !== false;
-
-        if ($ok1) {
-            @chmod(CONFIG, 0640);
-            $fertig     = true;
-            $configText = null;
-
-            require_once WURZEL . '/lib/Db.php';
-            try {
-
-                $pdo = FM\Db::connect(array(
-                    'dsn' => $e['dsn'], 'user' => $e['db_user'], 'pass' => $e['db_pass'],
-                    'table_prefix' => $e['table_prefix'],
-                ));
-                $pdo->prepare('INSERT INTO fm_partner (id,name,ca_cert,srv_chain,created_at) VALUES (?,?,?,?,?)')
-                    ->execute(array(
-                        $partnerDaten['partner_id'], $partnerDaten['name'],
-                        $partnerDaten['ca_cert'], $srv['srv_chain'], time(),
-                    ));
-            } catch (\Throwable $e2) {
-
-            }
-        } else {
-
-            $fehler[] = FM\Lang::t('setup.ablauf.schreiben_fehlgeschlagen');
-        }
+        $ergebnis = FM\Setup::einrichten($e, WURZEL, post('partner_code'),
+            array('FM\\Setup', 'freeLizenzAnfordern'));
+        $fehler     = $ergebnis['fehler'];
+        $configText = $ergebnis['config_text'];
+        $fertig     = is_file(CONFIG) && $configText === null;
     }
 }
 ?>
@@ -461,6 +170,7 @@ if ($favicon !== false) {
 body{margin:0;background:var(--grund);color:var(--text);line-height:1.6;
      font:16px/1.6 "IBM Plex Sans",-apple-system,"Segoe UI",system-ui,sans-serif}
 .blatt{max-width:760px;margin:0 auto;padding:48px 20px 80px}
+.version{text-align:right;font-size:12px;opacity:.7;margin-top:24px}
 .marke{font:12px ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;
        color:var(--gedaempft);margin:0 0 12px}
 h1{font-size:30px;line-height:1.15;letter-spacing:-.02em;margin:0 0 14px}
@@ -484,6 +194,7 @@ input[type=text],input[type=password],input[type=email],textarea,select{
 .fm-radio input{width:auto}
 button{margin-top:26px;padding:11px 22px;border:none;border-radius:8px;
        background:var(--schwarz);color:#fff;font-size:15px;font-weight:600;cursor:pointer}
+button:disabled{opacity:.45}
 .fehler{background:#fdecea;border:1px solid #f3c0b8;border-radius:10px;padding:14px 18px;
         margin-bottom:18px;color:#7c2b1c}
 .fehler ul{margin:6px 0 0;padding-left:20px}
@@ -571,6 +282,13 @@ if ($icon !== false) {
         <td class="gedaempft"><?= $u['ok'] ? '' : h($u['hilf']) ?></td>
       </tr>
       <?php endforeach; ?>
+      <?php if ($sperrProben): ?>
+      <tr>
+        <td><?= h(FM\Lang::t('setup.umgebung.sperre_name')) ?></td>
+        <td class="gedaempft" id="fm-sperre-ist"><?= h(FM\Lang::t('setup.umgebung.sperre_laeuft')) ?></td>
+        <td class="gedaempft" id="fm-sperre-hilfe"></td>
+      </tr>
+      <?php endif; ?>
     </table>
   </div>
 
@@ -603,10 +321,19 @@ if ($icon !== false) {
         <td class="<?= $u['ok'] ? 'ja' : 'nein' ?>"><?= h($u['ist']) ?></td>
       </tr>
       <?php endforeach; ?>
+      <tr>
+        <td><?= h(FM\Lang::t('setup.umgebung.sperre_name')) ?></td>
+        <td class="gedaempft" id="fm-sperre-ist"><?= h(FM\Lang::t('setup.umgebung.sperre_laeuft')) ?></td>
+      </tr>
     </table>
+    <div class="fehler" id="fm-sperre-hilfe" style="margin:14px 0 0" hidden></div>
+    <noscript>
+      <div class="fehler" style="margin:14px 0 0"><?= h(FM\Lang::t('setup.umgebung.sperre_ohne_js')) ?></div>
+    </noscript>
   </div>
 
   <form method="post" action="setup.php">
+    <input type="hidden" name="sperre_ok" id="fm-sperre-ok" value="">
     <div class="karte">
       <h2 style="margin-top:0"><?= h(FM\Lang::t('setup.db.titel')) ?></h2>
       <p class="gedaempft"><?= h(FM\Lang::t('setup.db.intro')) ?></p>
@@ -696,11 +423,65 @@ if ($icon !== false) {
       <p class="hinweis"><?= FM\Lang::t('setup.kennung.base_url_hinweis') ?></p>
     </div>
 
-    <button type="submit"><?= h(FM\Lang::t('setup.knopf')) ?></button>
+    <button type="submit" id="fm-einrichten" disabled><?= h(FM\Lang::t('setup.knopf')) ?></button>
   </form>
 
 <?php endif; ?>
 
+<?php if ($sperrProben): ?>
+<script>(function () {
+  // Pruefung der Zugriffssperre - Begruendung an sperrproben() in PHP.
+  // Bestanden nur, wenn JEDE Probe mit 403 abgewiesen wird.
+  var proben = <?= json_encode($sperrProben, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?>;
+  var text = <?= json_encode(array(
+      'ok'     => FM\Lang::t('setup.umgebung.sperre_ok'),
+      'nein'   => FM\Lang::t('setup.umgebung.sperre_nein'),
+      'server' => FM\Lang::t('setup.umgebung.sperre_hilfe_server'),
+      'upload' => FM\Lang::t('setup.umgebung.sperre_hilfe_upload'),
+  ), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
+  var ist   = document.getElementById('fm-sperre-ist');
+  var hilfe = document.getElementById('fm-sperre-hilfe');
+  var ok    = document.getElementById('fm-sperre-ok');
+  var knopf = document.getElementById('fm-einrichten');
+  if (!ist || !hilfe) { return; }
+
+  function abrufen(url) {
+    return fetch(url + '?' + Date.now(), {cache: 'no-store', redirect: 'manual', credentials: 'omit'})
+      .then(function (r) { return r.status; }, function () { return 0; });
+  }
+
+  var namen = Object.keys(proben);
+  Promise.all(namen.map(function (n) { return abrufen(proben[n]); })).then(function (st) {
+    var status = {};
+    namen.forEach(function (n, i) { status[n] = st[i]; });
+    var fehlschlag = namen.filter(function (n) { return status[n] !== 403; });
+    if (!fehlschlag.length) {
+      ist.textContent = text.ok;
+      ist.className = 'ja';
+      if (ok) { ok.value = '1'; }
+      if (knopf) { knopf.disabled = false; }
+      return;
+    }
+    ist.textContent = text.nein.replace('%s', status[fehlschlag[0]] || '–');
+    ist.className = 'nein';
+    // Greift die Sperre in fmdata/ (von setup.php selbst geschrieben), aber
+    // nicht in lib/, fehlt die .htaccess aus dem Paket. Ohne fmdata-Probe
+    // laesst sich das nicht trennen - dann beide Erklaerungen.
+    var hinweis;
+    if (status.fmdata === 403) {
+      hinweis = text.upload;
+    } else if (status.fmdata === undefined) {
+      hinweis = text.server + ' ' + text.upload;
+    } else {
+      hinweis = text.server;
+    }
+    hilfe.textContent = hinweis;
+    hilfe.hidden = false;
+  });
+})();</script>
+<?php endif; ?>
+
+<p class="version">SmartFleet <?= h(FM\Version::aktuell()) ?></p>
 </div>
 </body>
 </html>

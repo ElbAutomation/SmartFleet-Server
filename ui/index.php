@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
 FM\ErrorHandler::install('html');
+require_once __DIR__ . '/../lib/Wartung.php';
+FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
@@ -16,6 +18,7 @@ foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Rollen') as
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
 require_once __DIR__ . '/../lib/Ui/Fleet.php';
+require_once __DIR__ . '/../lib/Ui/ElementBanner.php';
 require_once __DIR__ . '/../lib/Lang.php';
 
 function fleet_alter_text(?int $sekunden): string
@@ -176,7 +179,10 @@ if (!defined('FM_UI_TESTMODUS')) {
     $extraHead = '<link rel="stylesheet" href="assets/leaflet-1.9.4.css">' . "\n";
     echo FM\Ui\Layout::head(
         FM\Lang::t('nav.standorte'), 'fleet', $user, $extraHead, array(), true, FM\Ui\Layout::kontoFlashLesen($pdo),
-        FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg)
+        FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg), false,
+        FM\Ui\ElementBanner::html($pdo, $cfg, $user, FM\Ui\Layout::csrfToken(
+            isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : ''
+        ))
     );
 
     echo '<div class="fm-card" data-static-block="karte">' . "\n";

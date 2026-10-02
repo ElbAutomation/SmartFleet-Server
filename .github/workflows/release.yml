@@ -47,23 +47,49 @@ jobs:
       # Vier Dinge, die im Paket nichts zu suchen haben. Sie sollten durch
       # den Export ohnehin nicht hineingelangen - aber ein Release ist der
       # letzte Punkt, an dem es noch auffallen kann.
-      - name: Was nicht mitdarf
+      # Seit dem Lizenzmodell (2026-09-02) MUESSEN echte Wurzeln drinstehen -
+      # alle Installationen teilen dieselbe Root-CA. Seit dem flachen Layout
+      # liegt setup.php an der Wurzel. Seit den Server-Updates
+      # (2026-09-28) gehoeren Release-Schluessel und Manifest dazu.
+      - name: Was nicht mitdarf - und was mitmuss
         run: |
           set -eu
           cd paket/smartfleet-server
-
           test ! -f config.php || { echo "config.php im Paket"; exit 1; }
           test ! -d fmdata     || { echo "fmdata im Paket"; exit 1; }
-
-          if grep -qE "'root:[ab]' *=> *'[A-Za-z0-9_-]{20,}'" lib/Roots.php; then
-            echo "lib/Roots.php traegt eine echte Wurzel - das Paket waere fuer alle gleich"
-            exit 1
-          fi
-
-          test -f public/setup.php || { echo "public/setup.php fehlt"; exit 1; }
-
+          for rid in root:a root:b; do
+            grep -qE "'$rid' *=> *'[A-Za-z0-9_-]{20,}'" lib/Roots.php || { echo "lib/Roots.php ohne echte Wurzel $rid"; exit 1; }
+          done
+          grep -qE "const PUB_B64 = '[A-Za-z0-9_-]{43}';" lib/ReleaseKey.php || { echo "lib/ReleaseKey.php ohne Release-Schluessel"; exit 1; }
+          test -f setup.php         || { echo "setup.php fehlt"; exit 1; }
+          test -s lib/manifest.txt  || { echo "lib/manifest.txt fehlt"; exit 1; }
+          test "$(tr -d ' \r\n' < lib/VERSION)" = "${{ steps.version.outputs.v }}" || { echo "lib/VERSION passt nicht zum Tag"; exit 1; }
           anz=$(find schema -name '*.sql' | wc -l)
-          test "$anz" -ge 11 || { echo "nur $anz Schemadateien"; exit 1; }
+          test "$anz" -ge 51 || { echo "nur $anz Schemadateien"; exit 1; }
+
+      # Das Manifest wurde beim Export ueber die Dateien gebildet; hier wird
+      # geprueft, dass Git und rsync sie nicht veraendert haben (Zeilenenden!).
+      - name: Manifest gegen die Dateien
+        run: |
+          set -eu
+          cd paket/smartfleet-server
+          python3 - <<'PY'
+          import base64, hashlib, json, os, sys
+          t = open('lib/manifest.txt').read().strip().split('.')[0]
+          m = json.loads(base64.urlsafe_b64decode(t + '=' * (-len(t) % 4)))
+          fehler = 0
+          for p, h in m['dateien'].items():
+              if hashlib.sha256(open(p, 'rb').read()).hexdigest() != h:
+                  print('abweichend:', p); fehler = 1
+          ist = set()
+          for d, _, fs in os.walk('.'):
+              for f in fs:
+                  ist.add(os.path.relpath(os.path.join(d, f), '.').replace(os.sep, '/'))
+          ist.discard('lib/manifest.txt')
+          for p in sorted(ist - set(m['dateien'])):
+              print('nicht im Manifest:', p); fehler = 1
+          sys.exit(fehler)
+          PY
 
       # Ein Tippfehler in einer selten betretenen Datei faellt sonst erst beim
       # Partner auf, und der sieht keine Fehlermeldung - nur eine weisse Seite.

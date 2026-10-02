@@ -14,7 +14,7 @@ use FM\Metrics;
 use FM\Events;
 
 require_once __DIR__ . '/../Store.php';
-require_once __DIR__ . '/../Alarm.php';
+require_once __DIR__ . '/../AlarmPruefung.php';
 require_once __DIR__ . '/../Metrics.php';
 require_once __DIR__ . '/../Events.php';
 
@@ -27,8 +27,8 @@ final class Site
         'backup_now'       => 'Backup jetzt erstellen',
         'telemetry_reload' => 'Telemetrie-Auswahl neu laden',
         'logs_collect'     => 'Diagnosepaket zusammenstellen',
-        'tunnel_open'      => 'Support-Tunnel öffnen',
-        'tunnel_close'     => 'Support-Tunnel schließen',
+        'tunnel_open'      => 'Fernwartung öffnen',
+        'tunnel_close'     => 'Fernwartung beenden',
     );
 
     const AUSFUEHRBAR = array(
@@ -68,10 +68,10 @@ final class Site
         'tunnel_close' => 1,
     );
 
-    const VERLAUF_LIMIT_JE_STUFE = 200;
     const MELDUNGEN_LIMIT  = 100;
     const BACKUPS_LIMIT    = 100;
-    const AUFTRAEGE_LIMIT  = 100;
+
+    const AUFTRAEGE_LIMIT  = 500;
 
     public static function daten(PDO $pdo, string $siteId, int $now): array
     {
@@ -98,7 +98,6 @@ final class Site
                     ? (string)$site['loxberry_name'] : null,
             ),
             'live'          => Metrics::live($pdo, $siteId),
-            'verlauf'       => self::verlauf($pdo, $siteId),
             'inventar'      => $store->miniservers($siteId),
             'backups'       => self::backups($pdo, $siteId),
             'meldungen'     => Events::recent($pdo, $siteId, self::MELDUNGEN_LIMIT),
@@ -108,7 +107,7 @@ final class Site
                 'config'  => $cfg,
             ),
 
-            'stumm_bis'     => isset($cfg[\FM\Alarm::STUMM_KEY]) ? (int)$cfg[\FM\Alarm::STUMM_KEY] : 0,
+            'stumm_bis'     => isset($cfg[\FM\AlarmPruefung::STUMM_KEY]) ? (int)$cfg[\FM\AlarmPruefung::STUMM_KEY] : 0,
 
             'tunnel_offen'  => Events::tunnelOffen($pdo, $siteId),
 
@@ -116,21 +115,6 @@ final class Site
 
             'anzahl_je_msno'  => Events::anzahlJeMsno($pdo, $siteId),
         );
-    }
-
-    private static function verlauf(PDO $pdo, string $siteId): array
-    {
-        $out = array();
-        foreach (array_keys(Metrics::RETENTION) as $step) {
-            $st = $pdo->prepare(
-                'SELECT scope, msno, mkey, step, bucket, vmin, vmax, vsum, n '
-                . 'FROM fm_metric_hist WHERE site_id = ? AND step = ? '
-                . 'ORDER BY bucket DESC LIMIT ' . self::VERLAUF_LIMIT_JE_STUFE
-            );
-            $st->execute(array($siteId, $step));
-            $out = array_merge($out, $st->fetchAll());
-        }
-        return $out;
     }
 
     private static function backups(PDO $pdo, string $siteId): array
@@ -180,8 +164,10 @@ final class Site
     private static function auftraege(PDO $pdo, string $siteId): array
     {
         $st = $pdo->prepare(
-            'SELECT id, type, state, attempts, created_at, delivered_at, acked_at, result '
-            . 'FROM fm_job WHERE site_id = ? ORDER BY id DESC LIMIT ' . self::AUFTRAEGE_LIMIT
+            'SELECT j.id, j.type, j.payload, j.state, j.attempts, j.created_at, j.delivered_at, j.acked_at, j.result, '
+            . 'j.created_by, COALESCE(NULLIF(u.name, \'\'), u.email) AS von_name '
+            . 'FROM fm_job j LEFT JOIN fm_puser u ON u.id = j.created_by '
+            . 'WHERE j.site_id = ? ORDER BY j.id DESC LIMIT ' . self::AUFTRAEGE_LIMIT
         );
         $st->execute(array($siteId));
         return $st->fetchAll();
