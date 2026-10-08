@@ -52,6 +52,6 @@ final class BackupChunk
         }
         $bs = new BackupStore($cfg['storage_dir']);
 
-        return Backup::chunk($pdo, $bs, $siteId, $in);
+        return Backup::chunk($pdo, $bs, $siteId, $in, $now, $store->config($siteId), $cfg);
     }
 }

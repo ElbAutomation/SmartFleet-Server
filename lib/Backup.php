@@ -13,7 +13,6 @@ use PDO;
 final class Backup
 {
     const CHUNK      = 1048576;
-    const MAX_SIZE   = 536870912;
 
     const VOLL_TAGE  = 7;
     const GUARD_KEY  = 'default';
@@ -86,7 +85,7 @@ final class Backup
             '/\ABackup_[0-9]{1,3}(?:\.[0-9]{1,3}){3}_[0-9]{14}_[0-9]{1,12}\z/');
 
         if ($fp === '' || $sha === '' || $msno < 0 || $msno > 4294967295
-            || $size < 1 || $size > self::MAX_SIZE) {
+            || $size < 1) {
             return array('status' => 400, 'data' => array(
                 'error' => 'bad_request', 'message' => 'Angaben unbrauchbar.'));
         }
@@ -137,8 +136,11 @@ final class Backup
             'upload' => $id, 'next' => 0, 'chunk' => self::CHUNK, 'known' => 0));
     }
 
-    public static function chunk(PDO $pdo, BackupStore $bs, string $siteId, array $in): array
+    public static function chunk(PDO $pdo, BackupStore $bs, string $siteId, array $in, int $now = 0, array $config = array(), array $cfgFallback = array()): array
     {
+        if ($now <= 0) {
+            $now = time();
+        }
         $id = self::feld($in, 'upload', '/\A[a-f0-9]{32}\z/');
         $n  = isset($in['n']) && is_numeric($in['n']) ? (int)$in['n'] : -1;
         if ($id === '' || $n < 0) {
@@ -179,9 +181,19 @@ final class Backup
         }
 
         clearstatcache(true, $p);
-        if ((int)@filesize($p) + strlen($roh) > (int)$u['size']) {
+        $bisher = (int)@filesize($p);
+        if ($bisher + strlen($roh) > (int)$u['size']) {
             return array('status' => 413, 'data' => array(
                 'error' => 'too_large', 'message' => 'Mehr Bytes als angekuendigt.'));
+        }
+
+        if ((int)($u['stream'] ?? 0) === 1
+            && !Storage::hatPlatz($bs, $siteId, $bisher + strlen($roh), $config, $cfgFallback)) {
+            @unlink($p);
+            $pdo->prepare('DELETE FROM fm_backup_upload WHERE id = ?')->execute(array($id));
+            Storage::meldeAbgelehnt($pdo, $siteId, 'Sicherung abgelehnt', $now);
+            return array('status' => 507, 'data' => array(
+                'error' => 'quota_exceeded', 'message' => 'Speicherlimit erreicht.'));
         }
 
         $fh = @fopen($p, 'ab');
@@ -276,7 +288,7 @@ final class Backup
         }
         $loxname = self::feld($in, 'loxname',
             '/\ABackup_[0-9]{1,3}(?:\.[0-9]{1,3}){3}_[0-9]{14}_[0-9]{1,12}\z/');
-        if ($lfp === '' || $msno < 0 || $msno > 4294967295 || $max < 1 || $max > self::MAX_SIZE) {
+        if ($lfp === '' || $msno < 0 || $msno > 4294967295 || $max < 1) {
             return array('status' => 400, 'data' => array(
                 'error' => 'bad_request', 'message' => 'Angaben unbrauchbar.'));
         }
@@ -299,7 +311,7 @@ final class Backup
             $pdo->prepare('DELETE FROM fm_backup_upload WHERE id = ?')->execute(array($alt['id']));
         }
 
-        if (!Storage::hatPlatz($bs, $siteId, $max, $config, $cfgFallback)) {
+        if (!Storage::hatPlatz($bs, $siteId, 1, $config, $cfgFallback)) {
             Storage::meldeAbgelehnt($pdo, $siteId, 'Sicherung abgelehnt', $now);
             return array('status' => 507, 'data' => array(
                 'error' => 'quota_exceeded', 'message' => 'Speicherlimit erreicht.'));
@@ -353,10 +365,20 @@ final class Backup
         if ($fh === false) {
             return array('status' => 500, 'data' => array('error' => 'store', 'message' => 'Ablage nicht beschreibbar.'));
         }
+
         fseek($fh, 32);
-        $ctx = hash_init('sha256');
-        hash_update_stream($ctx, $fh);
-        if (!hash_equals(hash_final($ctx), $tail)) {
+        $t = hash_init('sha256');
+        $ganz = hash_init('sha256');
+        hash_update($ganz, $head);
+        while (!feof($fh)) {
+            $block = fread($fh, 1048576);
+            if ($block === false || $block === '') {
+                break;
+            }
+            hash_update($t, $block);
+            hash_update($ganz, $block);
+        }
+        if (!hash_equals(hash_final($t), $tail)) {
             fclose($fh);
             $weg();
             return array('status' => 422, 'data' => array(
@@ -365,17 +387,19 @@ final class Backup
         fseek($fh, 0);
         fwrite($fh, $head);
         fclose($fh);
-        clearstatcache(true, $p);
-        $sha  = (string)hash_file('sha256', $p);
+        $sha  = hash_final($ganz);
         $msno = (int)$u['msno'];
 
         $st = $pdo->prepare('SELECT id FROM fm_backup WHERE site_id = ? AND msno = ? AND fingerprint = ?');
         $st->execute(array($siteId, $msno, $fp));
-        if ($st->fetch()) {
+        $bekannt = $st->fetchColumn();
+        if ($bekannt !== false) {
             $weg();
             if ($voll) {
-                $pdo->prepare('UPDATE fm_backup SET list_fp = ?, voll_at = ? WHERE site_id = ? AND msno = ? ORDER BY ts DESC, id DESC LIMIT 1')
-                    ->execute(array($lfp, $vat, $siteId, $msno));
+                $pdo->prepare('UPDATE fm_backup SET ts = ?, list_fp = ?, voll_at = ? WHERE id = ?')
+                    ->execute(array((int)$u['ts'], $lfp, $vat, (int)$bekannt));
+            } else {
+                $pdo->prepare('UPDATE fm_backup SET ts = ? WHERE id = ?')->execute(array((int)$u['ts'], (int)$bekannt));
             }
             return array('status' => 200, 'data' => array('ok' => 1, 'known' => 1));
         }
