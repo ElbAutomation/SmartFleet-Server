@@ -178,6 +178,31 @@ final class UpdatesReiter
             $h .= '</form>' . "\n";
         }
 
+        if (isset($d['geraete']) && is_array($d['geraete'])) {
+            $g = $d['geraete'];
+            $sperrA = !empty($g['gesperrt_auto']) ? ' disabled' : '';
+            $sperrF = !empty($g['gesperrt_fenster']) ? ' disabled' : '';
+            $h .= '<hr>' . "\n" . '<h3>' . $t('geraeteupdate.titel') . '</h3>' . "\n";
+            $h .= '<p>' . $t('geraeteupdate.hinweis') . '</p>' . "\n";
+            $h .= '<form class="fm-update-auto" id="fm-geraete-update">' . "\n";
+            $h .= '<div class="fm-form-row"><label class="fm-form-label"><span class="fm-form-label-text">' . $t('geraeteupdate.schalter')
+                . ($sperrA !== '' ? ' (' . $t('update.gesperrt_config') . ')' : '') . '</span><span class="fm-form-control">'
+                . '<label class="fm-switch"><input type="checkbox" id="fm-geraete-update-an"' . (!empty($g['auto']) ? ' checked' : '') . $sperrA . '>'
+                . '<span class="fm-switch-track"></span></label></span></label></div>' . "\n";
+            $h .= '<div class="fm-form-row" data-geraete-fenster-utc="' . Layout::esc((string)$g['fenster']) . '">'
+                . '<label class="fm-form-label" for="fm-geraete-update-fenster"><span class="fm-form-label-text">' . $t('update.fenster')
+                . ($sperrF !== '' ? ' (' . $t('update.gesperrt_config') . ')' : '') . '</span><span class="fm-form-control">'
+                . '<select class="fm-input" id="fm-geraete-update-fenster"' . $sperrF . '>';
+            foreach (array(0, 6, 12, 18) as $von) {
+                $h .= '<option value="' . $von . '">' . $t('update.fenster_option', $von, $von + 6) . '</option>';
+            }
+            $h .= '</select></span></label></div>' . "\n";
+            if ($sperrA === '' || $sperrF === '') {
+                $h .= '<p class="fm-update-knoepfe"><button type="submit" class="fm-btn">' . $t('update.speichern') . '</button></p>' . "\n";
+            }
+            $h .= '</form>' . "\n";
+        }
+
         $manuellGesperrt = !empty($d['manuell_gesperrt']);
         $hochladen = $alle && !$manuellGesperrt;
         $h .= '<hr>' . "\n" . '<h3>' . $t('update.manuell_titel')

@@ -15,24 +15,44 @@ final class FernwartungPopup
 {
     const ID = 'fm-fernwartung-modal';
 
-    public static function fuerSeite(PDO $pdo, array $user, string $siteId, string $csrf, int $now): ?array
+    public static function fuerSeite(PDO $pdo, array $user, string $siteId, string $csrf, int $now, ?int $msno = null): ?array
     {
-        $site = (new \FM\Store($pdo))->siteById($siteId);
+
+        require_once __DIR__ . '/../Nummern.php';
+        if ($msno === null) {
+            $nummern = \FM\Nummern::geraeteNummern($pdo, $siteId);
+            if (count($nummern) !== 1) {
+                return null;
+            }
+            $msno = (int)$nummern[0];
+        }
+        $geraet = \FM\Nummern::geraetZuMsno($pdo, $siteId, $msno);
+        if ($geraet === null && $msno === 0) {
+            $geraet = $siteId;
+        }
+        if ($geraet === null) {
+            return null;
+        }
+        $site = (new \FM\Store($pdo))->siteById($siteId, $geraet);
         if (empty($site) || $site['state'] !== 'active' || !\FM\Rollen::darfAmStandort($user, $siteId, 'administrator', $pdo)) {
+            return null;
+        }
+
+        if (isset($site['agent_typ']) && $site['agent_typ'] === 'esp32') {
             return null;
         }
         require_once __DIR__ . '/VaultApi.php';
         require_once __DIR__ . '/../Vault.php';
         $mitTresor = VaultApi::reiterSichtbar($pdo, $user, $siteId) && \FM\Vault::oeffentlich($pdo, $siteId) !== null;
         return array(
-            'knopf' => self::knopf($pdo, $siteId, $now),
-            'popup' => self::popup($siteId, (string)$site['name'], $csrf, $mitTresor),
+            'knopf' => self::knopf($pdo, $siteId, $now, $msno),
+            'popup' => self::popup($siteId, (string)$site['name'], $csrf, $mitTresor, $msno, $geraet),
         );
     }
 
-    public static function knopf(PDO $pdo, string $siteId, int $now): string
+    public static function knopf(PDO $pdo, string $siteId, int $now, int $msno = 0): string
     {
-        $z = Fernwartung::zustand($pdo, $siteId, $now);
+        $z = Fernwartung::zustand($pdo, $siteId, $now, $msno);
         $aktiv = $z['zustand'] === 'offen' || $z['zustand'] === 'schliesst';
         $wartet = $z['zustand'] === 'oeffnet' || $z['zustand'] === 'schliesst';
         return '<button type="button" class="fm-btn fm-btn-geraet-link fm-fw-knopf'
@@ -43,8 +63,11 @@ final class FernwartungPopup
             . '</button>';
     }
 
-    public static function popup(string $siteId, string $siteName, string $csrf, bool $mitTresor): string
+    public static function popup(string $siteId, string $siteName, string $csrf, bool $mitTresor, int $msno = 0, ?string $geraet = null): string
     {
+
+        $geraet = $geraet !== null ? $geraet : $siteId;
+        $tresorKey = $msno === 0 ? 'tunnel' : 'tunnel' . $msno;
         $t = function (string $k): string { return Layout::esc(Lang::t('fernwartung.' . $k)); };
         $texte = array();
         foreach (array('knopf', 'knopf_aktiv', 'starten', 'erneut', 'warten_oeffnen', 'warten_schliessen',
@@ -62,6 +85,7 @@ final class FernwartungPopup
         };
 
         $i  = '<div class="fm-fw" data-fw data-fw-site="' . Layout::esc($siteId) . '" data-fw-csrf="' . Layout::esc($csrf) . '"'
+            . ' data-fw-msno="' . $msno . '" data-fw-geraet="' . Layout::esc($geraet) . '" data-fw-tunnelkey="' . Layout::esc($tresorKey) . '"'
             . ' data-fw-krypto="assets/vault-krypto.js?v=' . Layout::esc(Layout::assetVersion('vault-krypto.js')) . '"'
             . ' data-fw-texte="' . Layout::esc($json === false ? '{}' : $json) . '">' . "\n";
 

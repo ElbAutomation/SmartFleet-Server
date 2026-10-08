@@ -13,7 +13,7 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'Auth', 'Session', 'Totp', 'Mailer', 'MailConfig', 'SecurityConfig', 'Audit', 'Store', 'B64', 'Cert', 'Notzugang', 'Rollen', 'Roots', 'BackupStore', 'Lizenz', 'Chart', 'ChartKatalog', 'Version', 'ReleaseKey', 'UpdatePlaner') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'Totp', 'Mailer', 'MailConfig', 'SecurityConfig', 'Audit', 'Store', 'B64', 'Cert', 'Notzugang', 'Rollen', 'Roots', 'BackupStore', 'Lizenz', 'Chart', 'ChartKatalog', 'Version', 'ReleaseKey', 'UpdatePlaner', 'Geraet', 'Nummern') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/UpdatesReiter.php';
@@ -22,6 +22,7 @@ require_once __DIR__ . '/../lib/Ui/Layout.php';
 require_once __DIR__ . '/../lib/Ui/Popup.php';
 require_once __DIR__ . '/../lib/Ui/Loeschfolgen.php';
 require_once __DIR__ . '/../lib/Ui/Enroll.php';
+require_once __DIR__ . '/../lib/Ui/Miniservers.php';
 require_once __DIR__ . '/../lib/Ui/VaultApi.php';
 require_once __DIR__ . '/../lib/Ui/ChartsEinstellungen.php';
 require_once __DIR__ . '/../lib/Ui/ElementBanner.php';
@@ -186,7 +187,13 @@ function settings_standort_anlegen(
         return $leer;
     }
 
-    $nameVergeben = (new FM\Store($pdo))->siteIdByName($name) !== null;
+    $vergebenAn = (new FM\Store($pdo))->siteIdByName($name);
+    $nameVergeben = $vergebenAn !== null;
+
+    if ($vergebenAn !== null && count((new FM\Store($pdo))->geraete($vergebenAn)) > 1) {
+        $leer['fehlercode'] = 'mehrere_gateways';
+        return $leer;
+    }
 
     $baseUrlTrim = trim($baseUrl);
     if ($baseUrlTrim === '') {
@@ -218,12 +225,85 @@ function settings_standort_anlegen(
     );
 }
 
+function settings_gateway_code(
+    PDO $pdo, array $chk, string $csrfSoll, string $csrfIst, array $wer,
+    string $weg, string $zielSite, string $zielGeraet,
+    string $baseUrl, string $caCert, string $srvChain, int $now
+): array {
+    $leer = array('ok' => false, 'fehlercode' => '', 'meldung' => '', 'deploy_code' => '', 'expires' => 0, 'name' => '');
+    $vor = settings_vorpruefung($chk, $csrfSoll, $csrfIst);
+    if ($vor !== '') {
+        $leer['fehlercode'] = $vor;
+        return $leer;
+    }
+    if (!FM\Rollen::darf($wer, 'inhaber')) {
+        $leer['fehlercode'] = 'berechtigung';
+        return $leer;
+    }
+    $store = new FM\Store($pdo);
+    $anzeige = '';
+    if ($weg === 'ersetzen') {
+        $g = $store->deviceById($zielGeraet);
+        if (count($g) === 0) {
+            $leer['fehlercode'] = 'gateway';
+            return $leer;
+        }
+        $zielSite = (string)$g['site_id'];
+        $anzeige = FM\Ui\Miniservers::loxberryName($store->siteById($zielSite, $zielGeraet));
+    } elseif ($weg !== 'hinzufuegen') {
+        $leer['fehlercode'] = 'fehler';
+        return $leer;
+    }
+    $site = $store->siteById($zielSite);
+    if (empty($site)) {
+        $leer['fehlercode'] = 'standort';
+        return $leer;
+    }
+    $baseUrlTrim = trim($baseUrl);
+    if ($baseUrlTrim === '') {
+        $leer['fehlercode'] = 'keine_base_url';
+        return $leer;
+    }
+    $caCertAufgeloest = settings_ca_cert_ermitteln($caCert, $srvChain);
+    if ($caCertAufgeloest === '') {
+        $leer['fehlercode'] = 'kein_ca_cert';
+        return $leer;
+    }
+    if ($weg === 'hinzufuegen') {
+        try {
+            $ca = FM\Cert::decode($caCertAufgeloest);
+        } catch (\Throwable $e) {
+            $leer['fehlercode'] = 'kein_ca_cert';
+            return $leer;
+        }
+        $max = FM\Geraet::maxGeraete((isset($ca['tier']) && is_string($ca['tier'])) ? $ca['tier'] : '');
+        if ($max > 0 && count($store->geraete($zielSite)) >= $max) {
+            $leer['fehlercode'] = 'geraetegrenze';
+            return $leer;
+        }
+        $anzeige = (string)$site['name'];
+    }
+
+    FM\Audit::log($pdo, $wer, 'gateway_code_' . $weg, $zielSite, $anzeige, $now);
+
+    $erg = settings_bereitstellungscode_erzeugen($pdo, (string)$site['name'], $baseUrlTrim, $caCertAufgeloest, $now,
+        $weg, $zielSite, $weg === 'ersetzen' ? $zielGeraet : null);
+    if ($erg['fehlercode'] !== '') {
+        $leer['fehlercode'] = $erg['fehlercode'];
+        $leer['meldung']    = $erg['meldung'];
+        return $leer;
+    }
+    return array('ok' => true, 'fehlercode' => '', 'meldung' => '',
+        'deploy_code' => $erg['deploy_code'], 'expires' => $erg['expires'], 'name' => $anzeige);
+}
+
 function settings_bereitstellungscode_erzeugen(
-    PDO $pdo, string $name, string $baseUrlTrim, string $caCertAufgeloest, int $now
+    PDO $pdo, string $name, string $baseUrlTrim, string $caCertAufgeloest, int $now,
+    string $modus = 'standort', ?string $zielSite = null, ?string $zielGeraet = null
 ): array {
 
     $gueltigBis = $now + 86400;
-    $erg = FM\Ui\Enroll::createCode($pdo, $name, $gueltigBis, $now);
+    $erg = FM\Ui\Enroll::createCode($pdo, $name, $gueltigBis, $now, $modus, $zielSite, $zielGeraet);
 
     $deploy = settings_bereitstellungscode_bauen($baseUrlTrim, $caCertAufgeloest, $erg['code']);
     if ($deploy === '') {
@@ -268,6 +348,11 @@ function settings_standort_code_erneuern(
     $site  = $store->siteById($siteId);
     if (empty($site)) {
         $leer['fehlercode'] = 'standort';
+        return $leer;
+    }
+
+    if (count($store->geraete($siteId)) > 1) {
+        $leer['fehlercode'] = 'mehrere_gateways';
         return $leer;
     }
 
@@ -1232,7 +1317,7 @@ function settings_bereitstellungscode_loeschen(
 function settings_standorte_liste(PDO $pdo): array
 {
     $zeilen = $pdo->query(
-        'SELECT s.id, s.name, s.state, s.chain, '
+        'SELECT s.id, s.name, s.state, '
         . '(SELECT COUNT(*) FROM fm_miniserver m WHERE m.site_id = s.id) AS miniserver_anzahl, '
         . '(SELECT COUNT(*) FROM fm_vault v WHERE v.site_id = s.id) AS tresor_vorhanden '
         . 'FROM fm_site s ORDER BY s.name'
@@ -1240,9 +1325,17 @@ function settings_standorte_liste(PDO $pdo): array
 
     $folgen = FM\Ui\Loeschfolgen::standorte($pdo, array_map(function (array $z): string { return (string)$z['id']; }, $zeilen));
     $tresorZuletzt = FM\Ui\Loeschfolgen::tresorZuletzt($pdo);
+
+    $gateways = array();
+    $store = new FM\Store($pdo);
+    foreach ($pdo->query('SELECT id, site_id FROM fm_device ORDER BY created_at, id')->fetchAll() as $g) {
+        $gateways[(string)$g['site_id']][] = array('id' => (string)$g['id'],
+            'name' => FM\Ui\Miniservers::loxberryName($store->siteById((string)$g['site_id'], (string)$g['id'])));
+    }
     foreach ($zeilen as $i => $z) {
         $zeilen[$i]['folgen'] = $folgen[(string)$z['id']];
         $zeilen[$i]['tresor_zuletzt'] = isset($tresorZuletzt[(string)$z['id']]) ? $tresorZuletzt[(string)$z['id']] : 0;
+        $zeilen[$i]['gateways'] = isset($gateways[(string)$z['id']]) ? $gateways[(string)$z['id']] : array();
     }
     return $zeilen;
 }
@@ -1336,12 +1429,31 @@ function settings_standort_loeschen(
 function settings_offene_bereitstellungscodes(PDO $pdo, int $now): array
 {
     $st = $pdo->prepare(
-        'SELECT token_hash, site_name, deploy_code, expires_at FROM fm_enroll_token '
+        'SELECT token_hash, site_name, deploy_code, expires_at, modus, ziel_geraet FROM fm_enroll_token '
         . 'WHERE used_at IS NULL AND expires_at > ? AND deploy_code IS NOT NULL '
         . 'ORDER BY created_at DESC'
     );
     $st->execute(array($now));
-    return $st->fetchAll();
+
+    $store = new FM\Store($pdo);
+    $aus = array();
+    foreach ($st->fetchAll() as $oc) {
+        $modus = isset($oc['modus']) ? (string)$oc['modus'] : '';
+        $gateway = '';
+        if ($modus === 'ersetzen') {
+            $d = $store->deviceById((string)$oc['ziel_geraet']);
+            $gateway = count($d) > 0 ? (string)$d['name'] : '';
+        } elseif ($modus === 'hinzufuegen') {
+            $gateway = FM\Lang::t('einstellungen.standort.gateway_neu');
+        } else {
+            $vorhanden = $store->siteIdByName(trim((string)$oc['site_name']));
+            $primaer = $vorhanden !== null ? $store->primaerGeraet($vorhanden) : null;
+            $gateway = $primaer !== null ? (string)$primaer['name'] : '';
+        }
+        $oc['gateway'] = $gateway;
+        $aus[] = $oc;
+    }
+    return $aus;
 }
 
 function settings_partner_laden(PDO $pdo): array
@@ -1607,6 +1719,9 @@ function settings_msg_banner(string $code): array
         case 'mail_nicht_geprueft':
         case 'versand':
         case 'standort':
+        case 'gateway':
+        case 'geraetegrenze':
+        case 'mehrere_gateways':
         case 'berechtigung':
         case 'gesperrt':
         case 'charts_ungueltig':
@@ -1653,22 +1768,60 @@ function settings_nutzer_aktiviert_popup(string $passwort, string $email): strin
         array('offen' => true, 'meldung' => ''));
 }
 
-function settings_code_neu_popup(string $csrf, ?array $fehler): string
+function settings_code_neu_popup(string $csrf, ?array $fehler, array $standorte = array(), array $gateways = array(), ?array $vorwahl = null): string
 {
     $esc = function (string $t): string { return FM\Ui\Layout::esc($t); };
-    $name = $fehler !== null ? (string)$fehler['name'] : '';
-    return FM\Ui\Popup::formularKlein('fm-code-neu-modal', FM\Lang::t('einstellungen.standort.neu_titel'),
-        array(array(FM\Lang::t('einstellungen.standort.name_label'),
-            '<input type="text" name="name" maxlength="190" value="' . $esc($name) . '" required data-pop-pflicht>', true)),
-        FM\Lang::t('einstellungen.standort.erzeugen_knopf'), '',
-        array(
-            'formAttr' => ' method="post" action="settings.php" id="fm-code-neu-form"',
-            'versteckt' => '<input type="hidden" name="aktion" value="standort_anlegen">'
-                . '<input type="hidden" name="csrf" value="' . $esc($csrf) . '">',
-            'submit' => 'fm-code-neu-form',
-            'meldung' => FM\Ui\Popup::meldung(' id="fm-code-neu-fehler"', 'danger', $fehler !== null ? (string)$fehler['fehler'] : ''),
-            'offen' => $fehler !== null,
-        ));
+    $t = function (string $k): string { return FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.' . $k)); };
+    $quelle = $fehler !== null ? $fehler : ($vorwahl !== null ? $vorwahl : array());
+    $weg = isset($quelle['weg']) && in_array($quelle['weg'], array('standort', 'hinzufuegen', 'ersetzen'), true) ? (string)$quelle['weg'] : 'standort';
+    $name = isset($quelle['name']) ? (string)$quelle['name'] : '';
+    $zielSite = isset($quelle['ziel_site']) ? (string)$quelle['ziel_site'] : '';
+    $zielGeraet = isset($quelle['ziel_geraet']) ? (string)$quelle['ziel_geraet'] : '';
+
+    $wege = '<div class="fm-code-wege" role="group" aria-label="' . $t('weg_label') . '">'
+        . '<input type="hidden" id="fm-code-weg" name="weg" value="' . $esc($weg) . '">';
+    foreach (array('standort' => 'neu', 'hinzufuegen' => 'hinzufuegen', 'ersetzen' => 'ersetzen') as $w => $k) {
+        $wege .= '<button type="button" data-pop-segment="fm-code-weg" data-wert="' . $w . '" aria-pressed="' . ($w === $weg ? 'true' : 'false') . '">'
+            . '<strong>' . $t('weg_' . $k) . '</strong><span>' . $t('weg_' . $k . '_hinweis') . '</span></button>';
+    }
+    $wege .= '</div>';
+
+    $optStandorte = '<option value=""></option>';
+    foreach ($standorte as $sid => $sname) {
+        $optStandorte .= '<option value="' . $esc((string)$sid) . '"' . ((string)$sid === $zielSite ? ' selected' : '') . '>' . $esc((string)$sname) . '</option>';
+    }
+    $optGateways = '<option value=""></option>';
+    foreach ($gateways as $sid => $liste) {
+        $optGateways .= '<optgroup label="' . $esc(isset($standorte[$sid]) ? (string)$standorte[$sid] : (string)$sid) . '">';
+        foreach ($liste as $g) {
+            $optGateways .= '<option value="' . $esc((string)$g['id']) . '"' . ((string)$g['id'] === $zielGeraet ? ' selected' : '') . '>'
+                . $esc((string)$g['name']) . '</option>';
+        }
+        $optGateways .= '</optgroup>';
+    }
+    $pflicht = ' ' . FM\Ui\Popup::pflicht();
+    $inhalt = '<form class="fm-pop-felder" method="post" action="settings.php" id="fm-code-neu-form">'
+        . '<input type="hidden" name="aktion" value="standort_anlegen">'
+        . '<input type="hidden" name="csrf" value="' . $esc($csrf) . '">'
+        . $wege
+        . '<label class="fm-pop-feld-oben" data-pop-wenn="fm-code-weg=standort"><span>' . $t('name_label') . $pflicht . '</span>'
+        . '<input type="text" name="name" maxlength="190" value="' . $esc($name) . '" data-pop-pflicht></label>'
+        . '<label class="fm-pop-feld-oben" data-pop-wenn="fm-code-weg=hinzufuegen"><span>' . $t('ziel_standort_label') . $pflicht . '</span>'
+        . '<select name="ziel_site" data-pop-pflicht>' . $optStandorte . '</select></label>'
+        . '<label class="fm-pop-feld-oben" data-pop-wenn="fm-code-weg=ersetzen"><span>' . $t('ziel_gateway_label') . $pflicht . '</span>'
+        . '<select name="ziel_geraet" data-pop-pflicht>' . $optGateways . '</select></label>'
+        . '</form>' . "\n";
+    $fuss = FM\Ui\Popup::fuss('<button type="submit" form="fm-code-neu-form" class="fm-btn" data-pop-absenden>'
+        . $t('erzeugen_knopf') . '</button>');
+    $karte = FM\Ui\Popup::karte('fm-code-neu-modal', FM\Lang::t('einstellungen.standort.neu_titel'), $inhalt, $fuss, array(
+        'breite' => 'klein',
+        'klasse' => 'fm-pop-kleinform',
+        'meldung' => FM\Ui\Popup::meldung(' id="fm-code-neu-fehler"', 'danger', $fehler !== null ? (string)$fehler['fehler'] : ''),
+        'offen' => $fehler !== null || $vorwahl !== null,
+    ));
+
+    return str_replace('fm-pop-kleinform" role="dialog" aria-modal="true">',
+        'fm-pop-kleinform" role="dialog" aria-modal="true" style="height: 470px">', $karte);
 }
 
 function settings_code_ergebnis_popup(array $e): string
@@ -1676,6 +1829,10 @@ function settings_code_ergebnis_popup(array $e): string
     $esc = function (string $t): string { return FM\Ui\Layout::esc($t); };
     $name = isset($e['name']) ? (string)$e['name'] : '';
     $ok = $name !== '' ? FM\Lang::t('einstellungen.standort.code_erzeugt', $name) : FM\Lang::t('einstellungen.standort.code_erzeugt_ohne_name');
+
+    if ($name !== '' && isset($e['weg']) && ($e['weg'] === 'hinzufuegen' || $e['weg'] === 'ersetzen')) {
+        $ok = FM\Lang::t('einstellungen.standort.code_erzeugt_' . $e['weg'], $name);
+    }
     $meta = !empty($e['expires'])
         ? $esc(FM\Lang::t('einstellungen.standort.spalte_laeuft_ab')) . ': ' . FM\Ui\Layout::zeit((int)$e['expires'])
             . ' · ' . $esc(FM\Lang::t('einstellungen.standort.einmal_verwendbar'))
@@ -2080,12 +2237,26 @@ function settings_seite_rendern(
             . '<button type="button" class="fm-btn" data-modal-oeffnen="fm-code-neu-modal">'
             . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.neu_titel')) . '</button>' . "\n" . '</div>' . "\n";
         echo '</div>' . "\n";
-        echo settings_code_neu_popup($csrf, ($einmalig !== null && $einmalig['art'] === 'code_neu_fehler') ? $einmalig : null);
+
+        $codeStandorte = array();
+        $codeGateways = array();
+        foreach ($standorteListe as $sz) {
+            if ((string)$sz['state'] !== 'active') {
+                continue;
+            }
+            $codeStandorte[(string)$sz['id']] = (string)$sz['name'];
+            if (!empty($sz['gateways'])) {
+                $codeGateways[(string)$sz['id']] = $sz['gateways'];
+            }
+        }
+        echo settings_code_neu_popup($csrf, ($einmalig !== null && $einmalig['art'] === 'code_neu_fehler') ? $einmalig : null,
+            $codeStandorte, $codeGateways, ($einmalig !== null && $einmalig['art'] === 'code_vorwahl') ? $einmalig : null);
 
         {
             echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.aktive_codes_titel')) . '</h3>' . "\n";
             echo '<table class="fm-table"><thead><tr>'
-                . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.name')) . '</th>'
+                . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('fleet.spalte_standort')) . '</th>'
+                . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_gateway')) . '</th>'
                 . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.spalte_code')) . '</th>'
                 . '<th>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.spalte_laeuft_ab')) . '</th>'
                 . '<th data-nosort>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.aktionen')) . '</th>'
@@ -2094,6 +2265,7 @@ function settings_seite_rendern(
                 $zielId = 'fm-code-' . $i;
                 echo '<tr>';
                 echo '<td>' . FM\Ui\Layout::esc((string)$oc['site_name']) . '</td>';
+                echo '<td>' . FM\Ui\Layout::esc(isset($oc['gateway']) && $oc['gateway'] !== '' ? (string)$oc['gateway'] : '-') . '</td>';
                 echo '<td><pre class="fm-code" id="' . FM\Ui\Layout::esc($zielId) . '">'
                     . FM\Ui\Layout::esc((string)$oc['deploy_code']) . '</pre></td>';
                 echo '<td data-sort="' . (int)$oc['expires_at'] . '">'
@@ -2112,7 +2284,7 @@ function settings_seite_rendern(
                 echo '</tr>' . "\n";
             }
             if (empty($offeneCodes)) {
-                echo '<tr><td colspan="4">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.keine_codes')) . '</td></tr>' . "\n";
+                echo '<tr><td colspan="5">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.keine_codes')) . '</td></tr>' . "\n";
             }
             echo '</tbody></table>' . "\n";
         }
@@ -2719,7 +2891,7 @@ function settings_seite_rendern(
 
                     $stufe = isset($ca['tier']) ? (string)$ca['tier'] : 'unbekannt';
                     echo '<tr><td>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.stufe_label')) . '</td><td><span class="fm-badge ' . settings_lizenz_stufe_badge_klasse($stufe) . '">'
-                       . FM\Ui\Layout::esc(ucfirst($stufe)) . '</span></td></tr>' . "\n";
+                       . FM\Ui\Layout::esc($stufe === 'free' ? FM\Lang::t('einstellungen.lizenz.stufe_free') : ucfirst($stufe)) . '</span></td></tr>' . "\n";
 
                     $belegt = isset($partner['_standorte']) ? (int)$partner['_standorte'] : 0;
                     if (isset($ca['max_standorte'])) {
@@ -2832,21 +3004,33 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
                 $baseUrl  = isset($cfg['base_url']) ? (string)$cfg['base_url'] : '';
                 $caCert   = isset($cfg['ca_cert']) ? (string)$cfg['ca_cert'] : '';
                 $srvChain = isset($cfg['srv_chain']) ? (string)$cfg['srv_chain'] : '';
-                $r = settings_standort_anlegen(
-                    $pdo, $chk, $csrf, $csrfIst, $wer, (string)($_POST['name'] ?? ''),
-                    $baseUrl, $caCert, $srvChain, $now
-                );
+
+                $weg = (string)($_POST['weg'] ?? 'standort');
+                if ($weg === 'hinzufuegen' || $weg === 'ersetzen') {
+                    $r = settings_gateway_code(
+                        $pdo, $chk, $csrf, $csrfIst, $wer, $weg, (string)($_POST['ziel_site'] ?? ''),
+                        (string)($_POST['ziel_geraet'] ?? ''), $baseUrl, $caCert, $srvChain, $now
+                    );
+                } else {
+                    $weg = 'standort';
+                    $r = settings_standort_anlegen(
+                        $pdo, $chk, $csrf, $csrfIst, $wer, (string)($_POST['name'] ?? ''),
+                        $baseUrl, $caCert, $srvChain, $now
+                    );
+                }
                 $tab = 'standort';
 
                 if ($r['ok']) {
                     $einmalig = array(
                         'art' => 'bereitstellungscode', 'code' => $r['deploy_code'],
-                        'name' => trim((string)($_POST['name'] ?? '')), 'expires' => (int)$r['expires'],
+                        'name' => $weg === 'standort' ? trim((string)($_POST['name'] ?? '')) : (string)$r['name'],
+                        'weg' => $weg, 'expires' => (int)$r['expires'],
                         'hinweis' => !empty($r['name_vergeben']) ? settings_msg_banner('standort_name_vergeben')['text'] : '',
                     );
                 } else {
                     $einmalig = array(
-                        'art' => 'code_neu_fehler', 'name' => (string)($_POST['name'] ?? ''),
+                        'art' => 'code_neu_fehler', 'weg' => $weg, 'name' => (string)($_POST['name'] ?? ''),
+                        'ziel_site' => (string)($_POST['ziel_site'] ?? ''), 'ziel_geraet' => (string)($_POST['ziel_geraet'] ?? ''),
                         'fehler' => settings_msg_banner(($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler')['text'],
                     );
                 }
@@ -3313,6 +3497,13 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
         } catch (\Throwable $e) {
             error_log('fm settings: Reiter Updates: ' . $e->getMessage());
         }
+    }
+
+    if ($einmalig === null && isset($_GET['code_weg']) && in_array($_GET['code_weg'], array('hinzufuegen', 'ersetzen'), true)) {
+        $tab = 'standort';
+        $einmalig = array('art' => 'code_vorwahl', 'weg' => (string)$_GET['code_weg'],
+            'ziel_site' => isset($_GET['ziel_site']) && is_string($_GET['ziel_site']) ? $_GET['ziel_site'] : '',
+            'ziel_geraet' => isset($_GET['ziel_geraet']) && is_string($_GET['ziel_geraet']) ? $_GET['ziel_geraet'] : '');
     }
 
     settings_seite_rendern(

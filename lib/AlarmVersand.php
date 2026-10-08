@@ -180,9 +180,14 @@ final class AlarmVersand
         $key = (string)$regel['quelle_key'];
         if (strpos($key, 'k:') === 0) {
             $k = substr($key, 2);
-            $kat = $regel['geraet'] === 'lb' ? Systemmetriken::loxberry() : Systemmetriken::miniserver();
+
+            $lb = array();
+            foreach (AlarmRegel::geraeteTypen($pdo, (string)$regel['site_id']) as $gw) {
+                $lb = $lb + Systemmetriken::fuer(0, $gw);
+            }
+            $kat = $regel['geraet'] === 'lb' ? $lb : Systemmetriken::miniserver();
             if (!isset($kat[$k])) {
-                $kat = Systemmetriken::loxberry();
+                $kat = $lb;
             }
             if (isset($kat[$k])) {
                 return array(Lang::t($kat[$k]['label']), (string)$kat[$k]['einheit']);
@@ -225,6 +230,15 @@ final class AlarmVersand
         foreach ($st->fetchAll() as $r) {
             $aus['ms'][(string)$r['site_id']][(int)$r['msno']] = (string)$r['name'];
         }
+        $aus['geraet'] = array();
+        $st = $pdo->prepare('SELECT n.site_id, n.msno, COALESCE(NULLIF(d.display_name, \'\'), d.name) AS name, d.typ FROM fm_nummer n JOIN fm_device d ON d.id = n.device_id '
+            . "WHERE n.art = 'geraet' AND n.site_id IN (" . $in . ')');
+        $st->execute($ids);
+        foreach ($st->fetchAll() as $r) {
+            $aus['geraet'][(string)$r['site_id']][(int)$r['msno']] = ($r['name'] !== null && (string)$r['name'] !== '')
+                ? (string)$r['name']
+                : Lang::t((string)$r['typ'] === 'esp32' ? 'common.geraetetyp_gateway' : 'common.geraetetyp_loxberry');
+        }
         return $aus;
     }
 
@@ -235,6 +249,10 @@ final class AlarmVersand
         }
         if ($msno === 0) {
             return isset($namen['lb'][$siteId]) ? $namen['lb'][$siteId] : 'LoxBerry';
+        }
+
+        if (isset($namen['geraet'][$siteId][$msno])) {
+            return $namen['geraet'][$siteId][$msno];
         }
         return (isset($namen['ms'][$siteId][$msno]) && $namen['ms'][$siteId][$msno] !== '')
             ? $namen['ms'][$siteId][$msno] : Lang::t('site.geraet_unbekannt', $msno);

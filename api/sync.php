@@ -28,7 +28,7 @@ if (FM\Wartung::aktiv(time())) {
 foreach (array('B64','Ed','Cert','Roots','Sig','Config','Request','Reply','Db','Store',
                'Metrics','Events','BackupStore','Backup','Session','Audit','Auth','Challenge',
                'AlarmPruefung','AlarmLauf','AlarmVersand','AlarmStandard','MailConfig','Mailer','Vault','Lizenz','Chart','ChartKatalog',
-               'ElementkatalogUpdate','ElementAnalyse') as $m) {
+               'ElementkatalogUpdate','ElementAnalyse','Version','GeraeteUpdate') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 

@@ -167,6 +167,7 @@ function update_api_entscheiden(PDO $pdo, array $cfg, array $chk, string $csrfSo
             return update_api_ok(update_api_stand($pdo, $cfg, $now, $dir, $d));
         case 'pruefen':
 
+            FM\GeraeteUpdate::indexAktualisieren($pdo, $cfg, $now);
             if (FM\UpdatePlaner::indexAktualisieren($pdo, $cfg, $now) === null) {
                 return update_api_fehler('pruefung');
             }
@@ -175,6 +176,11 @@ function update_api_entscheiden(PDO $pdo, array $cfg, array $chk, string $csrfSo
             $r = FM\UpdatePlaner::speichern($pdo, $cfg, !empty($d['auto']),
                 (isset($d['fenster']) && is_string($d['fenster'])) ? $d['fenster'] : '', $now);
             return $r['ok'] ? update_api_ok(FM\UpdatePlaner::uebersicht($pdo, $cfg, $now)) : update_api_fehler($r['code']);
+        case 'geraete_einstellungen':
+
+            $r = FM\GeraeteUpdate::speichern($pdo, $cfg, !empty($d['auto']),
+                (isset($d['fenster']) && is_string($d['fenster'])) ? $d['fenster'] : '');
+            return $r['ok'] ? update_api_ok(FM\GeraeteUpdate::anzeige($pdo, $cfg)) : update_api_fehler($r['code']);
         case 'erneut':
             FM\UpdatePlaner::erneutVersuchen($pdo);
             return update_api_ok(FM\UpdatePlaner::uebersicht($pdo, $cfg, $now));

@@ -594,6 +594,7 @@
         initNutzerModal();
         initStandortModal();
         initMiniserverModal();
+        initGatewayModal();
         initModalOeffner();
         initCharts();
         initDeviceTree();
@@ -2481,6 +2482,96 @@
                 knopf.addEventListener('click', function () {
                     loeschenMsno.value = knopf.getAttribute('data-ms-msno') || '';
                     loeschabfrageOeffnen(loeschenModal, knopf, knopf.getAttribute('data-ms-name'));
+                });
+            });
+        }
+
+        [bearbeitenModal, loeschenModal].forEach(function (modal) {
+            if (!modal) {
+                return;
+            }
+            modal.addEventListener('click', function (ev) {
+                if (ev.target === modal) {
+                    schliessen(modal);
+                }
+            });
+            Array.prototype.forEach.call(modal.querySelectorAll('[data-modal-schliessen]'), function (knopf) {
+                knopf.addEventListener('click', function () {
+                    schliessen(modal);
+                });
+            });
+        });
+    }
+
+    /**
+     * Bearbeiten-/Loeschen-Popups der Tabelle "Vorhandene Gateways"
+     * (site.php, Reiter "Einstellungen", Nutzerwunsch 2026-10-07) - dasselbe
+     * Muster wie initMiniserverModal(), Kennung ist die Nummer des Gateways.
+     */
+    function initGatewayModal() {
+        var tabelle = document.getElementById('gw-verwaltung-tabelle');
+        var bearbeitenModal = document.getElementById('fm-gw-modal');
+        var loeschenModal = document.getElementById('fm-gw-loeschen-modal');
+        if (!tabelle) {
+            return;
+        }
+
+        function schliessen(modal) {
+            modal.setAttribute('hidden', 'hidden');
+        }
+
+        if (bearbeitenModal) {
+            var feldMsno   = document.getElementById('fm-gw-msno');
+            var feldName   = document.getElementById('fm-gw-name');
+            var knopfReset = document.getElementById('fm-gw-name-reset');
+            Array.prototype.forEach.call(tabelle.querySelectorAll('[data-gw-bearbeiten]'), function (knopf) {
+                knopf.addEventListener('click', function () {
+                    feldMsno.value = knopf.getAttribute('data-gw-msno') || '';
+                    feldName.value = knopf.getAttribute('data-gw-name') || '';
+                    if (knopfReset) {
+                        knopfReset.dataset.nameSync = knopf.getAttribute('data-gw-name-sync') || '';
+                    }
+                    var werte = { name: 'data-gw-name-sync', typ: 'data-gw-typ', serial: 'data-gw-serial', version: 'data-gw-version' };
+                    Object.keys(werte).forEach(function (w) {
+                        var ziel = bearbeitenModal.querySelector('[data-gw-wert="' + w + '"]');
+                        if (ziel) { ziel.textContent = knopf.getAttribute(werte[w]) || '-'; }
+                    });
+                    var loeschenImPopup = document.getElementById('fm-gw-bearbeiten-loeschen');
+                    if (loeschenImPopup) { loeschenImPopup.setAttribute('data-gw-msno', feldMsno.value); }
+                    bearbeitenModal.removeAttribute('hidden');
+                });
+            });
+            // Setzt nur den gemeldeten Namen ins Feld, ohne abzuschicken.
+            if (knopfReset) {
+                knopfReset.addEventListener('click', function () {
+                    feldName.value = knopfReset.dataset.nameSync || '';
+                    feldName.focus();
+                });
+            }
+        }
+
+        // "Gateway entfernen" im Bearbeiten-Popup: derselbe Weg wie der
+        // Knopf der Tabellenzeile.
+        var gwLoeschen = document.getElementById('fm-gw-bearbeiten-loeschen');
+        if (gwLoeschen && !gwLoeschen.dataset.fmVerdrahtet) {
+            gwLoeschen.dataset.fmVerdrahtet = '1';
+            gwLoeschen.addEventListener('click', function () {
+                var msno = gwLoeschen.getAttribute('data-gw-msno') || '';
+                var zeilenKnopf = Array.prototype.filter.call(tabelle.querySelectorAll('[data-gw-loeschen]'), function (k) {
+                    return k.getAttribute('data-gw-msno') === msno;
+                })[0];
+                if (!zeilenKnopf || zeilenKnopf.disabled) { return; }
+                if (bearbeitenModal) { schliessen(bearbeitenModal); }
+                zeilenKnopf.click();
+            });
+        }
+
+        if (loeschenModal) {
+            var loeschenMsno = document.getElementById('fm-gw-loeschen-msno');
+            Array.prototype.forEach.call(tabelle.querySelectorAll('[data-gw-loeschen]'), function (knopf) {
+                knopf.addEventListener('click', function () {
+                    loeschenMsno.value = knopf.getAttribute('data-gw-msno') || '';
+                    loeschabfrageOeffnen(loeschenModal, knopf, knopf.getAttribute('data-gw-name'));
                 });
             });
         }

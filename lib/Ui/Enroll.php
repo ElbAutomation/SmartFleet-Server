@@ -15,16 +15,22 @@ final class Enroll
 
     const TOKEN_BYTES = 16;
 
-    public static function createCode(PDO $pdo, string $name, int $gueltigBis, int $now): array
-    {
+    public static function createCode(
+        PDO $pdo, string $name, int $gueltigBis, int $now,
+        string $modus = 'standort', ?string $zielSite = null, ?string $zielGeraet = null
+    ): array {
         $token = bin2hex(random_bytes(self::TOKEN_BYTES));
         $hash  = hash('sha256', $token);
 
+        if (!in_array($modus, array('standort', 'hinzufuegen', 'ersetzen'), true)) {
+            $modus = 'standort';
+        }
         $st = $pdo->prepare(
-            'INSERT INTO fm_enroll_token (token_hash,site_name,expires_at,created_at) '
-            . 'VALUES (?,?,?,?)'
+            'INSERT INTO fm_enroll_token (token_hash,site_name,expires_at,created_at,modus,ziel_site,ziel_geraet) '
+            . 'VALUES (?,?,?,?,?,?,?)'
         );
-        $st->execute(array($hash, $name, $gueltigBis, $now));
+        $st->execute(array($hash, $name, $gueltigBis, $now, $modus,
+            $modus === 'standort' ? null : $zielSite, $modus === 'ersetzen' ? $zielGeraet : null));
 
         return array('code' => $token, 'expires' => $gueltigBis);
     }

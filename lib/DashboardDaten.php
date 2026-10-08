@@ -38,7 +38,30 @@ final class DashboardDaten
 
     public static function geraete(PDO $pdo, string $siteId): array
     {
-        $out = array(array('msno' => 0, 'name' => Lang::t('common.geraetetyp_loxberry'), 'ist_loxberry' => true));
+        $st = $pdo->prepare('SELECT n.msno, d.typ, d.name, d.last_seen FROM fm_nummer n '
+            . "JOIN fm_device d ON d.id = n.device_id WHERE n.site_id = ? AND n.art = 'geraet' ORDER BY n.msno");
+        $st->execute(array($siteId));
+        $zeilen = $st->fetchAll();
+        if (count($zeilen) === 0) {
+
+            $st = $pdo->prepare('SELECT last_seen FROM fm_site WHERE id = ?');
+            $st->execute(array($siteId));
+            $ls = $st->fetchColumn();
+            $zeilen = array(array('msno' => 0, 'typ' => Systemmetriken::istGateway($pdo, $siteId) ? 'esp32' : 'loxberry',
+                'name' => null, 'last_seen' => ($ls === false) ? null : $ls));
+        }
+        $out = array();
+        foreach ($zeilen as $z) {
+            $gateway = (string)$z['typ'] === 'esp32';
+            $typName = Lang::t($gateway ? 'common.geraetetyp_gateway' : 'common.geraetetyp_loxberry');
+            $eigen = ($z['name'] !== null && (string)$z['name'] !== '') ? (string)$z['name'] : '';
+            $out[] = array(
+                'msno' => (int)$z['msno'], 'ist_loxberry' => true,
+                'last_seen' => $z['last_seen'] === null ? null : (int)$z['last_seen'],
+                'name' => (count($zeilen) > 1 && $eigen !== '') ? $eigen : $typName,
+                'agent_typ' => $gateway ? 'esp32' : 'loxberry',
+            );
+        }
         foreach ((new Store($pdo))->miniservers($siteId) as $m) {
             $out[] = array(
                 'msno'         => (int)$m['msno'],
@@ -188,7 +211,7 @@ final class DashboardDaten
         PDO $pdo, array $k, string $siteId, int $now, string $tier, array $cfg, ?array &$cache = null
     ): array {
         $msno    = (int)$k['msno'];
-        $katalog = Systemmetriken::fuer($msno);
+        $katalog = Systemmetriken::fuerNummer($pdo, $siteId, $msno);
         $key     = (string)$k['ziel'];
         if (!isset($katalog[$key])) {
 
@@ -197,7 +220,7 @@ final class DashboardDaten
         $stundenTage = self::stundenTage($pdo, $tier, $cfg, $siteId, $cache);
         list($von, $bis, $step) = self::fenster($k, $now, $stundenTage);
         $reihen = Systemmetriken::reihenLesen(
-            $pdo, $siteId, $msno, $katalog[$key]['reihen'], $step, $von, $bis, Systemmetriken::scope($msno)
+            $pdo, $siteId, $msno, $katalog[$key]['reihen'], $step, $von, $bis, Systemmetriken::scopeNummer($pdo, $siteId, $msno)
         );
         return array(
             'status' => 'ok', 'label' => Lang::t($katalog[$key]['label']),
@@ -217,14 +240,28 @@ final class DashboardDaten
             'temp'    => array('label' => 'ms.chart_temp_label',  'einheit' => '°C'),
             'ram_pct' => array('label' => 'ms.verlauf_ram_label', 'einheit' => '%'),
         ),
+
+        'esp' => array(
+            'temp'      => array('label' => 'ms.chart_temp_label', 'einheit' => '°C'),
+            'heap_pct'  => array('label' => 'esp.chart_heap',      'einheit' => '%'),
+            'psram_pct' => array('label' => 'esp.chart_psram',     'einheit' => '%'),
+            'rssi'      => array('label' => 'esp.chart_rssi',      'einheit' => 'dBm'),
+        ),
     );
+
+    public static function gaugeTyp(array $geraet): string
+    {
+        if (!$geraet['ist_loxberry']) {
+            return 'ms';
+        }
+        return (isset($geraet['agent_typ']) && $geraet['agent_typ'] === 'esp32') ? 'esp' : 'lb';
+    }
 
     private static function gauge(
         PDO $pdo, array $k, string $siteId, array $geraet, ?array &$cache = null
     ): array {
         $msno    = (int)$k['msno'];
-        $scope   = $geraet['ist_loxberry'] ? 'lb' : 'ms';
-        $katalog = self::GAUGE_KATALOG[$scope];
+        $katalog = self::GAUGE_KATALOG[self::gaugeTyp($geraet)];
         $key     = (string)$k['ziel'];
         if (!isset($katalog[$key])) {
             return array('status' => 'fehlt');
@@ -234,8 +271,8 @@ final class DashboardDaten
             return Metrics::live($pdo, $siteId);
         });
         if ($geraet['ist_loxberry']) {
-            $v = isset($live['lb'][0]) ? $live['lb'][0] : array();
-            $werte = Metrics::loxberryWerte($v);
+            $v = isset($live['lb'][$msno]) ? $live['lb'][$msno] : array();
+            $werte = self::gaugeTyp($geraet) === 'esp' ? Metrics::gatewayWerte($v) : Metrics::loxberryWerte($v);
         } else {
             $v = isset($live['ms'][$msno]) ? $live['ms'][$msno] : array();
             $werte = Metrics::miniserverWerte($v);
@@ -264,7 +301,9 @@ final class DashboardDaten
         $lastSeen  = isset($geraet['last_seen']) ? $geraet['last_seen'] : null;
         $alterS    = ($lastSeen === null) ? null : max(0, $now - (int)$lastSeen);
 
-        $zustand = Ui\Miniservers::zustand($lastSeen, $alterS, $reachable);
+        $zustand = $geraet['ist_loxberry']
+            ? Ui\Miniservers::zustandAgent($lastSeen, $alterS)
+            : Ui\Miniservers::zustand($lastSeen, $alterS, $reachable);
 
         $schwere = self::gemerkt($cache, 'schwere_je_msno', function () use ($pdo, $siteId) {
             return Events::schwereJeMsno($pdo, $siteId);
@@ -276,7 +315,7 @@ final class DashboardDaten
             return Events::anzahlJeMsno($pdo, $siteId);
         });
         $anzahl   = isset($anzahlJe[$msno]) ? $anzahlJe[$msno] : array('error' => 0, 'warn' => 0);
-        $gruende  = Ui\Geraetebox::gruendeText($zustand, $alterS, $reachable, $anzahl['error'], $anzahl['warn']);
+        $gruende  = Ui\Geraetebox::gruendeText($zustand, $alterS, $reachable, $anzahl['error'], $anzahl['warn'], $geraet['ist_loxberry']);
 
         $firmware = isset($geraet['firmware']) ? (string)$geraet['firmware'] : '';
         $serial   = isset($geraet['serial']) ? (string)$geraet['serial'] : '';

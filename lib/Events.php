@@ -163,10 +163,11 @@ final class Events
         return $st->fetchColumn() !== false;
     }
 
-    public static function forgetTunnelUrl(PDO $pdo, string $siteId): int
+    public static function forgetTunnelUrl(PDO $pdo, string $siteId, ?int $msno = null): int
     {
-        $del = $pdo->prepare('DELETE FROM fm_event WHERE site_id = ? AND src = ?');
-        $del->execute(array($siteId, self::TUNNEL_URL_SRC));
+
+        $del = $pdo->prepare('DELETE FROM fm_event WHERE site_id = ? AND src = ?' . ($msno !== null ? ' AND msno = ?' : ''));
+        $del->execute($msno !== null ? array($siteId, self::TUNNEL_URL_SRC, $msno) : array($siteId, self::TUNNEL_URL_SRC));
         return $del->rowCount();
     }
 

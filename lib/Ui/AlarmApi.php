@@ -224,8 +224,12 @@ final class AlarmApi
         }
         $geraete[] = array('geraet' => 'alle', 'msno' => null, 'name' => Lang::t('alarm.geraet_alle'));
 
+        $geraeteKat = array();
+        foreach (\FM\AlarmRegel::geraeteTypen($pdo, $siteId) as $gw) {
+            $geraeteKat = $geraeteKat + Systemmetriken::fuer(0, $gw);
+        }
         $kennzahlen = array();
-        foreach (array('lb' => Systemmetriken::loxberry(), 'ms' => Systemmetriken::miniserver()) as $typ => $kat) {
+        foreach (array('lb' => $geraeteKat, 'ms' => Systemmetriken::miniserver()) as $typ => $kat) {
             foreach ($kat as $k => $def) {
                 $kennzahlen[$typ][] = array('key' => 'k:' . $k, 'label' => Lang::t($def['label']), 'einheit' => (string)$def['einheit']);
             }
@@ -239,29 +243,26 @@ final class AlarmApi
             $live[(string)$r['scope']][(int)$r['msno']][(string)$r['mkey']] = $r;
         }
         foreach (array_keys($namen) as $n) {
-            foreach (Systemmetriken::fuer($n) as $k => $def) {
-                foreach ($def['reihen'] as $reihe) {
-                    $scope = Systemmetriken::scope($n);
-                    if ($reihe['rolle'] !== 'primaer' || !isset($live[$scope][$n][$reihe['mkey']])) {
+            $scope = Systemmetriken::scopeNummer($pdo, $siteId, $n);
+            $geraetLive = array();
+            foreach (isset($live[$scope][$n]) ? $live[$scope][$n] : array() as $mkey => $row) {
+                $geraetLive[$mkey] = array($row['val'] === null ? null : (float)$row['val'], (int)$row['ts']);
+            }
+            foreach (Systemmetriken::fuerNummer($pdo, $siteId, $n) as $k => $def) {
+                $gemessen = Systemmetriken::primaerAusLive($def, $geraetLive);
+                if ($gemessen === null || $gemessen[0] === null) {
+                    continue;
+                }
+                list($v, $ts) = $gemessen;
+
+                if ($k === 'cpu' && $n > 0) {
+                    $m = \FM\Metrics::cpuMittel($pdo, $siteId, $n, intdiv($now, 300) * 300);
+                    if ($m === null) {
                         continue;
                     }
-                    $row = $live[$scope][$n][$reihe['mkey']];
-                    if ($row['val'] !== null) {
-                        $v = (float)$row['val'];
-                        if (!empty($reihe['umrechnen'])) {
-                            $v = $v / 1024;
-                        }
-
-                        if ($k === 'cpu' && $n > 0) {
-                            $m = \FM\Metrics::cpuMittel($pdo, $siteId, $n, intdiv($now, 300) * 300);
-                            if ($m === null) {
-                                continue;
-                            }
-                            $v = $m;
-                        }
-                        $aktuell[(string)$n]['k:' . $k] = array('text' => \FM\AlarmLauf::zahl($v) . ' ' . $def['einheit'], 'ts' => (int)$row['ts']);
-                    }
+                    $v = $m;
                 }
+                $aktuell[(string)$n]['k:' . $k] = array('text' => \FM\AlarmLauf::zahl($v) . ' ' . $def['einheit'], 'ts' => $ts);
             }
         }
 

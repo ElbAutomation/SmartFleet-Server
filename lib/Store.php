@@ -20,6 +20,8 @@ final class Store
 
     const JOB_PRUNE_BATCH = 1000;
 
+    const LOXBERRY_ID_LAENGE = 12;
+
     private $pdo;
 
     public function __construct(PDO $pdo)
@@ -59,6 +61,14 @@ final class Store
         $st->execute(array($siteId, hash('sha256', $token)));
     }
 
+    public function peekToken(string $token): ?array
+    {
+        $st = $this->pdo->prepare('SELECT * FROM fm_enroll_token WHERE token_hash = ?');
+        $st->execute(array(hash('sha256', $token)));
+        $row = $st->fetch();
+        return $row ? $row : null;
+    }
+
     public function peekTokenSiteName(string $token): ?string
     {
         $st = $this->pdo->prepare('SELECT site_name FROM fm_enroll_token WHERE token_hash = ?');
@@ -67,18 +77,155 @@ final class Store
         return $row ? (string)$row['site_name'] : null;
     }
 
+    public function setAgentChip(string $deviceId, string $chip): void
+    {
+        $st = $this->pdo->prepare('UPDATE fm_device SET chip = ? WHERE id = ?');
+        $st->execute(array($chip, $deviceId));
+    }
+
+    public function setAgentVersion(string $deviceId, string $version): void
+    {
+        $st = $this->pdo->prepare('UPDATE fm_device SET agent_version = ? WHERE id = ?');
+        $st->execute(array($version, $deviceId));
+    }
+
+    public function setUpdateMeldung(string $deviceId, ?string $verfuegbar, ?int $stufe): void
+    {
+        $st = $this->pdo->prepare('UPDATE fm_device SET update_verfuegbar = ?, update_stufe = ? WHERE id = ?');
+        $st->execute(array($verfuegbar, $stufe, $deviceId));
+    }
+
+    public function setAgentTyp(string $deviceId, string $typ): void
+    {
+        $st = $this->pdo->prepare('UPDATE fm_device SET typ = ? WHERE id = ?');
+        $st->execute(array($typ === 'esp32' ? 'esp32' : 'loxberry', $deviceId));
+    }
+
     public function createSite(string $id, string $name, string $pub32, string $chain, int $now): void
     {
         $st = $this->pdo->prepare(
-            'INSERT INTO fm_site (id,name,pub,chain,state,seq,last_seen,created_at) '
-            . 'VALUES (?,?,?,?,\'active\',0,NULL,?)'
+            'INSERT INTO fm_site (id,name,state,last_seen,created_at) '
+            . 'VALUES (?,?,\'active\',NULL,?)'
         );
         $st->bindValue(1, $id);
         $st->bindValue(2, $name);
+        $st->bindValue(3, $now, PDO::PARAM_INT);
+        $st->execute();
+
+        $this->pdo->prepare('DELETE l FROM fm_lokal l JOIN fm_device d ON d.id = l.device_id WHERE d.id = ? OR d.site_id = ?')
+            ->execute(array($id, $id));
+        $this->pdo->prepare('DELETE FROM fm_device WHERE id = ? OR site_id = ?')->execute(array($id, $id));
+        $this->pdo->prepare('DELETE FROM fm_nummer WHERE site_id = ?')->execute(array($id));
+        $this->createDevice($id, $id, $pub32, $chain, 'loxberry', $now);
+        require_once __DIR__ . '/Nummern.php';
+        Nummern::geraetAnlegen($this->pdo, $id, $id);
+    }
+
+    public function deviceById(string $id): array
+    {
+        $st = $this->pdo->prepare('SELECT * FROM fm_device WHERE id = ?');
+        $st->execute(array($id));
+        $row = $st->fetch();
+        return $row ? self::geraetName($row) : array();
+    }
+
+    private static function geraetName(array $row): array
+    {
+        $row['name_sync'] = isset($row['name']) ? $row['name'] : null;
+        if (isset($row['display_name']) && trim((string)$row['display_name']) !== '') {
+            $row['name'] = (string)$row['display_name'];
+        }
+        return $row;
+    }
+
+    public function setGeraetAnzeigename(string $deviceId, string $name): void
+    {
+        $name = trim($name);
+        $this->pdo->prepare('UPDATE fm_device SET display_name = ? WHERE id = ?')
+            ->execute(array($name === '' ? null : self::strField($name, 190), $deviceId));
+    }
+
+    public function createDevice(string $id, string $siteId, string $pub32, string $chain, string $typ, int $now): void
+    {
+        $st = $this->pdo->prepare(
+            'INSERT INTO fm_device (id,site_id,pub,chain,state,seq,typ,created_at) '
+            . 'VALUES (?,?,?,?,\'active\',0,?,?)'
+        );
+        $st->bindValue(1, $id);
+        $st->bindValue(2, $siteId);
         $st->bindValue(3, $pub32, PDO::PARAM_LOB);
         $st->bindValue(4, $chain);
-        $st->bindValue(5, $now, PDO::PARAM_INT);
+        $st->bindValue(5, $typ === 'esp32' ? 'esp32' : 'loxberry');
+        $st->bindValue(6, $now, PDO::PARAM_INT);
         $st->execute();
+    }
+
+    public function rebindDevice(string $id, string $pub32, string $chain): void
+    {
+        $st = $this->pdo->prepare(
+            'UPDATE fm_device SET pub = ?, chain = ?, state = \'active\', seq = 0, last_seen = NULL, liste_at = NULL WHERE id = ?'
+        );
+        $st->bindValue(1, $pub32, PDO::PARAM_LOB);
+        $st->bindValue(2, $chain);
+        $st->bindValue(3, $id);
+        $st->execute();
+    }
+
+    public function touchDevice(string $id, int $now, int $seq): void
+    {
+        $this->pdo->prepare('UPDATE fm_device SET last_seen = ?, seq = ? WHERE id = ?')
+            ->execute(array($now, $seq, $id));
+        $this->pdo->prepare('UPDATE fm_site s JOIN fm_device d ON d.site_id = s.id SET s.last_seen = ? WHERE d.id = ?')
+            ->execute(array($now, $id));
+    }
+
+    public function deleteDevice(string $deviceId): string
+    {
+        $d = $this->deviceById($deviceId);
+        if (count($d) === 0) {
+            return 'unbekannt';
+        }
+        $siteId = (string)$d['site_id'];
+        if (count($this->geraete($siteId)) <= 1) {
+            return 'letztes_geraet';
+        }
+        require_once __DIR__ . '/Nummern.php';
+        $g = null;
+        try {
+            $g = Nummern::geraetMsno($this->pdo, $deviceId);
+        } catch (\RuntimeException $e) {
+            $g = null;
+        }
+        if ($g !== null) {
+
+            $this->deleteMiniserver($siteId, $g);
+            foreach (array('fm_alarm_zustand', 'fm_alarm_empfaenger') as $abh) {
+                $this->pdo->prepare('DELETE a FROM ' . $abh . ' a JOIN fm_alarm_regel r ON r.id = a.regel_id WHERE r.site_id = ? AND r.msno = ?')
+                    ->execute(array($siteId, $g));
+            }
+            $this->pdo->prepare('DELETE FROM fm_alarm_regel WHERE site_id = ? AND msno = ?')->execute(array($siteId, $g));
+
+            $this->pdo->prepare('DELETE FROM fm_vault_entry WHERE site_id = ? AND entry_key = ?')
+                ->execute(array($siteId, $g === 0 ? 'tunnel' : 'tunnel' . $g));
+        }
+        $this->pdo->prepare('DELETE FROM fm_job WHERE device_id = ?')->execute(array($deviceId));
+        $this->pdo->prepare('DELETE FROM fm_nonce WHERE site_id = ?')->execute(array($deviceId));
+        Nummern::geraetEntfernen($this->pdo, $deviceId);
+        $this->pdo->prepare('DELETE FROM fm_device WHERE id = ?')->execute(array($deviceId));
+        return '';
+    }
+
+    public function geraete(string $siteId): array
+    {
+        $st = $this->pdo->prepare('SELECT * FROM fm_device WHERE site_id = ? ORDER BY created_at ASC, id ASC');
+        $st->execute(array($siteId));
+        return array_map(array(self::class, 'geraetName'), $st->fetchAll());
+    }
+
+    public function primaerGeraet(string $siteId): ?array
+    {
+        $alle = $this->geraete($siteId);
+        return count($alle) > 0 ? $alle[0] : null;
     }
 
     public function siteIdByName(string $name): ?string
@@ -93,21 +240,48 @@ final class Store
 
     public function rebindSite(string $id, string $pub32, string $chain): void
     {
-        $st = $this->pdo->prepare(
-            'UPDATE fm_site SET pub = ?, chain = ?, state = \'active\', seq = 0, last_seen = NULL WHERE id = ?'
-        );
-        $st->bindValue(1, $pub32, PDO::PARAM_LOB);
-        $st->bindValue(2, $chain);
-        $st->bindValue(3, $id);
-        $st->execute();
+        $this->pdo->prepare('UPDATE fm_site SET state = \'active\', last_seen = NULL WHERE id = ?')
+            ->execute(array($id));
+
+        $primaer = $this->primaerGeraet($id);
+        if ($primaer !== null) {
+            $this->rebindDevice((string)$primaer['id'], $pub32, $chain);
+        } else {
+            $row = $this->siteById($id);
+            $this->createDevice($id, $id, $pub32, $chain, 'loxberry', isset($row['created_at']) ? (int)$row['created_at'] : time());
+            require_once __DIR__ . '/Nummern.php';
+            Nummern::geraetAnlegen($this->pdo, $id, $id);
+        }
     }
 
-    public function siteById(string $id): array
+    public function siteById(string $id, ?string $deviceId = null): array
     {
         $st = $this->pdo->prepare('SELECT * FROM fm_site WHERE id = ?');
         $st->execute(array($id));
         $row = $st->fetch();
-        return $row ? $row : array();
+        if (!$row) {
+            return array();
+        }
+        $g = null;
+        if ($deviceId !== null) {
+            $d = $this->deviceById($deviceId);
+            $g = (count($d) > 0 && (string)$d['site_id'] === $id) ? $d : null;
+        }
+        if ($g === null) {
+            $g = $this->primaerGeraet($id);
+        }
+        $alt = array(
+            'loxberry_name' => 'name', 'loxberry_version' => 'version', 'loxberry_id' => 'serial',
+            'agent_typ' => 'typ', 'agent_chip' => 'chip', 'agent_version' => 'agent_version',
+            'update_verfuegbar' => 'update_verfuegbar', 'update_stufe' => 'update_stufe',
+        );
+        foreach ($alt as $feld => $spalte) {
+            $row[$feld] = $g !== null ? $g[$spalte] : null;
+        }
+        if ($row['agent_typ'] === null) {
+            $row['agent_typ'] = 'loxberry';
+        }
+        return $row;
     }
 
     public function setSiteState(string $id, string $state): void
@@ -162,6 +336,13 @@ final class Store
             }
             $this->pdo->prepare('DELETE FROM ' . $tabelle . ' WHERE site_id = ?')->execute(array($id));
         }
+
+        $this->pdo->prepare('DELETE n FROM fm_nonce n JOIN fm_device d ON d.id = n.site_id WHERE d.site_id = ?')
+            ->execute(array($id));
+        $this->pdo->prepare('DELETE l FROM fm_lokal l JOIN fm_device d ON d.id = l.device_id WHERE d.site_id = ?')
+            ->execute(array($id));
+        $this->pdo->prepare('DELETE FROM fm_nummer WHERE site_id = ?')->execute(array($id));
+        $this->pdo->prepare('DELETE FROM fm_device WHERE site_id = ?')->execute(array($id));
         $this->pdo->prepare('DELETE FROM fm_site WHERE id = ?')->execute(array($id));
         $this->metaSchluesselLoeschen($bremsen);
     }
@@ -220,28 +401,40 @@ final class Store
         return $st->rowCount();
     }
 
-    public function touchSite(string $id, int $now, int $seq): void
+    public function updateLoxberryName(string $deviceId, string $name): void
     {
-        $st = $this->pdo->prepare('UPDATE fm_site SET last_seen = ?, seq = ? WHERE id = ?');
-        $st->execute(array($now, $seq, $id));
+        $st = $this->pdo->prepare('UPDATE fm_device SET name = ? WHERE id = ?');
+        $st->execute(array(self::strField($name, 190), $deviceId));
     }
 
-    public function updateLoxberryName(string $id, string $name): void
+    public function updateLoxberryVersion(string $deviceId, string $version): void
     {
-        $st = $this->pdo->prepare('UPDATE fm_site SET loxberry_name = ? WHERE id = ?');
-        $st->execute(array(self::strField($name, 190), $id));
+        $st = $this->pdo->prepare('UPDATE fm_device SET version = ? WHERE id = ?');
+        $st->execute(array(self::strField($version, 190), $deviceId));
     }
 
-    public function updateLoxberryVersion(string $id, string $version): void
+    public function updateLoxberryId(string $deviceId, string $lbId): void
     {
-        $st = $this->pdo->prepare('UPDATE fm_site SET loxberry_version = ? WHERE id = ?');
-        $st->execute(array(self::strField($version, 190), $id));
-    }
+        $lbId = self::strField($lbId, 190);
 
-    public function updateLoxberryId(string $id, string $lbId): void
-    {
-        $st = $this->pdo->prepare('UPDATE fm_site SET loxberry_id = ? WHERE id = ?');
-        $st->execute(array(self::strField($lbId, 190), $id));
+        $vorher = $this->deviceById($deviceId);
+        if (!isset($vorher['typ']) || $vorher['typ'] !== 'esp32') {
+            $lbId = mb_substr($lbId, 0, self::LOXBERRY_ID_LAENGE);
+        }
+        $st = $this->pdo->prepare('UPDATE fm_device SET serial = ? WHERE id = ?');
+        $st->execute(array($lbId, $deviceId));
+
+        $st = $this->pdo->prepare('SELECT COUNT(*) FROM fm_device WHERE serial = ? AND id <> ?');
+        $st->execute(array($lbId, $deviceId));
+        if ((int)$st->fetchColumn() > 0) {
+            require_once __DIR__ . '/Events.php';
+            $eigen = $this->deviceById($deviceId);
+            if (count($eigen) > 0) {
+                Events::note($this->pdo, (string)$eigen['site_id'], 'warn', 'geraet_doppelt',
+                    'Zwei Gateways melden dieselbe Kennung (' . $lbId . ') - vermutlich ein kopiertes Speicherabbild.',
+                    time());
+            }
+        }
     }
 
     public static function nutzerId(array $wer): ?int
@@ -249,13 +442,65 @@ final class Store
         return isset($wer['id']) && is_numeric($wer['id']) && (int)$wer['id'] > 0 ? (int)$wer['id'] : null;
     }
 
-    public function addJob(string $siteId, string $type, array $payload, string $idem, int $now, ?int $von = null): void
+    public function addJob(string $siteId, string $type, array $payload, string $idem, int $now, ?int $von = null, ?string $deviceId = null): void
     {
+        if ($deviceId === null) {
+            require_once __DIR__ . '/Nummern.php';
+            $msno = (isset($payload['msno']) && is_int($payload['msno'])) ? $payload['msno'] : null;
+            if ($msno !== null && Nummern::istGeraet($this->pdo, $siteId, $msno)) {
+                $deviceId = Nummern::geraetZuMsno($this->pdo, $siteId, $msno);
+            } elseif ($msno !== null && Nummern::bekannt($this->pdo, $siteId, $msno)) {
+                $deviceId = Nummern::besitzer($this->pdo, $siteId, $msno);
+            } else {
+
+                $p = $this->primaerGeraet($siteId);
+                $deviceId = $p !== null ? (string)$p['id'] : null;
+            }
+        }
         $st = $this->pdo->prepare(
-            'INSERT IGNORE INTO fm_job (site_id,type,payload,state,idem,created_at,created_by) '
-            . 'VALUES (?,?,?,\'queued\',?,?,?)'
+            'INSERT IGNORE INTO fm_job (site_id,device_id,type,payload,state,idem,created_at,created_by) '
+            . 'VALUES (?,?,?,?,\'queued\',?,?,?)'
         );
-        $st->execute(array($siteId, $type, json_encode($payload), $idem, $now, $von !== null && $von > 0 ? $von : null));
+        $st->execute(array($siteId, $deviceId, $type, json_encode($payload), $idem, $now, $von !== null && $von > 0 ? $von : null));
+    }
+
+    public function herrenloseJobsUebernehmen(string $deviceId): int
+    {
+        $d = $this->deviceById($deviceId);
+        if (count($d) === 0) {
+            return 0;
+        }
+        $siteId = (string)$d['site_id'];
+        $st = $this->pdo->prepare('SELECT id, payload FROM fm_job WHERE site_id = ? AND device_id IS NULL AND state = \'queued\'');
+        $st->execute(array($siteId));
+        $zeilen = $st->fetchAll();
+        if (count($zeilen) === 0) {
+            return 0;
+        }
+        require_once __DIR__ . '/Nummern.php';
+        $up = $this->pdo->prepare('UPDATE fm_job SET device_id = ? WHERE id = ? AND device_id IS NULL');
+        $n = 0;
+        foreach ($zeilen as $z) {
+            $p = json_decode((string)$z['payload'], true);
+            if (!is_array($p) || !isset($p['msno']) || !is_int($p['msno'])) {
+                continue;
+            }
+            if (Nummern::besitzer($this->pdo, $siteId, $p['msno']) === $deviceId) {
+                $up->execute(array($deviceId, (int)$z['id']));
+                $n += $up->rowCount();
+            }
+        }
+        return $n;
+    }
+
+    public function jobsVerwerfen(array $jobIds, string $grund, int $now): void
+    {
+        if (count($jobIds) === 0) {
+            return;
+        }
+        $in = implode(',', array_fill(0, count($jobIds), '?'));
+        $this->pdo->prepare('UPDATE fm_job SET state = \'failed\', acked_at = ?, result = ? WHERE id IN (' . $in . ')')
+            ->execute(array_merge(array($now, mb_substr($grund, 0, 4000)), array_map('intval', $jobIds)));
     }
 
     public function pruneJobs(string $siteId, int $keepDays, int $now, float $deadline): int
@@ -278,21 +523,21 @@ final class Store
         return $deleted;
     }
 
-    public function queuedJobs(string $siteId, int $limit): array
+    public function queuedJobs(string $deviceId, int $limit): array
     {
         $fail = $this->pdo->prepare(
             'UPDATE fm_job SET state = \'failed\', '
             . 'result = \'nicht quittiert nach 3 Auslieferungsversuchen\' '
-            . 'WHERE site_id = ? AND state = \'delivered\' AND attempts >= 3'
+            . 'WHERE device_id = ? AND state = \'delivered\' AND attempts >= 3'
         );
-        $fail->execute(array($siteId));
+        $fail->execute(array($deviceId));
 
         $st = $this->pdo->prepare(
             'SELECT id,type,payload FROM fm_job '
-            . 'WHERE site_id = ? AND state IN (\'queued\',\'delivered\') AND attempts < 3 '
+            . 'WHERE device_id = ? AND state IN (\'queued\',\'delivered\') AND attempts < 3 '
             . 'ORDER BY id ASC LIMIT ' . (int)$limit
         );
-        $st->execute(array($siteId));
+        $st->execute(array($deviceId));
         $out = array();
         foreach ($st->fetchAll() as $r) {
             $p = json_decode($r['payload'], true);
@@ -315,11 +560,12 @@ final class Store
         $st->execute(array_merge(array($now), array_map('intval', $jobIds)));
     }
 
-    public function ackJobs(string $siteId, array $acks, int $now): int
+    public function ackJobs(string $deviceId, array $acks, int $now): int
     {
         $n = 0;
+
         $st = $this->pdo->prepare(
-            'UPDATE fm_job SET state = ?, acked_at = ?, result = ? WHERE id = ? AND site_id = ?'
+            'UPDATE fm_job SET state = ?, acked_at = ?, result = ? WHERE id = ? AND device_id = ?'
         );
         foreach ($acks as $a) {
             if (!is_array($a) || !isset($a['job'])) {
@@ -327,7 +573,7 @@ final class Store
             }
             $state  = (isset($a['status']) && $a['status'] === 'ok') ? 'done' : 'failed';
             $result = isset($a['result']) ? mb_substr((string)$a['result'], 0, 4000) : null;
-            $st->execute(array($state, $now, $result, (int)$a['job'], $siteId));
+            $st->execute(array($state, $now, $result, (int)$a['job'], $deviceId));
             $n += $st->rowCount();
         }
         return $n;
@@ -486,6 +732,11 @@ final class Store
                 ->execute(array($siteId, $msno));
         }
         $this->pdo->prepare('DELETE FROM fm_miniserver WHERE site_id = ? AND msno = ?')
+            ->execute(array($siteId, $msno));
+
+        $this->pdo->prepare('DELETE FROM fm_nummer WHERE site_id = ? AND msno = ? AND art = \'ms\'')
+            ->execute(array($siteId, $msno));
+        $this->pdo->prepare('DELETE l FROM fm_lokal l JOIN fm_device d ON d.id = l.device_id WHERE d.site_id = ? AND l.msno = ?')
             ->execute(array($siteId, $msno));
         $this->metaSchluesselLoeschen($this->metaSchluesselJeMs($siteId, $msno));
     }

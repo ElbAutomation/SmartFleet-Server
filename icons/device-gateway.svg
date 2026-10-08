@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 64" role="img" aria-label="SmartFleet-Gateway">
+<title>SmartFleet-Gateway</title>
+<!--
+  SmartFleet-Gateway (ESP32 im Hutschienengehaeuse): eigene Zeichnung,
+  es gibt kein Herstellerlogo. Gehaeuse mit Frontstufe, oben und unten je
+  eine Reihe Klemmen, vorn eine Status-LED.
+-->
+<rect x="14" y="4" width="52" height="56" rx="4" fill="#d9dfdb" stroke="#7d8a83" stroke-width="2"/>
+<rect x="22" y="16" width="36" height="32" rx="3" fill="#eef2ef" stroke="#7d8a83" stroke-width="1.5"/>
+<g fill="#7d8a83">
+  <rect x="20" y="7" width="7" height="5" rx="1"/><rect x="30" y="7" width="7" height="5" rx="1"/>
+  <rect x="43" y="7" width="7" height="5" rx="1"/><rect x="53" y="7" width="7" height="5" rx="1"/>
+  <rect x="20" y="52" width="7" height="5" rx="1"/><rect x="30" y="52" width="7" height="5" rx="1"/>
+  <rect x="43" y="52" width="7" height="5" rx="1"/><rect x="53" y="52" width="7" height="5" rx="1"/>
+</g>
+<circle cx="29" cy="24" r="3" fill="#6dac20"/>
+<rect x="35" y="22" width="17" height="4" rx="2" fill="#b7c1bb"/>
+<rect x="28" y="33" width="24" height="10" rx="2" fill="#b7c1bb"/>
+</svg>

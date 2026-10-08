@@ -14,7 +14,7 @@ FM\Wartung::sperre('ui');
 date_default_timezone_set('UTC');
 
 foreach (array('Config', 'Db', 'Auth', 'Session', 'Store', 'Audit', 'Rollen', 'Challenge',
-               'AlarmPruefung', 'Events', 'Metrics', 'BackupStore', 'Storage', 'SchemaBild', 'Fernwartung') as $m) {
+               'AlarmPruefung', 'Events', 'Metrics', 'BackupStore', 'Storage', 'SchemaBild', 'Fernwartung', 'Nummern') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -87,7 +87,9 @@ function action_ausfuehren(
 
     $payload = array();
     if ($typErlaubt === 'backup_now' && $msno !== null) {
-        if ($msno < 0 || ($msno > 0 && $store->miniserverByMsno($siteId, $msno) === null)) {
+
+        if ($msno < 0 || ($msno > 0 && $store->miniserverByMsno($siteId, $msno) === null
+                && !FM\Nummern::istGeraet($pdo, $siteId, $msno))) {
             return array('ok' => false, 'code' => 'miniserver', 'meldung' => 'Unbekannter Miniserver.');
         }
         $payload['msno'] = $msno;
@@ -95,7 +97,20 @@ function action_ausfuehren(
 
     $idem = substr(hash('sha256', $siteId . '|' . $typErlaubt . '|' . intdiv($now, 300)
         . (isset($payload['msno']) ? '|ms' . $payload['msno'] : '')), 0, 32);
-    $store->addJob($siteId, $typErlaubt, $payload, $idem, $now, FM\Store::nutzerId($wer));
+    if ($typErlaubt === 'backup_now' && !isset($payload['msno'])) {
+
+        foreach ($store->geraete($siteId) as $g) {
+            $idemG = substr(hash('sha256', $siteId . '|' . $typErlaubt . '|' . intdiv($now, 300) . '|g' . $g['id']), 0, 32);
+            $store->addJob($siteId, $typErlaubt, $payload, $idemG, $now, FM\Store::nutzerId($wer), (string)$g['id']);
+        }
+    } elseif ($typErlaubt !== 'backup_now' && $msno !== null && $msno > 0 && FM\Nummern::istGeraet($pdo, $siteId, $msno)) {
+
+        $ziel = FM\Nummern::geraetZuMsno($pdo, $siteId, $msno);
+        $idemG = substr(hash('sha256', $siteId . '|' . $typErlaubt . '|' . intdiv($now, 300) . '|g' . (string)$ziel), 0, 32);
+        $store->addJob($siteId, $typErlaubt, $payload, $idemG, $now, FM\Store::nutzerId($wer), $ziel);
+    } else {
+        $store->addJob($siteId, $typErlaubt, $payload, $idem, $now, FM\Store::nutzerId($wer));
+    }
 
     return array('ok' => true, 'code' => '', 'meldung' => 'Auftrag eingereiht.');
 }
@@ -667,6 +682,62 @@ function miniserver_loeschen_entscheiden(
     return array('ok' => true, 'code' => '');
 }
 
+function gateway_entfernen_entscheiden(
+    PDO $pdo, array $chk, string $csrfSoll, string $csrfIst, array $wer, string $siteId, int $msno, int $now
+): array {
+    $nein = function (string $code): array {
+        return array('ok' => false, 'code' => $code);
+    };
+    if (!FM\Ui\Layout::sessionOk($chk)) {
+        return $nein('sitzung');
+    }
+    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+        return $nein('csrf');
+    }
+    $store = new FM\Store($pdo);
+    if (empty($store->siteById($siteId))) {
+        return $nein('standort');
+    }
+    $geraet = FM\Nummern::geraetZuMsno($pdo, $siteId, $msno);
+    if ($geraet === null) {
+        return $nein('unbekannt');
+    }
+    FM\Audit::log($pdo, $wer, 'gateway_entfernen', $siteId, $geraet, $now);
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'inhaber', $pdo)) {
+        return $nein('berechtigung');
+    }
+    $code = $store->deleteDevice($geraet);
+    return $code === '' ? array('ok' => true, 'code' => '') : $nein($code);
+}
+
+function gateway_umbenennen_entscheiden(
+    PDO $pdo, array $chk, string $csrfSoll, string $csrfIst, array $wer, string $siteId, int $msno, string $name, int $now
+): array {
+    $nein = function (string $code): array {
+        return array('ok' => false, 'code' => $code);
+    };
+    if (!FM\Ui\Layout::sessionOk($chk)) {
+        return $nein('sitzung');
+    }
+    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+        return $nein('csrf');
+    }
+    $store = new FM\Store($pdo);
+    if (empty($store->siteById($siteId))) {
+        return $nein('standort');
+    }
+    $geraet = FM\Nummern::geraetZuMsno($pdo, $siteId, $msno);
+    if ($geraet === null) {
+        return $nein('unbekannt');
+    }
+    FM\Audit::log($pdo, $wer, 'gateway_umbenennen', $siteId, $geraet . ': ' . $name, $now);
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) {
+        return $nein('berechtigung');
+    }
+    $store->setGeraetAnzeigename($geraet, $name);
+    return array('ok' => true, 'code' => '');
+}
+
 if (!defined('FM_ACTION_TESTMODUS')) {
 
     if (!isset($_SERVER['REQUEST_METHOD']) || $_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -721,6 +792,8 @@ if (!defined('FM_ACTION_TESTMODUS')) {
 
     $miniserverUmbenennen = isset($_POST['aktion']) && $_POST['aktion'] === 'miniserver_umbenennen';
     $miniserverLoeschen   = isset($_POST['aktion']) && $_POST['aktion'] === 'miniserver_loeschen';
+    $gatewayEntfernen     = isset($_POST['aktion']) && $_POST['aktion'] === 'gateway_entfernen';
+    $gatewayUmbenennen    = isset($_POST['aktion']) && $_POST['aktion'] === 'gateway_umbenennen';
     $miniserverName = isset($_POST['name']) ? (string)$_POST['name'] : '';
 
     $meldungListeRaw = isset($_POST['meldung_liste']) ? (string)$_POST['meldung_liste'] : '';
@@ -814,6 +887,19 @@ if (!defined('FM_ACTION_TESTMODUS')) {
             isset($cfg['storage_dir']) ? (string)$cfg['storage_dir'] : '', $now
         );
         $erfolgCode = 'miniserver_geloescht';
+        $zielTab    = 'einstellungen';
+    } elseif ($gatewayEntfernen) {
+
+        $ergebnis = gateway_entfernen_entscheiden(
+            $pdo, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $rueckMsno, $now
+        );
+        $erfolgCode = 'gateway_entfernt';
+        $zielTab    = 'einstellungen';
+    } elseif ($gatewayUmbenennen) {
+        $ergebnis = gateway_umbenennen_entscheiden(
+            $pdo, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $rueckMsno, $miniserverName, $now
+        );
+        $erfolgCode = 'gateway_umbenannt';
         $zielTab    = 'einstellungen';
     } else {
         $ergebnis   = action_ausfuehren($pdo, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $typ, $now, $tunnelDaten, $backupMsno);

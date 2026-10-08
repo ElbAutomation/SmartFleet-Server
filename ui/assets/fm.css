@@ -764,6 +764,41 @@ textarea:focus-visible,
   height: 266px; /* 5% kleiner als zuvor (280px) - Nutzerwunsch */
 }
 
+/* Zusatzzeile unter einer Messuhr (SmartFleet-Gateway: "frei 182 KB ·
+   min 111 KB") - in den freien Raum unter dem Bogen gezogen, damit die
+   Kachel nicht hoeher wird als ihre Nachbarn. */
+/* Netzkachel des Gateways am LAN-Kabel - an Stelle der WLAN-Messuhr, gleich
+   hoch wie die Messuhren daneben. */
+.fm-chart-box .fm-chart-netz {
+  height: 266px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--fm-text-muted);
+}
+
+.fm-chart-box .fm-chart-netz svg {
+  width: 56px;
+  height: 56px;
+  color: var(--fm-accent);
+}
+
+.fm-chart-box .fm-chart-netz-titel {
+  font-size: 1.35rem;
+  font-weight: 600;
+  color: var(--fm-text);
+}
+
+.fm-chart-box .fm-chart-zusatz {
+  margin: -34px 8px 10px;
+  text-align: center;
+  font-size: .8rem;
+  color: var(--fm-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---------- Verlaufs-Kacheln (Uebersicht-Reiter, unter dem Live-Grid) ----------
    Bewusst kleiner als .fm-chart-box (Nutzerwunsch: "die Diagramme sollen
    auch kleiner in einer Box dargestellt werden") - vereinfachte Zeitreihen
@@ -2350,8 +2385,16 @@ button:not([class]):hover {
    Breakpoints unten weiter (Nutzerwunsch: die Spalte soll auf schmalen
    Bildschirmen kleiner werden, nicht stehen bleiben und die Tabelle aus
    dem Bild schieben). */
+/* Die Meldung nimmt sich den Platz, der neben den anderen Spalten bleibt
+   (width 100 % mit max-width 0: die Spalte waechst nicht ueber den Rest
+   hinaus und kuerzt ihren Text mit "..."). Vorher hatte sie eine feste
+   Hoechstbreite (360 px, bis 900 px Breite 200 px) - auf einem iPad Air
+   (820 px hochkant, 1180 px quer) lief die Tabelle damit um 16 bis 31 px
+   ueber (gemessen 2026-10-07). min-width je Stufe haelt sie lesbar. */
 .fm-td-meldung {
-  max-width: 360px;
+  width: 100%;
+  max-width: 0;
+  min-width: 120px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2414,7 +2457,7 @@ tr:hover .fm-meldung-link {
     display: none;
   }
   .fm-td-meldung {
-    max-width: 200px;
+    min-width: 100px;
   }
   /* Eigene Projektdateien (Reiter "Projekt"): acht Spalten, davon fuenf
      Aktions-Symbole in der letzten - mehr als jede andere Tabelle dieses
@@ -2436,12 +2479,24 @@ tr:hover .fm-meldung-link {
   }
 }
 
-@media (max-width: 640px) {
+/* Stufen gemessen 2026-10-07 (Gateway- und Standortseite, 360-1400 px in
+   20-px-Schritten): Geraet schon ab 760 px, dann Anzahl und Zeitpunkt -
+   vorher lief die Tabelle bei 500-600 und 660-740 px ueber. */
+@media (max-width: 760px) {
   #meldungen-tabelle .fm-col-geraet {
     display: none;
   }
-  .fm-td-meldung {
-    max-width: 140px;
+}
+
+@media (max-width: 600px) {
+  #meldungen-tabelle .fm-col-anzahl {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  #meldungen-tabelle .fm-col-zeitpunkt {
+    display: none;
   }
 }
 
@@ -2511,7 +2566,16 @@ tr:hover .fm-meldung-link {
      Zuletzt gesehen bleiben ohne Bildlauf sichtbar. */
   #inventar-tabelle .fm-col-serial,
   #inventar-tabelle .fm-col-firmware,
-  #inventar-tabelle .fm-col-projekt {
+  #inventar-tabelle .fm-col-projekt,
+  #gateway-tabelle .fm-col-serial,
+  #gateway-tabelle .fm-col-firmware,
+  #gateway-tabelle .fm-col-typ,
+  #gw-verwaltung-tabelle .fm-col-serial,
+  #gw-verwaltung-tabelle .fm-col-firmware,
+  #gw-verwaltung-tabelle .fm-col-typ,
+  #gateway-liste-tabelle .fm-col-serial,
+  #gateway-liste-tabelle .fm-col-firmware,
+  #gateway-liste-tabelle .fm-col-typ {
     display: none;
   }
   /* Miniserver-Tabelle (miniserver.php): acht Spalten, dasselbe Schema wie
@@ -2538,7 +2602,7 @@ tr:hover .fm-meldung-link {
     display: none;
   }
   .fm-td-meldung {
-    max-width: 100px;
+    min-width: 100px;
   }
   /* Nutzerwunsch: Datum und Uhrzeit sollen zwischen sich umbrechen duerfen
      (die Zeit-Spalten sind ganz normaler Text mit einem Leerzeichen dazwischen,
@@ -2555,7 +2619,8 @@ tr:hover .fm-meldung-link {
   }
   /* Letzte Stufe der Flottentabelle: nur noch Zustand, Standort und
      Meldungen - genau die drei Spalten der Zwei-Sekunden-Uebersicht. */
-  #fleet-tabelle .fm-col-miniserver {
+  #fleet-tabelle .fm-col-miniserver,
+  #fleet-tabelle .fm-col-gateways {
     display: none;
   }
 }
@@ -2564,12 +2629,10 @@ tr:hover .fm-meldung-link {
   #meldungen-tabelle .fm-col-zuletzt {
     display: none;
   }
-  /* max-width faellt hier ganz weg: Meldung ist praktisch die einzige
-     Inhaltsspalte, sie darf sich den verfuegbaren Platz nehmen
-     (ueberlanger Text bleibt trotzdem per white-space/overflow oben
-     abgeschnitten). */
+  /* Meldung ist hier praktisch die einzige Inhaltsspalte und nimmt sich
+     ohnehin den Restplatz (siehe .fm-td-meldung oben). */
   .fm-td-meldung {
-    max-width: none;
+    min-width: 80px;
   }
 }
 
@@ -6515,6 +6578,25 @@ code + .fm-btn-icon {
 .fm-auftrag-detail .fm-modal-titel { overflow-wrap: anywhere; }
 .fm-auftrag-detail .fm-wertliste dd { overflow-wrap: anywhere; }
 .fm-auftrag-roh[hidden] { display: none; }
+
+/* Gateways auf der Standortseite (mehrere Gateways je Standort, Variante B):
+   unter der Miniserver-Tabelle ("Gateway hinzufuegen" steht im Kopf der
+   Seite), Vermerk unter dem Miniservernamen ("ueber ...", ohne Gateway,
+   Konflikt). Kleiner Abstand zwischen den beiden Tabellen und unter den
+   Ueberschriften (Nutzerwunsch 2026-10-07). */
+.fm-tabellen-titel { margin-bottom: 6px; }
+.fm-tabellen-titel.fm-gateways-kopf { margin-top: 20px; }
+.fm-via { display: block; font-size: 12.5px; color: var(--fm-text-muted); }
+.fm-via.fm-via-ohne { color: var(--fm-warn); }
+.fm-via.fm-via-konflikt { color: var(--fm-danger); }
+/* Popup "Neuer Bereitstellungscode": drei Wege als Auswahlkarten (Umschalter
+   aus popup.js, data-pop-segment), Variante B. */
+.fm-code-wege { display: grid; gap: 8px; }
+.fm-code-wege button { display: grid; gap: 2px; text-align: left; font: inherit; color: var(--fm-text);
+  background: var(--fm-card-bg); border: 1px solid var(--fm-border); border-radius: var(--fm-radius-sm); padding: 9px 12px; }
+.fm-code-wege button strong { font-size: 14px; }
+.fm-code-wege button span { font-size: 12.5px; color: var(--fm-text-muted); }
+.fm-code-wege button[aria-pressed="true"] { border-color: var(--fm-accent); background: var(--fm-accent-soft); }
 
 /* Mobil stehen die Beschriftungen ueber den Feldern, die Popups werden
    hoeher als ihre festen Desktop-Hoehen. Statt je Popup eine zweite Hoehe

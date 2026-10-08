@@ -28,6 +28,9 @@ final class Metrics
         'lb_proc_zombie' => 1, 'lb_disk_root_percent' => 1,
 
         'lb_temp_cpu' => 1,
+
+        'esp_heap_free' => 1, 'esp_heap_min' => 1, 'esp_psram_free' => 1,
+        'esp_rssi' => 1, 'esp_temp' => 1,
     );
 
     const MAX_VALUES = 5000;
@@ -215,9 +218,10 @@ final class Metrics
             }
             $b = self::bucket($ts, 300);
 
+            $lbMsno = (isset($s['lb_msno']) && is_int($s['lb_msno']) && $s['lb_msno'] >= 0) ? $s['lb_msno'] : 0;
             if (isset($s['lb']) && is_array($s['lb'])) {
                 foreach ($s['lb'] as $k => $v) {
-                    $r = self::one($upLive, $upHist, $siteId, 'lb', 0, $k, $v, $ts, $b, $count, $histKeys);
+                    $r = self::one($upLive, $upHist, $siteId, 'lb', $lbMsno, $k, $v, $ts, $b, $count, $histKeys);
                     $live += $r[0]; $hist += $r[1]; $skipped += $r[2];
                 }
             } elseif (isset($s['lb'])) {
@@ -332,6 +336,30 @@ final class Metrics
         $temp = isset($v['lb_temp_cpu']) && is_numeric($v['lb_temp_cpu']) ? (float)$v['lb_temp_cpu'] : null;
 
         return array('cpu' => $cpu, 'ram_pct' => $ram, 'temp' => $temp);
+    }
+
+    public static function gatewayWerte(array $v): array
+    {
+        $zahl = function (string $k) use ($v): ?float {
+            return (isset($v[$k]) && is_numeric($v[$k])) ? (float)$v[$k] : null;
+        };
+        $belegt = function (?float $frei, ?float $gesamt): ?float {
+            return ($frei !== null && $gesamt !== null && $gesamt > 0)
+                ? round(max(0.0, min(100.0, ($gesamt - $frei) / $gesamt * 100)), 1) : null;
+        };
+        $w = array(
+            'heap_frei'    => $zahl('esp_heap_free'),
+            'heap_min'     => $zahl('esp_heap_min'),
+            'heap_gesamt'  => $zahl('esp_heap_total'),
+            'psram_frei'   => $zahl('esp_psram_free'),
+            'psram_gesamt' => $zahl('esp_psram_total'),
+            'rssi'         => $zahl('esp_rssi'),
+            'temp'         => $zahl('esp_temp'),
+            'lan'          => $zahl('esp_lan') === 1.0,
+        );
+        $w['heap_pct']  = $belegt($w['heap_frei'], $w['heap_gesamt']);
+        $w['psram_pct'] = $belegt($w['psram_frei'], $w['psram_gesamt']);
+        return $w;
     }
 
     public static function loxberryLoadWerte(array $v): ?array

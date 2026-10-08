@@ -14,6 +14,8 @@ final class Backup
 {
     const CHUNK      = 1048576;
     const MAX_SIZE   = 536870912;
+
+    const VOLL_TAGE  = 7;
     const GUARD_KEY  = 'default';
     const STALE      = 86400;
 
@@ -59,6 +61,10 @@ final class Backup
                 'error' => 'guard_unconfirmed',
                 'message' => 'Der Schutz der Ablage ist nicht bestaetigt.',
             ));
+        }
+
+        if (!empty($in['stream'])) {
+            return self::initStream($pdo, $bs, $siteId, $in, $now, $config, $cfgFallback);
         }
 
         $fp   = self::feld($in, 'fingerprint', '/\A[a-f0-9]{64}\z/');
@@ -208,6 +214,10 @@ final class Backup
                 'error' => 'unknown_upload', 'message' => 'Unbekannte Uebertragung.'));
         }
 
+        if ((int)($u['stream'] ?? 0) === 1) {
+            return self::completeStream($pdo, $bs, $siteId, $u, $in, $now, $config, $cfgFallback);
+        }
+
         $p = $bs->path((string)$u['tmp_name']);
         if ($p !== '') {
 
@@ -249,6 +259,141 @@ final class Backup
 
         return array('status' => 200, 'data' => array(
             'ok' => 1, 'name' => $name, 'pruned' => $weg));
+    }
+
+    private static function initStream(PDO $pdo, BackupStore $bs, string $siteId, array $in, int $now, array $config, array $cfgFallback): array
+    {
+        $lfp  = self::feld($in, 'list_fp', '/\A[a-f0-9]{64}\z/');
+        $msno = isset($in['msno']) && is_numeric($in['msno']) ? (int)$in['msno'] : -1;
+        $max  = isset($in['size_max']) && is_numeric($in['size_max']) ? (int)$in['size_max'] : -1;
+        $ts   = isset($in['ts']) && is_numeric($in['ts']) ? (int)$in['ts'] : 0;
+        if ($ts <= 0 || $ts > $now + 3600) {
+            $ts = $now;
+        }
+        $scope = self::feld($in, 'scope', '/\A[a-z+]{1,32}\z/');
+        if ($scope === '') {
+            $scope = 'system';
+        }
+        $loxname = self::feld($in, 'loxname',
+            '/\ABackup_[0-9]{1,3}(?:\.[0-9]{1,3}){3}_[0-9]{14}_[0-9]{1,12}\z/');
+        if ($lfp === '' || $msno < 0 || $msno > 4294967295 || $max < 1 || $max > self::MAX_SIZE) {
+            return array('status' => 400, 'data' => array(
+                'error' => 'bad_request', 'message' => 'Angaben unbrauchbar.'));
+        }
+
+        $st = $pdo->prepare('SELECT list_fp, voll_at FROM fm_backup WHERE site_id = ? AND msno = ? ORDER BY ts DESC, id DESC LIMIT 1');
+        $st->execute(array($siteId, $msno));
+        $g = $st->fetch(PDO::FETCH_ASSOC);
+        if ($g && (string)$g['list_fp'] === $lfp && $g['voll_at'] !== null
+            && (int)$g['voll_at'] > $now - self::VOLL_TAGE * 86400) {
+            return array('status' => 200, 'data' => array('upload' => '', 'next' => 0, 'known' => 1));
+        }
+
+        $st = $pdo->prepare('SELECT id, tmp_name FROM fm_backup_upload WHERE site_id = ? AND msno = ? AND stream = 1');
+        $st->execute(array($siteId, $msno));
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $alt) {
+            $p = $bs->path((string)$alt['tmp_name']);
+            if ($p !== '') {
+                @unlink($p);
+            }
+            $pdo->prepare('DELETE FROM fm_backup_upload WHERE id = ?')->execute(array($alt['id']));
+        }
+
+        if (!Storage::hatPlatz($bs, $siteId, $max, $config, $cfgFallback)) {
+            Storage::meldeAbgelehnt($pdo, $siteId, 'Sicherung abgelehnt', $now);
+            return array('status' => 507, 'data' => array(
+                'error' => 'quota_exceeded', 'message' => 'Speicherlimit erreicht.'));
+        }
+        self::sweep($pdo, $bs, $now);
+
+        $id  = bin2hex(random_bytes(16));
+        $tmp = 'up-' . $id . '.part';
+        @file_put_contents($bs->path($tmp), '');
+
+        $st = $pdo->prepare(
+            'INSERT INTO fm_backup_upload '
+            . '(id,site_id,msno,ts,scope,fingerprint,sha256,size,files,chunks,received,tmp_name,loxname,stream,list_fp,created_at,updated_at) '
+            . "VALUES (?,?,?,?,?,'','',?,0,?,0,?,?,1,?,?,?)");
+        $st->execute(array($id, $siteId, $msno, $ts, $scope, $max, (int)ceil($max / self::CHUNK), $tmp,
+                           ($loxname !== '' ? $loxname : null), $lfp, $now, $now));
+        return array('status' => 200, 'data' => array(
+            'upload' => $id, 'next' => 0, 'chunk' => self::CHUNK, 'known' => 0));
+    }
+
+    private static function completeStream(PDO $pdo, BackupStore $bs, string $siteId, array $u, array $in, int $now, array $config, array $cfgFallback): array
+    {
+        $id = (string)$u['id'];
+        $p  = $bs->path((string)$u['tmp_name']);
+        $weg = function () use ($pdo, $p, $id) {
+            if ($p !== '') {
+                @unlink($p);
+            }
+            $pdo->prepare('DELETE FROM fm_backup_upload WHERE id = ?')->execute(array($id));
+        };
+        $head  = isset($in['head']) && is_string($in['head']) ? base64_decode($in['head'], true) : false;
+        $size  = isset($in['size']) && is_numeric($in['size']) ? (int)$in['size'] : -1;
+        $tail  = self::feld($in, 'sha256_tail', '/\A[a-f0-9]{64}\z/');
+        $fp    = self::feld($in, 'fingerprint', '/\A[a-f0-9]{64}\z/');
+        $files = isset($in['files']) && is_numeric($in['files']) ? (int)$in['files'] : 0;
+
+        $voll = !isset($in['vollstaendig']) || !empty($in['vollstaendig']);
+        $lfp  = $voll ? (string)$u['list_fp'] : null;
+        $vat  = $voll ? $now : null;
+        if ($head === false || strlen($head) !== 32 || $tail === '' || $fp === '' || $size < 33 || $p === '') {
+            $weg();
+            return array('status' => 400, 'data' => array('error' => 'bad_request', 'message' => 'Angaben unbrauchbar.'));
+        }
+        clearstatcache(true, $p);
+        if ((int)@filesize($p) !== $size || $size > (int)$u['size']) {
+            $weg();
+            return array('status' => 422, 'data' => array(
+                'error' => 'checksum', 'message' => 'Pruefsumme oder Groesse stimmt nicht.'));
+        }
+        $fh = @fopen($p, 'r+b');
+        if ($fh === false) {
+            return array('status' => 500, 'data' => array('error' => 'store', 'message' => 'Ablage nicht beschreibbar.'));
+        }
+        fseek($fh, 32);
+        $ctx = hash_init('sha256');
+        hash_update_stream($ctx, $fh);
+        if (!hash_equals(hash_final($ctx), $tail)) {
+            fclose($fh);
+            $weg();
+            return array('status' => 422, 'data' => array(
+                'error' => 'checksum', 'message' => 'Pruefsumme oder Groesse stimmt nicht.'));
+        }
+        fseek($fh, 0);
+        fwrite($fh, $head);
+        fclose($fh);
+        clearstatcache(true, $p);
+        $sha  = (string)hash_file('sha256', $p);
+        $msno = (int)$u['msno'];
+
+        $st = $pdo->prepare('SELECT id FROM fm_backup WHERE site_id = ? AND msno = ? AND fingerprint = ?');
+        $st->execute(array($siteId, $msno, $fp));
+        if ($st->fetch()) {
+            $weg();
+            if ($voll) {
+                $pdo->prepare('UPDATE fm_backup SET list_fp = ?, voll_at = ? WHERE site_id = ? AND msno = ? ORDER BY ts DESC, id DESC LIMIT 1')
+                    ->execute(array($lfp, $vat, $siteId, $msno));
+            }
+            return array('status' => 200, 'data' => array('ok' => 1, 'known' => 1));
+        }
+
+        $name = $bs->neuerPfad($siteId, $msno);
+        if (!@rename($p, $bs->path($name))) {
+            return array('status' => 500, 'data' => array('error' => 'store', 'message' => 'Ablage nicht nutzbar.'));
+        }
+        $pdo->prepare(
+            'INSERT INTO fm_backup (site_id,msno,ts,scope,fingerprint,sha256,size,files,name,loxname,list_fp,voll_at,created_at) '
+            . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+            ->execute(array($siteId, $msno, (int)$u['ts'], (string)$u['scope'], $fp, $sha, $size, $files, $name,
+                            (isset($u['loxname']) && $u['loxname'] !== null) ? (string)$u['loxname'] : null,
+                            $lfp, $vat, $now));
+        $pdo->prepare('DELETE FROM fm_backup_upload WHERE id = ?')->execute(array($id));
+        $geraeumt = self::prune($pdo, $bs, $siteId, $msno, self::keepFor($pdo, $siteId));
+        Storage::pruefeSchwellen($pdo, $bs, $siteId, $config, $cfgFallback, $now);
+        return array('status' => 200, 'data' => array('ok' => 1, 'name' => $name, 'pruned' => $geraeumt));
     }
 
     public static function keepFor(PDO $pdo, string $siteId): int

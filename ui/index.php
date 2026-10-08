@@ -225,6 +225,8 @@ if (!defined('FM_UI_TESTMODUS')) {
     echo '<th class="fm-col-zustand">' . fleet_sort_link('zustand', FM\Lang::t('common.label_zustand'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
     echo '<th class="fm-col-standort">' . fleet_sort_link('name', FM\Lang::t('fleet.spalte_standort'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
     echo '<th class="fm-col-zuletzt">' . fleet_sort_link('last_seen', FM\Lang::t('common.zuletzt_gesehen'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
+
+    echo '<th class="fm-col-gateways fm-num">' . fleet_sort_link('gateways_anzahl', FM\Lang::t('fleet.spalte_gateways'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
     echo '<th class="fm-col-miniserver">' . fleet_sort_link('ms_erreichbar', FM\Lang::t('fleet.spalte_ms_erreichbar'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
     echo '<th class="fm-col-backup">' . fleet_sort_link('backup_alter_s', FM\Lang::t('fleet.spalte_letztes_backup'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
     echo '<th class="fm-col-meldungen">' . fleet_sort_link('fehler', FM\Lang::t('common.meldungen'), $sortSpalte, $sortRichtung, $zustandFilter) . '</th>' . "\n";
@@ -232,7 +234,7 @@ if (!defined('FM_UI_TESTMODUS')) {
 
     if (empty($rows)) {
         $schluessel = ($zustandFilter !== '') ? 'fleet.keine_standorte_gefiltert' : 'fleet.keine_standorte';
-        echo '<tr><td colspan="6">' . FM\Ui\Layout::esc(FM\Lang::t($schluessel)) . '</td></tr>' . "\n";
+        echo '<tr><td colspan="7">' . FM\Ui\Layout::esc(FM\Lang::t($schluessel)) . '</td></tr>' . "\n";
     }
 
     foreach ($rows as $r) {
@@ -248,6 +250,7 @@ if (!defined('FM_UI_TESTMODUS')) {
             . FM\Ui\Layout::esc($r['name']) . '</a></td>' . "\n";
         echo '<td class="fm-col-zuletzt">' . FM\Ui\Layout::esc(fleet_alter_text($r['alter_s'])) . '</td>' . "\n";
 
+        echo '<td class="fm-col-gateways fm-num">' . (isset($r['gateways_anzahl']) ? (int)$r['gateways_anzahl'] : 1) . '</td>' . "\n";
         echo '<td class="fm-col-miniserver fm-num">' . FM\Ui\Layout::esc(FM\Lang::t('common.x_von_y', (int)$r['ms_erreichbar'], (int)$r['ms_gesamt'])) . '</td>' . "\n";
         echo '<td class="fm-col-backup">' . FM\Ui\Layout::esc(fleet_alter_text($r['backup_alter_s'])) . '</td>' . "\n";
         echo '<td class="fm-col-meldungen fm-num">' . (int)$r['fehler'] . '</td>' . "\n";

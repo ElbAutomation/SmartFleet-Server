@@ -371,10 +371,12 @@
     // ---------------------------------------------------------- Zeitfenster
 
     var VERSATZ = -new Date().getTimezoneOffset();
-    var auswahl = $('fm-update-fenster');
-    var zeile = document.querySelector('[data-fenster-utc]');
-    if (auswahl && zeile) {
-        var gespeichert = zeile.getAttribute('data-fenster-utc');
+    // Fuer beide Formulare (Server-Updates, Updates der Geraete): gespeichertes
+    // UTC-Fenster in Ortszeit auswaehlen.
+    function fensterAuswaehlen(auswahl, gespeichert) {
+        if (!auswahl || gespeichert === null) {
+            return;
+        }
         var wahl = fensterWahl(gespeichert, VERSATZ);
         if (wahl >= 0) {
             auswahl.value = String(wahl);
@@ -388,6 +390,15 @@
             auswahl.value = o.value;
         }
     }
+    function fensterWert(auswahl) {
+        var w = auswahl.value;
+        return w.indexOf('utc:') === 0 ? w.slice(4) : fensterUtc(+w, VERSATZ);
+    }
+    var auswahl = $('fm-update-fenster');
+    var zeile = document.querySelector('[data-fenster-utc]');
+    fensterAuswaehlen(auswahl, zeile ? zeile.getAttribute('data-fenster-utc') : null);
+    var geraeteZeile = document.querySelector('[data-geraete-fenster-utc]');
+    fensterAuswaehlen($('fm-geraete-update-fenster'), geraeteZeile ? geraeteZeile.getAttribute('data-geraete-fenster-utc') : null);
 
     // Dieselbe Darstellung wie initLocalTime() in fm.js (dort in einer
     // eigenen IIFE, hier nicht aufrufbar); data-utc-ts bleibt stehen.
@@ -424,12 +435,26 @@
     if (form) {
         form.addEventListener('submit', function (ev) {
             ev.preventDefault();
-            var w = auswahl.value;
-            var fenster = w.indexOf('utc:') === 0 ? w.slice(4) : fensterUtc(+w, VERSATZ);
-            api('einstellungen', { auto: $('fm-update-auto-an').checked, fenster: fenster })
+            api('einstellungen', { auto: $('fm-update-auto-an').checked, fenster: fensterWert(auswahl) })
                 .then(function (r) {
                     if (r.ok) {
                         zeigeTermin(r.data);
+                        meldung(text('gespeichert'), 'ok');
+                    } else {
+                        fehler(r);
+                    }
+                });
+        });
+    }
+
+    // Updates der Geraete (Spec 2026-10-06, 2.1)
+    var geraeteForm = $('fm-geraete-update');
+    if (geraeteForm) {
+        geraeteForm.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            api('geraete_einstellungen', { auto: $('fm-geraete-update-an').checked, fenster: fensterWert($('fm-geraete-update-fenster')) })
+                .then(function (r) {
+                    if (r.ok) {
                         meldung(text('gespeichert'), 'ok');
                     } else {
                         fehler(r);

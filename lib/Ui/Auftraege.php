@@ -161,6 +161,10 @@ final class Auftraege
             $ziel = self::zielText($typ, is_array($payload) ? $payload : array(), $geraeteNamen);
             $roh = $j['result'] !== null ? (string)$j['result'] : '';
             $rueck = self::rueckText($roh);
+
+            if ($zustand === 'queued' && array_key_exists('device_id', $j) && $j['device_id'] === null && $rueck === '') {
+                $rueck = Lang::t('auftrag.ohne_gateway');
+            }
             $von = isset($j['von_name']) && $j['von_name'] !== null && $j['von_name'] !== '' ? (string)$j['von_name'] : '';
             $fehler = $zustand === 'failed';
 

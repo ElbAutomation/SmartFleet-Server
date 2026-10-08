@@ -131,8 +131,8 @@ final class AlarmPruefung
     private static function diskPercent(PDO $pdo, string $siteId): ?float
     {
         $st = $pdo->prepare(
-            "SELECT val FROM fm_metric_live WHERE site_id = ? AND scope = 'lb' "
-            . "AND msno = 0 AND mkey = 'lb_disk_root_percent'"
+            "SELECT MAX(val) FROM fm_metric_live WHERE site_id = ? AND scope = 'lb' "
+            . "AND mkey = 'lb_disk_root_percent'"
         );
         $st->execute(array($siteId));
         $val = $st->fetchColumn();
@@ -169,22 +169,24 @@ final class AlarmPruefung
 
     private static function liesZertifikatExp(PDO $pdo, string $siteId): ?int
     {
-        $st = $pdo->prepare('SELECT chain FROM fm_site WHERE id = ?');
+        $st = $pdo->prepare("SELECT chain FROM fm_device WHERE site_id = ? AND state = 'active'");
         $st->execute(array($siteId));
-        $chain = $st->fetchColumn();
-        if ($chain === false || $chain === '') {
-            return null;
+        $frueh = null;
+        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $chain) {
+            $parts = explode('~', (string)$chain);
+            if ($parts[0] === '') {
+                continue;
+            }
+            try {
+                $leaf = Cert::decode($parts[0]);
+            } catch (\Throwable $e) {
+                continue;
+            }
+            if (isset($leaf['exp']) && ($frueh === null || (int)$leaf['exp'] < $frueh)) {
+                $frueh = (int)$leaf['exp'];
+            }
         }
-        $parts = explode('~', (string)$chain);
-        if ($parts[0] === '') {
-            return null;
-        }
-        try {
-            $leaf = Cert::decode($parts[0]);
-        } catch (\Throwable $e) {
-            return null;
-        }
-        return isset($leaf['exp']) ? (int)$leaf['exp'] : null;
+        return $frueh;
     }
 
     private static function metaGet(PDO $pdo, string $key): ?string

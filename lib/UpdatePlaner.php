@@ -27,6 +27,7 @@ require_once __DIR__ . '/UpdateMail.php';
 require_once __DIR__ . '/Wartung.php';
 require_once __DIR__ . '/UpdateUpload.php';
 require_once __DIR__ . '/Update/Lader.php';
+require_once __DIR__ . '/GeraeteUpdate.php';
 
 final class UpdatePlaner
 {
@@ -107,6 +108,8 @@ final class UpdatePlaner
                 $tag = $now - ($now % 86400);
                 self::metaSetzen($pdo, 'update_pruefung_termin', (string)random_int($tag + 86400, $tag + 2 * 86400 - 1));
                 self::indexAktualisieren($pdo, $cfg, $now, $holen);
+
+                GeraeteUpdate::indexAktualisieren($pdo, $cfg, $now, $holen);
                 self::verfuegbarMelden($pdo, $cfg);
                 return;
             }
@@ -397,6 +400,8 @@ final class UpdatePlaner
             'fehlversion' => self::meta($pdo, 'update_fehlversion', ''),
             'upload' => self::datenDir($cfg) !== '' ? UpdateUpload::bereit(self::datenDir($cfg) . '/update') : null,
             'wartung_aktiv' => Wartung::aktiv($now),
+
+            'geraete' => GeraeteUpdate::anzeige($pdo, $cfg),
         );
     }
 

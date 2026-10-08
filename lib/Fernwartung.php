@@ -35,43 +35,48 @@ final class Fernwartung
 
     public static function nachIngest(PDO $pdo, string $siteId, array $events, int $now): void
     {
-        $letzte = null;
-        $neueUrl = null;
+
+        $letzte = array();
+        $neueUrl = array();
         foreach ($events as $e) {
             if (!is_array($e) || !isset($e['src']) || !is_string($e['src'])) {
                 continue;
             }
+            $n = (isset($e['msno']) && is_numeric($e['msno'])) ? (int)$e['msno'] : 0;
             if ($e['src'] === self::SRC_CLOSED) {
-                $letzte = self::SRC_CLOSED;
+                $letzte[$n] = self::SRC_CLOSED;
             } elseif ($e['src'] === self::SRC_URL && isset($e['msg']) && is_string($e['msg']) && $e['msg'] !== '') {
-                $letzte = self::SRC_URL;
-                $neueUrl = mb_substr($e['msg'], 0, Events::MSG_MAX, 'UTF-8');
+                $letzte[$n] = self::SRC_URL;
+                $neueUrl[$n] = mb_substr($e['msg'], 0, Events::MSG_MAX, 'UTF-8');
             }
         }
 
-        if ($letzte === self::SRC_CLOSED) {
-            Events::forgetTunnelUrl($pdo, $siteId);
-        } elseif ($letzte === self::SRC_URL) {
+        foreach ($letzte as $n => $art) {
+            if ($art === self::SRC_CLOSED) {
+                Events::forgetTunnelUrl($pdo, $siteId, $n);
+            } else {
 
-            $del = $pdo->prepare('DELETE FROM fm_event WHERE site_id = ? AND src = ? AND msg <> ?');
-            $del->execute(array($siteId, self::SRC_URL, $neueUrl));
+                $del = $pdo->prepare('DELETE FROM fm_event WHERE site_id = ? AND src = ? AND msno = ? AND msg <> ?');
+                $del->execute(array($siteId, self::SRC_URL, $n, $neueUrl[$n]));
+            }
         }
 
-        if ($neueUrl !== null) {
+        foreach (array_keys($neueUrl) as $n) {
             $st = $pdo->prepare(
-                'SELECT DISTINCT sev, msno, msg FROM fm_event WHERE site_id = ? AND src = ? AND quittiert = 0'
+                'SELECT DISTINCT sev, msno, msg FROM fm_event WHERE site_id = ? AND src = ? AND msno = ? AND quittiert = 0'
             );
-            $st->execute(array($siteId, self::SRC_ERROR));
+            $st->execute(array($siteId, self::SRC_ERROR, $n));
             foreach ($st->fetchAll() as $r) {
                 Events::quittieren($pdo, $siteId, (string)$r['sev'], self::SRC_ERROR, (int)$r['msno'], (string)$r['msg'], true, null, $now);
             }
         }
     }
 
-    public static function zustand(PDO $pdo, string $siteId, int $now): array
+    public static function zustand(PDO $pdo, string $siteId, int $now, ?int $msno = null): array
     {
-        $url = self::urlZeile($pdo, $siteId);
-        $job = self::letzterAuftrag($pdo, $siteId);
+
+        $url = self::urlZeile($pdo, $siteId, $msno);
+        $job = self::letzterAuftrag($pdo, $siteId, $msno);
 
         $erg = array(
             'zustand'   => $url !== null ? 'offen' : 'aus',
@@ -109,7 +114,7 @@ final class Fernwartung
             if ($url !== null && (int)$url['seen_at'] >= $seit) {
                 return $erg;
             }
-            $fehler = self::meldungSeit($pdo, $siteId, self::SRC_ERROR, $seit);
+            $fehler = self::meldungSeit($pdo, $siteId, self::SRC_ERROR, $seit, $msno);
             if ($fehler !== null) {
                 if ($now - (int)$fehler['seen_at'] <= self::FEHLER_SICHTBAR) {
                     $erg['fehler'] = self::fehler((string)$fehler['msg'], (int)$fehler['seen_at']);
@@ -118,7 +123,7 @@ final class Fernwartung
             }
             $warten = 'oeffnet';
         } else {
-            if (self::meldungSeit($pdo, $siteId, self::SRC_CLOSED, $seit) !== null) {
+            if (self::meldungSeit($pdo, $siteId, self::SRC_CLOSED, $seit, $msno) !== null) {
 
                 return $erg;
             }
@@ -142,7 +147,7 @@ final class Fernwartung
         return $erg;
     }
 
-    public static function auftrag(PDO $pdo, Store $store, string $siteId, string $typ, array $daten, int $now, ?int $von = null): array
+    public static function auftrag(PDO $pdo, Store $store, string $siteId, string $typ, array $daten, int $now, ?int $von = null, ?string $deviceId = null): array
     {
         if (!isset(self::TYPEN[$typ])) {
             return array('ok' => false, 'code' => 'typ', 'meldung' => 'Unbekannter Auftragstyp.');
@@ -169,7 +174,8 @@ final class Fernwartung
         }
 
         $idem = substr(hash('sha256', $siteId . '|' . $typ . '|' . $nonce), 0, 32);
-        $store->addJob($siteId, $typ, $payload, $idem, $now, $von);
+
+        $store->addJob($siteId, $typ, $payload, $idem, $now, $von, $deviceId);
 
         return array('ok' => true, 'code' => '', 'meldung' => 'Auftrag eingereiht.');
     }
@@ -201,31 +207,42 @@ final class Fernwartung
         return array('code' => $code, 'text' => self::fehlerText($code), 'ts' => $ts);
     }
 
-    private static function urlZeile(PDO $pdo, string $siteId): ?array
+    private static function urlZeile(PDO $pdo, string $siteId, ?int $msno = null): ?array
     {
-        $st = $pdo->prepare('SELECT msg, ts, detail, seen_at FROM fm_event WHERE site_id = ? AND src = ? ORDER BY seen_at DESC, id DESC LIMIT 1');
-        $st->execute(array($siteId, self::SRC_URL));
+        $st = $pdo->prepare('SELECT msg, ts, detail, seen_at FROM fm_event WHERE site_id = ? AND src = ?'
+            . ($msno !== null ? ' AND msno = ?' : '') . ' ORDER BY seen_at DESC, id DESC LIMIT 1');
+        $st->execute($msno !== null ? array($siteId, self::SRC_URL, $msno) : array($siteId, self::SRC_URL));
         $r = $st->fetch();
         return $r ? $r : null;
     }
 
-    private static function letzterAuftrag(PDO $pdo, string $siteId): ?array
+    private static function letzterAuftrag(PDO $pdo, string $siteId, ?int $msno = null): ?array
     {
+        $geraet = null;
+        if ($msno !== null) {
+            require_once __DIR__ . '/Nummern.php';
+            $geraet = Nummern::geraetZuMsno($pdo, $siteId, $msno);
+            if ($geraet === null) {
+                $geraet = $siteId;
+            }
+        }
         $st = $pdo->prepare(
             'SELECT id, type, state, created_at, delivered_at, acked_at FROM fm_job '
-            . "WHERE site_id = ? AND type IN ('tunnel_open','tunnel_close') ORDER BY id DESC LIMIT 1"
+            . "WHERE site_id = ? AND type IN ('tunnel_open','tunnel_close')"
+            . ($geraet !== null ? ' AND device_id = ?' : '') . ' ORDER BY id DESC LIMIT 1'
         );
-        $st->execute(array($siteId));
+        $st->execute($geraet !== null ? array($siteId, $geraet) : array($siteId));
         $r = $st->fetch();
         return $r ? $r : null;
     }
 
-    private static function meldungSeit(PDO $pdo, string $siteId, string $src, int $seit): ?array
+    private static function meldungSeit(PDO $pdo, string $siteId, string $src, int $seit, ?int $msno = null): ?array
     {
         $st = $pdo->prepare(
-            'SELECT msg, seen_at FROM fm_event WHERE site_id = ? AND src = ? AND seen_at >= ? ORDER BY seen_at DESC, id DESC LIMIT 1'
+            'SELECT msg, seen_at FROM fm_event WHERE site_id = ? AND src = ? AND seen_at >= ?'
+            . ($msno !== null ? ' AND msno = ?' : '') . ' ORDER BY seen_at DESC, id DESC LIMIT 1'
         );
-        $st->execute(array($siteId, $src, $seit));
+        $st->execute($msno !== null ? array($siteId, $src, $seit, $msno) : array($siteId, $src, $seit));
         $r = $st->fetch();
         return $r ? $r : null;
     }

@@ -17,8 +17,9 @@ use PDO;
 final class FernwartungApi
 {
 
-    public static function entscheiden(PDO $pdo, array $chk, array $wer, string $siteId, string $aktion, array $daten, int $now): array
+    public static function entscheiden(PDO $pdo, array $chk, array $wer, string $siteId, string $aktion, array $daten, int $now, int $msno = 0): array
     {
+
         $nein = function (string $code): array {
             return array('ok' => false, 'code' => $code, 'data' => array());
         };
@@ -48,8 +49,14 @@ final class FernwartungApi
             return $nein('berechtigung');
         }
 
+        require_once __DIR__ . '/../Nummern.php';
+        $geraet = \FM\Nummern::geraetZuMsno($pdo, $siteId, $msno);
+        if ($geraet === null && $msno !== 0) {
+            return $nein('unbekannt');
+        }
+
         if ($aktion === 'zustand') {
-            return array('ok' => true, 'code' => '', 'data' => Fernwartung::zustand($pdo, $siteId, $now));
+            return array('ok' => true, 'code' => '', 'data' => Fernwartung::zustand($pdo, $siteId, $now, $msno));
         }
 
         if ($site['state'] !== 'active') {
@@ -61,10 +68,10 @@ final class FernwartungApi
             return array('ok' => true, 'code' => '', 'data' => array('nonce' => $c['nonce'], 'expires' => $c['expires']));
         }
 
-        $erg = Fernwartung::auftrag($pdo, $store, $siteId, $typ, $daten, $now, Store::nutzerId($wer));
+        $erg = Fernwartung::auftrag($pdo, $store, $siteId, $typ, $daten, $now, Store::nutzerId($wer), $geraet);
         if (!$erg['ok']) {
             return $nein($erg['code']);
         }
-        return array('ok' => true, 'code' => '', 'data' => Fernwartung::zustand($pdo, $siteId, $now));
+        return array('ok' => true, 'code' => '', 'data' => Fernwartung::zustand($pdo, $siteId, $now, $msno));
     }
 }

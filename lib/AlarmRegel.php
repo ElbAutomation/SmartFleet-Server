@@ -16,6 +16,7 @@ require_once __DIR__ . '/Lizenz.php';
 require_once __DIR__ . '/Rollen.php';
 require_once __DIR__ . '/Store.php';
 require_once __DIR__ . '/Systemmetriken.php';
+require_once __DIR__ . '/Nummern.php';
 
 final class AlarmRegel
 {
@@ -160,7 +161,7 @@ final class AlarmRegel
     {
         $sql = 'SELECT * FROM fm_alarm_regel WHERE site_id = ?';
         $arg = array($siteId);
-        if ($msno === 0) {
+        if ($msno !== null && Nummern::istGeraet($pdo, $siteId, $msno)) {
             $sql .= " AND geraet IN ('lb', 'standort', 'alle')";
         } elseif ($msno !== null) {
             $sql .= " AND (geraet = 'alle' OR (geraet = 'ms' AND msno = ?))";
@@ -195,9 +196,20 @@ final class AlarmRegel
         return $zeilen;
     }
 
-    public static function kennzahlen(string $typ): array
+    public static function kennzahlen(string $typ, bool $gateway = false): array
     {
-        return array_keys($typ === 'lb' ? Systemmetriken::loxberry() : Systemmetriken::miniserver());
+        return array_keys($typ === 'lb' ? Systemmetriken::fuer(0, $gateway) : Systemmetriken::miniserver());
+    }
+
+    public static function geraeteTypen(PDO $pdo, string $siteId): array
+    {
+        $st = $pdo->prepare('SELECT DISTINCT typ FROM fm_device WHERE site_id = ?');
+        $st->execute(array($siteId));
+        $typen = array();
+        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $t) {
+            $typen[] = (string)$t === 'esp32';
+        }
+        return count($typen) > 0 ? array_values(array_unique($typen)) : array(Systemmetriken::istGateway($pdo, $siteId));
     }
 
     public static function pruefen(PDO $pdo, string $siteId, array $d, ?string $tier = null): array
@@ -245,12 +257,17 @@ final class AlarmRegel
             $quelleKey = $str('quelle_key');
             if (strpos($quelleKey, 'k:') === 0) {
                 $k = substr($quelleKey, 2);
+
+                $geraeteKz = array();
+                foreach (self::geraeteTypen($pdo, $siteId) as $gw) {
+                    $geraeteKz = array_merge($geraeteKz, self::kennzahlen('lb', $gw));
+                }
                 if ($geraet === 'lb') {
-                    $gueltig = in_array($k, self::kennzahlen('lb'), true);
+                    $gueltig = in_array($k, $geraeteKz, true);
                 } elseif ($geraet === 'ms') {
                     $gueltig = in_array($k, self::kennzahlen('ms'), true);
                 } else {
-                    $gueltig = in_array($k, self::kennzahlen('lb'), true) || in_array($k, self::kennzahlen('ms'), true);
+                    $gueltig = in_array($k, $geraeteKz, true) || in_array($k, self::kennzahlen('ms'), true);
                 }
                 if (!$gueltig) {
                     return $fehl('wert');

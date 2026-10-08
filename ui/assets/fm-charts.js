@@ -497,7 +497,7 @@
                     // deshalb immer, nicht erst am Ziel-Wert.
                     detail: {
                         valueAnimation: true, width: '60%', lineHeight: gpx(m, 34), borderRadius: 8,
-                        offsetCenter: [0, '-8%'], fontSize: gpx(m, 30), fontWeight: 'bolder',
+                        offsetCenter: [0, '-8%'], fontSize: gpx(m, einheit.length > 2 ? 22 : 30), fontWeight: 'bolder',
                         formatter: function (value) { return zahlLokal(Math.round(value)) + '\u00a0' + einheit; },
                         color: 'inherit'
                     }

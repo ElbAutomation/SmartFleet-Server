@@ -36,6 +36,7 @@ require_once __DIR__ . '/../SchemaDaten.php';
 require_once __DIR__ . '/../Storage.php';
 require_once __DIR__ . '/../Store.php';
 require_once __DIR__ . '/../Systemmetriken.php';
+require_once __DIR__ . '/../Nummern.php';
 require_once __DIR__ . '/Layout.php';
 
 final class SchemaApi
@@ -206,7 +207,7 @@ final class SchemaApi
                     return $fehl('ungueltig');
                 }
 
-                if ($msno !== null && !self::geraetGibtEs($store, $siteId, $msno)) {
+                if ($msno !== null && !self::geraetGibtEs($pdo, $store, $siteId, $msno)) {
                     return $fehl('ungueltig');
                 }
                 $grenze = Schema::wirksam($cfg, $tier, $pfad, $signerPub32);
@@ -332,9 +333,10 @@ final class SchemaApi
         ));
     }
 
-    private static function geraetGibtEs(Store $store, string $siteId, int $msno): bool
+    private static function geraetGibtEs(PDO $pdo, Store $store, string $siteId, int $msno): bool
     {
-        if ($msno === 0) {
+
+        if (\FM\Nummern::istGeraet($pdo, $siteId, $msno)) {
             return true;
         }
         foreach ($store->miniservers($siteId) as $m) {
@@ -385,7 +387,7 @@ final class SchemaApi
                 continue;
             }
             $werte = array();
-            if ($chartsOk && $nr > 0) {
+            if ($chartsOk && empty($g['ist_loxberry'])) {
                 foreach (Chart::darstellungListe($pdo, $siteId, $nr) as $z) {
                     $werte[] = array(
                         'ziel'  => (string)$z['block_uuid'] . '|' . (string)$z['out_name'],
@@ -394,7 +396,7 @@ final class SchemaApi
                 }
             }
             $system = array();
-            foreach (Systemmetriken::fuer($nr) as $k => $def) {
+            foreach (Systemmetriken::katalog(!empty($g['ist_loxberry']), isset($g['agent_typ']) && $g['agent_typ'] === 'esp32') as $k => $def) {
                 $system[] = array('ziel' => $k, 'label' => \FM\Lang::t($def['label']));
             }
             $geraete[] = array(

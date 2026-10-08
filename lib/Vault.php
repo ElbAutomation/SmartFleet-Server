@@ -17,7 +17,8 @@ final class Vault
     const MAX_ENTRIES = 200;
     const MIN_ITER    = 600000;
     const MAX_ITER    = 5000000;
-    const KEY_RE      = '/^(ms[0-9]{1,3}|tunnel|manuell:[A-Za-z0-9_-]{8,32})$/';
+
+    const KEY_RE      = '/^(ms[0-9]{1,6}|tunnel[0-9]{0,6}|manuell:[A-Za-z0-9_-]{8,32})$/';
 
     public static function encNachricht(string $siteId, int $version, string $encPubB64): string
     {
@@ -190,6 +191,17 @@ final class Vault
         $st = $pdo->prepare('DELETE FROM fm_vault_entry WHERE site_id = ? AND entry_key = ?');
         $st->execute(array($siteId, $key));
         return $st->rowCount() === 1;
+    }
+
+    public static function eintraegeLoeschenFuer(PDO $pdo, string $siteId, array $keys): int
+    {
+        $n = 0;
+        $del = $pdo->prepare('DELETE FROM fm_vault_entry WHERE site_id = ? AND entry_key = ?');
+        foreach ($keys as $k) {
+            $del->execute(array($siteId, (string)$k));
+            $n += $del->rowCount();
+        }
+        return $n;
     }
 
     public static function eintraegeLoeschen(PDO $pdo, string $siteId): int

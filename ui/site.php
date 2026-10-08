@@ -27,7 +27,8 @@ require_once __DIR__ . '/../lib/Ui/Backups.php';
 require_once __DIR__ . '/../lib/Ui/Auftraege.php';
 require_once __DIR__ . '/../lib/Ui/VaultApi.php';
 require_once __DIR__ . '/../lib/Fernwartung.php';
-require_once __DIR__ . '/../lib/Ui/FernwartungPopup.php';
+require_once __DIR__ . '/../lib/Ui/Gateways.php';
+require_once __DIR__ . '/../lib/Nummern.php';
 require_once __DIR__ . '/../lib/Ui/VaultPanel.php';
 require_once __DIR__ . '/../lib/Ui/ElementBanner.php';
 require_once __DIR__ . '/../lib/Ui/ChartsAuswahl.php';
@@ -201,7 +202,7 @@ function site_verbindung_zustand(?int $alterS): array
     if ($alterS === null || $alterS > FM\Ui\Fleet::STALE_S) {
         return array('klasse' => 'error', 'text' => FM\Lang::t('site.verbindung_offline'));
     }
-    if ($alterS <= 120) {
+    if ($alterS <= FM\Ui\Fleet::VERZOEGERT_S) {
         return array('klasse' => 'ok', 'text' => FM\Lang::t('site.verbindung_ok'));
     }
     return array('klasse' => 'warn', 'text' => FM\Lang::t('site.verbindung_verzoegert'));
@@ -262,6 +263,13 @@ function site_msg_banner(string $code, int $anzahl = 0): array
             return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_miniserver_umbenannt'));
         case 'miniserver_geloescht':
             return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_miniserver_geloescht'));
+
+        case 'gateway_umbenannt':
+            return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_gateway_umbenannt'));
+        case 'gateway_entfernt':
+            return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_gateway_entfernt'));
+        case 'letztes_geraet':
+            return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('ms.gateway_letztes'));
         default:
             return array('klasse' => '', 'text' => '');
     }
@@ -312,6 +320,108 @@ function site_tresor_fenster_rendern(array $daten, array $user, string $csrf, bo
     echo '</div>' . "\n";
     FM\Ui\VaultPanel::skripte();
     echo FM\Ui\Layout::foot();
+}
+
+function site_gateways_verwaltung_html(array $gateways, string $siteId, string $csrf, array $user): string
+{
+    $esc = function (string $t): string { return FM\Ui\Layout::esc($t); };
+    $darfBearbeiten = FM\Rollen::darf($user, 'administrator');
+    $darfLoeschen   = FM\Rollen::darf($user, 'inhaber');
+    $letztes        = count($gateways) <= 1;
+    $aria = array('b' => $esc(FM\Lang::t('einstellungen.gemeinsam.bearbeiten')), 'l' => $esc(FM\Lang::t('einstellungen.gemeinsam.loeschen')));
+
+    $h = '<h3 class="fm-tabellen-titel fm-gateways-kopf">' . $esc(FM\Lang::t('site.h3_gateway_verwaltung')) . '</h3>' . "\n";
+    $h .= '<table class="fm-table" id="gw-verwaltung-tabelle"><thead><tr>'
+        . '<th class="fm-col-geraet">' . $esc(FM\Lang::t('site.spalte_gateway')) . '</th>'
+        . '<th class="fm-col-typ">' . $esc(FM\Lang::t('site.spalte_typ')) . '</th>'
+        . '<th class="fm-col-serial">' . $esc(FM\Lang::t('ms.spalte_seriennummer')) . '</th>'
+        . '<th class="fm-col-firmware">' . $esc(FM\Lang::t('ms.spalte_version')) . '</th>'
+        . '<th class="fm-num">' . $esc(FM\Lang::t('site.spalte_miniserver_anzahl')) . '</th>'
+        . '<th class="fm-col-zuletzt">' . $esc(FM\Lang::t('common.zuletzt_gesehen')) . '</th>'
+        . ($darfBearbeiten || $darfLoeschen ? '<th data-nosort>' . $esc(FM\Lang::t('einstellungen.gemeinsam.aktionen')) . '</th>' : '')
+        . '</tr></thead><tbody>' . "\n";
+    foreach ($gateways as $gw) {
+        $typ = FM\Lang::t($gw['typ'] === 'esp32' ? 'common.geraetetyp_gateway' : 'common.geraetetyp_loxberry');
+        $serial = FM\Ui\Gateways::seriennummer((string)$gw['typ'], (string)$gw['serial']);
+        $version = (string)$gw['version'] !== '' ? (string)$gw['version'] : '-';
+        $nameSync = isset($gw['name_sync']) && $gw['name_sync'] !== '' ? (string)$gw['name_sync'] : (string)$gw['name'];
+        $h .= '<tr data-zustand="' . $esc((string)$gw['zustand']) . '">'
+            . '<td class="fm-col-geraet">' . $esc((string)$gw['name']) . '</td>'
+            . '<td class="fm-col-typ">' . $esc($typ) . '</td>'
+            . '<td class="fm-col-serial">' . $esc($serial) . '</td>'
+            . '<td class="fm-col-firmware">' . $esc($version) . '</td>'
+            . '<td class="fm-num">' . (int)$gw['miniserver'] . '</td>'
+            . '<td class="fm-col-zuletzt">' . $esc(site_alter_text($gw['alter_s'])) . '</td>';
+        if ($darfBearbeiten || $darfLoeschen) {
+            $h .= '<td>';
+            if ($darfBearbeiten) {
+                $h .= '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-gw-bearbeiten'
+                    . ' data-gw-msno="' . (int)$gw['msno'] . '" data-gw-name="' . $esc((string)$gw['name']) . '"'
+                    . ' data-gw-name-sync="' . $esc($nameSync) . '" data-gw-typ="' . $esc($typ) . '"'
+                    . ' data-gw-serial="' . $esc($serial) . '" data-gw-version="' . $esc($version) . '"'
+                    . ' aria-label="' . $aria['b'] . '" title="' . $aria['b'] . '">' . FM\Ui\Layout::iconEdit() . '</button>' . "\n";
+            }
+            if ($darfLoeschen) {
+                $titel = $letztes ? $esc(FM\Lang::t('ms.gateway_letztes')) : $aria['l'];
+                $h .= '<button type="button" class="fm-btn-icon-aktion fm-btn-loeschen" data-gw-loeschen'
+                    . ($letztes ? ' disabled' : '')
+                    . ' data-gw-msno="' . (int)$gw['msno'] . '" data-gw-name="' . $esc((string)$gw['name']) . '"'
+                    . ' aria-label="' . $titel . '" title="' . $titel . '">' . FM\Ui\Layout::iconTrash() . '</button>' . "\n";
+            }
+            $h .= '</td>';
+        }
+        $h .= '</tr>' . "\n";
+    }
+    $h .= '</tbody></table>' . "\n";
+
+    $felder = '<input type="hidden" name="site" value="' . $esc($siteId) . '">'
+        . '<input type="hidden" name="csrf" value="' . $esc($csrf) . '">';
+    if ($darfBearbeiten) {
+
+        $inhalt = '<form id="fm-gw-form" method="post" action="action.php" class="fm-form-row">' . "\n"
+            . '<input type="hidden" name="aktion" value="gateway_umbenennen">' . $felder
+            . '<input type="hidden" name="msno" id="fm-gw-msno" value="">' . "\n"
+            . '<div class="fm-pop-reiter-inhalt">'
+            . FM\Ui\Popup::abschnitt(FM\Lang::t('site.ms_abschnitt_anzeige'), FM\Ui\Popup::icon('server'))
+            . FM\Ui\Popup::zeile(FM\Lang::t('site.ms_anzeigename'), '<span class="fm-pop-kombi">'
+                . '<input type="text" name="name" id="fm-gw-name" maxlength="190" required data-pop-pflicht>'
+                . '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" id="fm-gw-name-reset" '
+                . 'aria-label="' . $esc(FM\Lang::t('site.ms_name_zuruecksetzen_knopf')) . '" '
+                . 'title="' . $esc(FM\Lang::t('site.ms_name_zuruecksetzen_knopf')) . '">' . FM\Ui\Layout::iconUndo() . '</button></span>',
+                array('pflicht' => true))
+            . FM\Ui\Popup::abschnitt(FM\Lang::t('site.gw_abschnitt_gateway'), FM\Ui\Popup::icon('status'))
+            . FM\Ui\Popup::zeile(FM\Lang::t('site.ms_gemeldet'), FM\Ui\Popup::wertliste(array(
+                array(FM\Lang::t('einstellungen.gemeinsam.name'), '<span data-gw-wert="name"></span>'),
+                array(FM\Lang::t('site.spalte_typ'), '<span data-gw-wert="typ"></span>'),
+                array(FM\Lang::t('site.ms_seriennummer'), '<span data-gw-wert="serial"></span>'),
+                array(FM\Lang::t('ms.spalte_version'), '<span data-gw-wert="version"></span>'),
+            )), array('tag' => 'div', 'oben' => true))
+            . '</div>' . "\n"
+            . '</form>' . "\n";
+        $fuss = FM\Ui\Popup::fuss(
+            '<button type="submit" form="fm-gw-form" class="fm-btn" data-pop-absenden>' . $esc(FM\Lang::t('einstellungen.gemeinsam.speichern')) . '</button>',
+            ($darfLoeschen && !$letztes) ? '<button type="button" class="fm-btn fm-btn-danger" id="fm-gw-bearbeiten-loeschen">' . FM\Ui\Layout::iconTrash()
+                . $esc(FM\Lang::t('ms.gateway_entfernen_knopf')) . '</button>' : ''
+        );
+        $h .= FM\Ui\Popup::karte('fm-gw-modal', FM\Lang::t('site.gw_bearbeiten_titel'), $inhalt, $fuss, array('meldung' => ''));
+    }
+    if ($darfLoeschen && !$letztes) {
+        $h .= FM\Ui\Popup::loeschabfrage('fm-gw-loeschen-modal', array(
+            'titel' => FM\Lang::t('ms.gateway_entfernen_titel'),
+            'frage' => FM\Lang::t('ms.gateway_entfernen_frage'),
+            'folgen' => array(
+                'miniserver' => FM\Lang::t('ms.gateway_folge_miniserver'),
+                'daten' => FM\Lang::t('ms.gateway_folge_daten'),
+                'tresor' => FM\Lang::t('ms.gateway_folge_tresor'),
+            ),
+            'name' => true,
+            'knopf' => FM\Lang::t('ms.gateway_entfernen_endgueltig'),
+            'form' => array('action' => 'action.php', 'felder' =>
+                '<input type="hidden" name="aktion" value="gateway_entfernen">' . $felder
+                . '<input type="hidden" name="msno" id="fm-gw-loeschen-msno" value="">'),
+        ));
+    }
+    return $h;
 }
 
 function site_seite_rendern(
@@ -396,11 +506,12 @@ function site_seite_rendern(
 
     echo '<div class="fm-card">' . "\n";
 
-    $fernwartung = isset($daten['fernwartung']) && is_array($daten['fernwartung']) ? $daten['fernwartung'] : null;
     echo '<div class="fm-card-titelzeile">' . "\n";
     echo '<div class="fm-card-title">' . FM\Ui\Layout::esc($site['name']) . '</div>' . "\n";
-    if ($fernwartung !== null) {
-        echo '<div class="fm-geraet-links">' . $fernwartung['knopf'] . '</div>' . "\n";
+    if (FM\Rollen::darf($user, 'inhaber')) {
+        echo '<div class="fm-geraet-links"><a class="fm-btn fm-btn-sekundaer" href="' . FM\Ui\Layout::esc('settings.php?' . http_build_query(array(
+                'tab' => 'standort', 'code_weg' => 'hinzufuegen', 'ziel_site' => (string)$site['id']))) . '">'
+            . FM\Ui\Layout::iconPlus() . FM\Ui\Layout::esc(FM\Lang::t('site.gateway_hinzufuegen')) . '</a></div>' . "\n";
     }
     echo '</div>' . "\n";
     echo '<p>' . FM\Lang::t('common.zuletzt_gesehen') . ': ' . FM\Ui\Layout::esc(site_alter_text($site['alter_s']))
@@ -451,20 +562,38 @@ function site_seite_rendern(
         );
     }
 
-    $lbZustand = FM\Ui\Miniservers::zustand($site['last_seen'], $site['alter_s'], true);
+    $lbZustand = FM\Ui\Miniservers::zustandAgent($site['last_seen'], $site['alter_s']);
     if (isset($schwereJeMsno[0])) {
         $lbZustand = FM\Ui\Miniservers::schlechterer($lbZustand, $schwereJeMsno[0]);
     }
 
     $lbName = FM\Ui\Miniservers::loxberryName($site);
 
+    $gateways = isset($daten['gateways']) ? $daten['gateways'] : array(array(
+        'id' => (string)$site['id'], 'msno' => 0, 'name' => $lbName, 'name_sync' => $lbName,
+        'typ' => (isset($site['agent_typ']) && $site['agent_typ'] === 'esp32') ? 'esp32' : 'loxberry',
+        'serial' => '', 'version' => '', 'miniserver' => count($msZeilen),
+        'last_seen' => $site['last_seen'], 'alter_s' => $site['alter_s'], 'zustand' => $lbZustand, 'update' => null,
+    ));
+    $mehrereGateways = count($gateways) > 1;
+    $gatewayNamen = array();
+    foreach ($gateways as $gw) {
+        $gatewayNamen[$gw['id']] = $gw['name'];
+    }
+    $msZuordnung = isset($daten['ms_zuordnung']) ? $daten['ms_zuordnung'] : array();
+
     $geraeteNamen = array(0 => $lbName, FM\Events::MSNO_SERVER => FM\Lang::t('site.geraet_server'));
+    foreach ($gateways as $gw) {
+        $geraeteNamen[(int)$gw['msno']] = $gw['name'];
+    }
     foreach ($msZeilen as $msZeile) {
         $geraeteNamen[$msZeile['msno']] = $msZeile['name'];
     }
 
     $zaehlung = array('ok' => 0, 'warn' => 0, 'error' => 0, 'info' => 0);
-    $zaehlung[$lbZustand]++;
+    foreach ($gateways as $gw) {
+        $zaehlung[$gw['zustand']]++;
+    }
     foreach ($msZeilen as $msZeile) {
         $zaehlung[$msZeile['zustand']]++;
     }
@@ -529,9 +658,10 @@ function site_seite_rendern(
 
     echo '</div>' . "\n";
 
+    echo '<h3 class="fm-tabellen-titel">' . FM\Ui\Layout::esc(FM\Lang::t('site.miniserver_titel')) . '</h3>' . "\n";
     echo '<table class="fm-table" id="inventar-tabelle"><thead><tr>'
         . '<th class="fm-col-zustand">' . FM\Ui\Layout::esc(FM\Lang::t('common.label_zustand')) . '</th>'
-        . '<th class="fm-col-geraet">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_geraet')) . '</th>'
+        . '<th class="fm-col-geraet">' . FM\Ui\Layout::esc(FM\Lang::t('site.miniserver_titel')) . '</th>'
 
         . '<th class="fm-col-msnr fm-num" data-sort-dir="asc">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_ms_nummer')) . '</th>'
         . '<th class="fm-col-serial">' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_seriennummer')) . '</th>'
@@ -539,22 +669,6 @@ function site_seite_rendern(
         . '<th class="fm-col-projekt">' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_projekt')) . '</th>'
         . '<th class="fm-col-zuletzt">' . FM\Ui\Layout::esc(FM\Lang::t('common.zuletzt_gesehen')) . '</th>'
         . '</tr></thead><tbody>' . "\n";
-
-    $lbAnzahl = isset($anzahlJeMsno[0]) ? $anzahlJeMsno[0] : array('error' => 0, 'warn' => 0);
-    $lbTooltip = site_ms_gruende_tooltip($lbZustand, $site['alter_s'], true, $lbAnzahl['error'], $lbAnzahl['warn']);
-    $lbTooltipAttr = ($lbTooltip !== '') ? ' title="' . FM\Ui\Layout::esc($lbTooltip) . '"' : '';
-    echo '<tr>';
-    echo '<td class="fm-col-zustand"><span class="fm-badge ' . site_ms_badge_klasse($lbZustand) . '"' . $lbTooltipAttr . '>'
-        . FM\Ui\Layout::esc(site_ms_zustand_label($lbZustand)) . '</span></td>';
-
-    echo '<td class="fm-col-geraet"><a href="' . FM\Ui\Layout::esc(FM\Ui\Miniservers::geraetUrl($site['id'], 0)) . '">'
-        . FM\Ui\Layout::esc($lbName) . '</a></td>'
-        . '<td class="fm-col-msnr fm-num">-</td>'
-        . '<td class="fm-col-serial">-</td>'
-        . '<td class="fm-col-firmware">-</td>'
-        . '<td class="fm-col-projekt">-</td>';
-    echo '<td class="fm-col-zuletzt">' . FM\Ui\Layout::esc(site_alter_text($site['alter_s'])) . '</td>';
-    echo '</tr>' . "\n";
 
     if (empty($msZeilen)) {
         echo '<tr><td colspan="7">' . FM\Ui\Layout::esc(FM\Lang::t('site.kein_miniserver_angemeldet')) . '</td></tr>' . "\n";
@@ -565,11 +679,17 @@ function site_seite_rendern(
                 $msZeile['zustand'], $msZeile['alter_s'], $msZeile['reachable'], $msAnzahl['error'], $msAnzahl['warn']
             );
             $msTooltipAttr = ($msTooltip !== '') ? ' title="' . FM\Ui\Layout::esc($msTooltip) . '"' : '';
-            echo '<tr>';
+
+            echo '<tr data-row-href="' . FM\Ui\Layout::esc(FM\Ui\Miniservers::geraetUrl($site['id'], (int)$msZeile['msno'])) . '">';
             echo '<td class="fm-col-zustand"><span class="fm-badge ' . site_ms_badge_klasse($msZeile['zustand']) . '"' . $msTooltipAttr . '>'
                 . FM\Ui\Layout::esc(site_ms_zustand_label($msZeile['zustand'])) . '</span></td>';
+
+            $vermerk = isset($msZuordnung[(int)$msZeile['msno']])
+                ? FM\Ui\Gateways::vermerk($msZuordnung[(int)$msZeile['msno']], $gatewayNamen, $mehrereGateways) : null;
             echo '<td class="fm-col-geraet"><a href="' . FM\Ui\Layout::esc(FM\Ui\Miniservers::geraetUrl($site['id'], (int)$msZeile['msno'])) . '">'
-                . FM\Ui\Layout::esc($msZeile['name']) . '</a></td>';
+                . FM\Ui\Layout::esc($msZeile['name']) . '</a>'
+                . ($vermerk !== null ? '<span class="fm-via ' . $vermerk['klasse'] . '">' . FM\Ui\Layout::esc($vermerk['text']) . '</span>' : '')
+                . '</td>';
             echo '<td class="fm-col-msnr fm-num">' . (int)$msZeile['msno'] . '</td>';
             echo '<td class="fm-col-serial">' . FM\Ui\Layout::esc($msZeile['serial']) . '</td>';
             echo '<td class="fm-col-firmware">' . FM\Ui\Layout::esc($msZeile['firmware']) . '</td>';
@@ -577,6 +697,37 @@ function site_seite_rendern(
             echo '<td class="fm-col-zuletzt">' . FM\Ui\Layout::esc(site_alter_text($msZeile['alter_s'])) . '</td>';
             echo '</tr>' . "\n";
         }
+    }
+    echo '</tbody></table>' . "\n";
+
+    echo '<h3 class="fm-tabellen-titel fm-gateways-kopf">' . FM\Ui\Layout::esc(FM\Lang::t('site.gateways_titel')) . '</h3>' . "\n";
+    echo '<table class="fm-table" id="gateway-tabelle"><thead><tr>'
+        . '<th class="fm-col-zustand">' . FM\Ui\Layout::esc(FM\Lang::t('common.label_zustand')) . '</th>'
+        . '<th class="fm-col-geraet">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_gateway')) . '</th>'
+        . '<th class="fm-col-typ">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_typ')) . '</th>'
+        . '<th class="fm-col-serial">' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_seriennummer')) . '</th>'
+        . '<th class="fm-col-firmware">' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_version')) . '</th>'
+        . '<th class="fm-num">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_miniserver_anzahl')) . '</th>'
+        . '<th class="fm-col-zuletzt">' . FM\Ui\Layout::esc(FM\Lang::t('common.zuletzt_gesehen')) . '</th>'
+        . '</tr></thead><tbody>' . "\n";
+    foreach ($gateways as $gw) {
+        $gwAnzahl = isset($anzahlJeMsno[(int)$gw['msno']]) ? $anzahlJeMsno[(int)$gw['msno']] : array('error' => 0, 'warn' => 0);
+        $gwTooltip = site_ms_gruende_tooltip($gw['zustand'], $gw['alter_s'], true, $gwAnzahl['error'], $gwAnzahl['warn']);
+        $gwUrl = FM\Ui\Miniservers::geraetUrl($site['id'], (int)$gw['msno']);
+
+        $gwSerial = FM\Ui\Gateways::seriennummer($gw['typ'], $gw['serial']);
+
+        echo '<tr data-row-href="' . FM\Ui\Layout::esc($gwUrl) . '">'
+            . '<td class="fm-col-zustand"><span class="fm-badge ' . site_ms_badge_klasse($gw['zustand']) . '"'
+            . ($gwTooltip !== '' ? ' title="' . FM\Ui\Layout::esc($gwTooltip) . '"' : '') . '>'
+            . FM\Ui\Layout::esc(site_ms_zustand_label($gw['zustand'])) . '</span></td>'
+            . '<td class="fm-col-geraet"><a href="' . FM\Ui\Layout::esc($gwUrl) . '">' . FM\Ui\Layout::esc($gw['name']) . '</a></td>'
+            . '<td class="fm-col-typ">' . FM\Ui\Layout::esc(FM\Lang::t($gw['typ'] === 'esp32' ? 'common.geraetetyp_gateway' : 'common.geraetetyp_loxberry')) . '</td>'
+            . '<td class="fm-col-serial">' . FM\Ui\Layout::esc($gwSerial) . '</td>'
+            . '<td class="fm-col-firmware">' . FM\Ui\Layout::esc($gw['version'] !== '' ? $gw['version'] : '-') . '</td>'
+            . '<td class="fm-num">' . (int)$gw['miniserver'] . '</td>'
+            . '<td class="fm-col-zuletzt">' . FM\Ui\Layout::esc(site_alter_text($gw['alter_s'])) . '</td>'
+            . '</tr>' . "\n";
     }
     echo '</tbody></table>' . "\n";
 
@@ -815,6 +966,8 @@ function site_seite_rendern(
         }
     }
 
+    echo site_gateways_verwaltung_html($gateways, (string)$site['id'], $csrf, $user);
+
     echo '<hr>' . "\n";
 
     echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('site.h3_aufbewahrung')) . '</h3>' . "\n";
@@ -1010,11 +1163,6 @@ function site_seite_rendern(
 
     echo '</div>' . "\n";
 
-    if ($fernwartung !== null) {
-        echo $fernwartung['popup'];
-        echo FM\Ui\FernwartungPopup::skripte();
-    }
-
     echo '<script src="assets/leaflet-1.9.4.js"></script>' . "\n";
     echo '<script src="assets/fm-karte.js?v=' . FM\Ui\Layout::assetVersion('fm-karte.js') . '"></script>' . "\n";
 
@@ -1089,7 +1237,9 @@ if (!defined('FM_UI_TESTMODUS')) {
     $daten['alarm_vorgaben'] = FM\AlarmRegel::vorgaben($pdo, $siteId);
 
     $daten['ms_folgen'] = FM\Ui\Loeschfolgen::miniserver($pdo, $siteId);
-    $daten['fernwartung'] = FM\Ui\FernwartungPopup::fuerSeite($pdo, $user, $siteId, $csrf, $now);
+
+    $daten['gateways'] = FM\Ui\Gateways::zeilen($pdo, $siteId, $now);
+    $daten['ms_zuordnung'] = FM\Nummern::miniserverZuordnung($pdo, $siteId);
 
     site_seite_rendern(
         $daten, $tab, $msg, $csrf, $userAmStandort, $now, $msgAnzahl, $flash['konto'],

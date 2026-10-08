@@ -13,7 +13,7 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen', 'Metrics', 'ChartFreigabe') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen', 'Metrics', 'ChartFreigabe', 'Nummern') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -187,6 +187,16 @@ function ms_verlauf_seite_rendern(
     echo FM\Ui\Layout::foot();
 }
 
+function systemchart_geraet(PDO $pdo, string $siteId, int $msno): ?array
+{
+    if ($msno < 0 || !FM\Nummern::istGeraet($pdo, $siteId, $msno)) {
+        return null;
+    }
+    $geraet = FM\Nummern::geraetZuMsno($pdo, $siteId, $msno);
+    $site = (new FM\Store($pdo))->siteById($siteId, $geraet);
+    return empty($site) ? null : $site;
+}
+
 if (!defined('FM_UI_TESTMODUS')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
@@ -196,7 +206,8 @@ if (!defined('FM_UI_TESTMODUS')) {
     $siteId = isset($_GET['site']) ? (string)$_GET['site'] : '';
     $msno   = isset($_GET['msno']) && is_numeric($_GET['msno']) ? (int)$_GET['msno'] : -1;
 
-    $istLoxberry = ($msno === 0);
+    $geraetSite = $siteId !== '' ? systemchart_geraet($pdo, $siteId, $msno) : null;
+    $istLoxberry = $geraetSite !== null;
     $metrikKey = isset($_GET['metrik']) ? (string)$_GET['metrik'] : '';
     $metriken  = $istLoxberry ? lb_verlauf_metriken() : ms_verlauf_metriken();
     if (!isset($metriken[$metrikKey])) {
@@ -206,7 +217,7 @@ if (!defined('FM_UI_TESTMODUS')) {
     $scope = $istLoxberry ? 'lb' : 'ms';
 
     $store = new FM\Store($pdo);
-    $site  = $siteId !== '' ? $store->siteById($siteId) : null;
+    $site  = $istLoxberry ? $geraetSite : ($siteId !== '' ? $store->siteById($siteId) : null);
     $msDaten = null;
     if (!empty($site) && $istLoxberry) {
 
@@ -218,6 +229,16 @@ if (!defined('FM_UI_TESTMODUS')) {
                 break;
             }
         }
+    }
+
+    if (!empty($site) && $istLoxberry && isset($site['agent_typ']) && $site['agent_typ'] === 'esp32') {
+        $metriken = FM\Systemmetriken::esp32();
+
+        $metrikKey = isset($_GET['metrik']) ? (string)$_GET['metrik'] : '';
+        if (!isset($metriken[$metrikKey])) {
+            $metrikKey = 'speicher';
+        }
+        $metrik = $metriken[$metrikKey];
     }
 
     if (empty($site) || $msDaten === null || !FM\Rollen::darfAmStandort($user, $siteId, 'betrachter', $pdo)) {

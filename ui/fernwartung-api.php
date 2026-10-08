@@ -90,7 +90,9 @@ if (!defined('FM_FERNWARTUNG_API_TESTMODUS')) {
 
     $erg = FM\Ui\FernwartungApi::entscheiden(
         $pdo, $chk, $wer, $req['site'], $req['aktion'],
-        isset($req['daten']) ? $req['daten'] : array(), $now
+        isset($req['daten']) ? $req['daten'] : array(), $now,
+
+        (isset($req['msno']) && is_int($req['msno']) && $req['msno'] >= 0) ? $req['msno'] : 0
     );
 
     $status = 200;

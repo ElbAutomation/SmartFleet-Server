@@ -147,6 +147,26 @@ final class AlarmLauf
                 array($r['val'] === null ? null : (float)$r['val'], (int)$r['ts']);
         }
 
+        $geraete = array();
+        $geraetOnline = array();
+        $st = $pdo->prepare('SELECT n.site_id, n.msno, d.id, d.typ, d.last_seen FROM fm_nummer n '
+            . "JOIN fm_device d ON d.id = n.device_id WHERE n.art = 'geraet' AND d.state = 'active' "
+            . 'AND n.site_id IN (' . $in . ')');
+        $st->execute($siteIds);
+        foreach ($st->fetchAll() as $r) {
+            $ls = $r['last_seen'] === null ? null : (int)$r['last_seen'];
+            $o = $ls === null ? null : ($now - $ls <= AlarmPruefung::STALE_S);
+            $geraete[(string)$r['site_id']][(int)$r['msno']] = array('online' => $o, 'gateway' => (string)$r['typ'] === 'esp32');
+            $geraetOnline[(string)$r['id']] = $o;
+        }
+        $msOnline = array();
+        $st = $pdo->prepare("SELECT site_id, msno, device_id FROM fm_nummer WHERE art = 'ms' AND site_id IN (" . $in . ')');
+        $st->execute($siteIds);
+        foreach ($st->fetchAll() as $r) {
+            $d = $r['device_id'] === null ? null : (string)$r['device_id'];
+            $msOnline[(string)$r['site_id']][(int)$r['msno']] = ($d !== null && array_key_exists($d, $geraetOnline)) ? $geraetOnline[$d] : null;
+        }
+
         $chart = array();
         $st = $pdo->prepare('SELECT s.site_id, s.msno, s.skey, s.einheit AS e_sel, w.wert, w.ts, w.einheit AS e_agent, '
             . 'k.einheit AS e_kat FROM fm_chart_sel s '
@@ -198,6 +218,9 @@ final class AlarmLauf
                 break;
             }
             $bearbeitet++;
+            $geraeteHier = isset($geraete[$siteId]) ? $geraete[$siteId]
+                : array(0 => array('online' => null, 'gateway' => Systemmetriken::istGateway($pdo, (string)$siteId)));
+            $geraeteNr = array_keys($geraeteHier);
             $vorgaben = AlarmRegel::vorgaben($pdo, $siteId);
             $stumm = AlarmPruefung::stummBis($pdo, $siteId) > $now;
             foreach ($regeln as $regel) {
@@ -209,7 +232,7 @@ final class AlarmLauf
                 if ($regel['quelle'] === 'status') {
                     $liste = isset($meldungen[$siteId]) ? $meldungen[$siteId] : array();
                     foreach ($liste as $ziel => $m) {
-                        if (!self::meldungPasst($regel, $m)) {
+                        if (!self::meldungPasst($regel, $m, $geraeteNr)) {
                             continue;
                         }
                         $z = isset($alt[$ziel]) ? $alt[$ziel] : null;
@@ -227,7 +250,7 @@ final class AlarmLauf
 
                     $erholt = isset($erholungen[$siteId]) ? $erholungen[$siteId] : array();
                     foreach ($erholt as $b) {
-                        if (!self::geraetPasst($regel, $b['msno'])) {
+                        if (!self::geraetPasst($regel, $b['msno'], $geraeteNr)) {
                             continue;
                         }
                         foreach (array_keys(AlarmLogik::LEVEL_RANG) as $lvl) {
@@ -260,7 +283,9 @@ final class AlarmLauf
                             $cpuCache[$siteId][$n] = Metrics::cpuMittel($pdo, $siteId, $n, intdiv($now, 300) * 300);
                         }
                         return $cpuCache[$siteId][$n];
-                    });
+                    },
+                    $geraeteHier,
+                    isset($msOnline[$siteId]) ? $msOnline[$siteId] : array());
                 foreach ($ziele as $ziel => $info) {
                     $z = isset($alt[$ziel]) ? $alt[$ziel] : null;
                     $res = AlarmLogik::schritt($z, $info['erfuellt'], $now, $dauer, $erinnern, !empty($regel['erholung_melden']), $ruhe);
@@ -307,27 +332,28 @@ final class AlarmLauf
             . 'WHERE r.id IS NULL OR r.aktiv = 0');
     }
 
-    private static function meldungPasst(array $regel, array $m): bool
+    private static function meldungPasst(array $regel, array $m, array $geraeteNr): bool
     {
-        return self::geraetPasst($regel, $m['msno'])
+        return self::geraetPasst($regel, $m['msno'], $geraeteNr)
             && AlarmLogik::levelErfuellt($regel['operator'], $m['sev'], $regel['schwelle']);
     }
 
-    private static function geraetPasst(array $regel, int $msno): bool
+    public static function geraetPasst(array $regel, int $msno, array $geraeteNr = array(0)): bool
     {
         switch ($regel['geraet']) {
             case 'standort':
                 return $msno === Events::MSNO_SERVER;
             case 'lb':
-                return $msno === 0;
+                return in_array($msno, $geraeteNr, true);
             case 'ms':
                 return $msno === $regel['msno'];
         }
         return true;
     }
 
-    private static function zustandsZiele(array $regel, string $siteId, int $now, ?bool $online,
-        array $ms, array $metrik, array $chart, ?callable $cpuMittel = null): array
+    public static function zustandsZiele(array $regel, string $siteId, int $now, ?bool $online,
+        array $ms, array $metrik, array $chart, ?callable $cpuMittel = null,
+        array $geraete = array(0 => array('online' => null, 'gateway' => false)), array $msOnline = array()): array
     {
         $ziele = array();
         if ($regel['quelle'] === 'verbindung') {
@@ -336,7 +362,10 @@ final class AlarmLauf
                 $ziele['g:standort'] = array('msno' => null, 'erfuellt' => $getrennt, 'wert' => '');
             }
             if ($regel['geraet'] === 'lb') {
-                $ziele['g:0'] = array('msno' => 0, 'erfuellt' => $getrennt, 'wert' => '');
+                foreach ($geraete as $n => $g) {
+                    $o = array_key_exists('online', $g) && $g['online'] !== null ? $g['online'] : $online;
+                    $ziele['g:' . $n] = array('msno' => $n, 'erfuellt' => ($o === null) ? null : !$o, 'wert' => '');
+                }
             }
             $msListe = $regel['geraet'] === 'alle' ? array_keys($ms)
                 : ($regel['geraet'] === 'ms' ? array($regel['msno']) : array());
@@ -345,47 +374,41 @@ final class AlarmLauf
                     continue;
                 }
 
-                $ziele['g:' . $n] = array('msno' => $n, 'erfuellt' => ($online === true) ? !$ms[$n] : null, 'wert' => '');
+                $o = array_key_exists($n, $msOnline) ? $msOnline[$n] : $online;
+                $ziele['g:' . $n] = array('msno' => $n, 'erfuellt' => ($o === true) ? !$ms[$n] : null, 'wert' => '');
             }
             return $ziele;
         }
 
-        $geraete = array();
+        $nummern = array();
         if ($regel['geraet'] === 'lb') {
-            $geraete = array(0);
+            $nummern = array_keys($geraete);
         } elseif ($regel['geraet'] === 'ms') {
-            $geraete = isset($ms[$regel['msno']]) ? array($regel['msno']) : array();
+            $nummern = isset($ms[$regel['msno']]) ? array($regel['msno']) : array();
         } elseif ($regel['geraet'] === 'alle') {
-            $geraete = array_merge(array(0), array_keys($ms));
+            $nummern = array_merge(array_keys($geraete), array_keys($ms));
         }
         $key = $regel['quelle_key'];
-        foreach ($geraete as $n) {
+        foreach ($nummern as $n) {
             $wert = null;
             $ts = 0;
             $einheit = '';
+            $istGeraet = isset($geraete[$n]);
             if (strpos($key, 'k:') === 0) {
-                $katalog = Systemmetriken::fuer($n);
+                $katalog = Systemmetriken::katalog($istGeraet, $istGeraet && !empty($geraete[$n]['gateway']));
                 $k = substr($key, 2);
                 if (!isset($katalog[$k])) {
                     continue;
                 }
                 $einheit = (string)$katalog[$k]['einheit'];
-                foreach ($katalog[$k]['reihen'] as $reihe) {
-                    if ($reihe['rolle'] !== 'primaer') {
-                        continue;
-                    }
-                    $scope = Systemmetriken::scope($n);
-                    if (isset($metrik[$scope][$n][$reihe['mkey']])) {
-                        list($wert, $ts) = $metrik[$scope][$n][$reihe['mkey']];
-                        if ($wert !== null && !empty($reihe['umrechnen'])) {
-                            $wert = $wert / 1024;
-                        }
+                $scope = $istGeraet ? 'lb' : 'ms';
+                $gemessen = Systemmetriken::primaerAusLive($katalog[$k], isset($metrik[$scope][$n]) ? $metrik[$scope][$n] : array());
+                if ($gemessen !== null) {
+                    list($wert, $ts) = $gemessen;
 
-                        if ($k === 'cpu' && $n > 0 && $cpuMittel !== null) {
-                            $wert = $cpuMittel($n);
-                        }
+                    if ($k === 'cpu' && !$istGeraet && $cpuMittel !== null) {
+                        $wert = $cpuMittel($n);
                     }
-                    break;
                 }
             } elseif (isset($chart[$n][$key])) {
                 list($wert, $ts, $einheit) = $chart[$n][$key];

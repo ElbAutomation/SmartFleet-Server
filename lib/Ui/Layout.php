@@ -35,6 +35,7 @@ final class Layout
     private static $navItems = array(
         'fleet'      => array('lang' => 'nav.standorte', 'mindestrolle' => null),
         'miniserver' => array('lang' => 'nav.miniserver', 'mindestrolle' => null),
+        'gateways'   => array('lang' => 'nav.gateways', 'mindestrolle' => null),
         'settings'   => array('lang' => 'nav.einstellungen', 'mindestrolle' => 'inhaber'),
     );
 

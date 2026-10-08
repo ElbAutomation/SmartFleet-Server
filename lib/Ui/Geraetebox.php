@@ -56,7 +56,8 @@ final class Geraetebox
         }
     }
 
-    public static function gruendeText(string $zustand, ?int $alterS, bool $reachable, int $fehlerN, int $warnN): string
+    public static function gruendeText(string $zustand, ?int $alterS, bool $reachable, int $fehlerN, int $warnN,
+        bool $agent = false): string
     {
         if ($zustand === 'ok') {
             return '';
@@ -69,6 +70,9 @@ final class Geraetebox
             $texte[] = \FM\Lang::t('site.grund_heartbeat');
         } elseif (!$reachable) {
             $texte[] = \FM\Lang::t('site.grund_nicht_erreichbar');
+        } elseif ($agent && $alterS !== null && $alterS > Fleet::VERZOEGERT_S) {
+
+            $texte[] = \FM\Lang::t('site.verbindung_verzoegert');
         }
         if ($fehlerN > 0) {
             $texte[] = \FM\Lang::t('fleet.grund_fehler', $fehlerN);
@@ -79,7 +83,7 @@ final class Geraetebox
         return implode("\n", $texte);
     }
 
-    public static function statusbox(array $geraet, array $status, array $metaZeilen): string
+    public static function statusbox(array $geraet, array $status, array $metaZeilen, string $zusatzHtml = ''): string
     {
         $titleAttr = ($status['gruende'] !== '') ? ' title="' . Layout::esc($status['gruende']) . '"' : '';
         $html  = '<div class="fm-systemstatus fm-systemstatus-' . $status['zustand'] . '"' . $titleAttr . '>' . "\n";
@@ -87,6 +91,11 @@ final class Geraetebox
         $typLabel = $geraet['ist_loxberry']
             ? \FM\Lang::t('common.geraetetyp_loxberry')
             : \FM\Lang::t('common.geraetetyp_miniserver');
+
+        if ($geraet['ist_loxberry'] && isset($geraet['agent_typ']) && $geraet['agent_typ'] === 'esp32') {
+            $typDatei = 'device-gateway';
+            $typLabel = \FM\Lang::t('common.geraetetyp_gateway');
+        }
         $html .= '<span class="fm-systemstatus-typicon" title="' . Layout::esc($typLabel) . '">'
             . Layout::deviceIconSvg($typDatei, 56) . '</span>' . "\n";
         $html .= '<div class="fm-systemstatus-label">' . Layout::esc(\FM\Lang::t('common.label_zustand')) . '</div>' . "\n";
@@ -97,6 +106,8 @@ final class Geraetebox
         foreach ($metaZeilen as $z) {
             $html .= '<p>' . Layout::esc($z[0]) . ': <strong>' . Layout::esc($z[1]) . '</strong></p>' . "\n";
         }
+
+        $html .= $zusatzHtml;
         $html .= '</div>' . "\n";
         $html .= '</div>' . "\n";
         $html .= '</div>' . "\n";

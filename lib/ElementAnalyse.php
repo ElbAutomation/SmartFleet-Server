@@ -473,18 +473,26 @@ final class ElementAnalyse
         }
     }
 
-    public static function fuerAgent(PDO $pdo, array $cfg, string $site, int $now, int $max = self::AGENT_MAX): array
+    public static function fuerAgent(PDO $pdo, array $cfg, string $site, int $now, int $max = self::AGENT_MAX, ?array $msnos = null): array
     {
         $max = max(0, min(self::AGENT_MAX, $max));
-        if ($max === 0 || !self::tabelleDa($pdo)) {
+        if ($max === 0 || !self::tabelleDa($pdo) || ($msnos !== null && count($msnos) === 0)) {
             return array();
         }
 
         self::wartung($pdo, $cfg, $now);
         $grenze = $now - self::AUSLIEFERPAUSE;
+        $nur = '';
+        $werte = array($site, self::VERSUCHE_MAX, $grenze);
+        if ($msnos !== null) {
+            $nur = ' AND msno IN (' . implode(',', array_fill(0, count($msnos), '?')) . ')';
+            foreach ($msnos as $m) {
+                $werte[] = (int)$m;
+            }
+        }
         $st = $pdo->prepare('SELECT msno, typ, block_uuid FROM fm_element_pruefung '
-            . 'WHERE site_id = ? AND versuche < ? AND at <= ? ORDER BY at ASC, typ ASC LIMIT ' . $max);
-        $st->execute(array($site, self::VERSUCHE_MAX, $grenze));
+            . 'WHERE site_id = ? AND versuche < ? AND at <= ?' . $nur . ' ORDER BY at ASC, typ ASC LIMIT ' . $max);
+        $st->execute($werte);
         $kandidaten = $st->fetchAll();
         $up = $pdo->prepare('UPDATE fm_element_pruefung SET versuche = versuche + 1, at = ? '
             . 'WHERE site_id = ? AND msno = ? AND typ = ? AND versuche < ? AND at <= ?');

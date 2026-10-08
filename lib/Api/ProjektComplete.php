@@ -14,7 +14,10 @@ use FM\Request;
 use FM\Sig;
 use FM\SigException;
 use FM\Store;
+use FM\Geraet;
 use PDO;
+
+require_once __DIR__ . '/../Geraet.php';
 
 final class ProjektComplete
 {
@@ -29,43 +32,14 @@ final class ProjektComplete
 
         $now    = time();
         $store  = new Store($pdo);
-        $siteId = Request::header($req, 'X-FM-Site');
 
         $deny = array('status' => 401, 'data' => array('error' => 'unauthorized'));
 
-        if ($siteId === '') {
+        $geraet = Geraet::authentisieren($req, $store, $now);
+        if ($geraet === null) {
             return $deny;
         }
-        $site = $store->siteById($siteId);
-        if (count($site) === 0 || $site['state'] !== 'active') {
-            return $deny;
-        }
-        $pub = (string)$site['pub'];
-        if (strlen($pub) !== 32) {
-            return $deny;
-        }
-
-        try {
-            Sig::checkRequest(
-                array(
-                    'method' => $req['method'],
-                    'path'   => $req['path'],
-                    'time'   => (int)Request::header($req, 'X-FM-Time'),
-                    'nonce'  => Request::header($req, 'X-FM-Nonce'),
-                    'sig'    => Request::header($req, 'X-FM-Sig'),
-                    'body'   => (string)$req['body'],
-                ),
-                $pub,
-                array(
-                    'now' => $now,
-                    'nonce_seen' => function ($n) use ($store, $siteId, $now) {
-                        return !$store->nonceInsert($siteId, $n, $now);
-                    },
-                )
-            );
-        } catch (SigException $e) {
-            return $deny;
-        }
+        $siteId = (string)$geraet['site_id'];
 
         $in = json_decode((string)$req['body'], true);
         if (!is_array($in)) {

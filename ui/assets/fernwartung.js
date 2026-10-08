@@ -57,7 +57,9 @@
     return fetch('fernwartung-api.php', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': w.getAttribute('data-fw-csrf') || '' },
-      body: JSON.stringify({ site: w.getAttribute('data-fw-site'), aktion: aktion, daten: daten || {} })
+      // msno: das Gateway, dessen Tunnel gemeint ist (mehrere Gateways je Standort).
+      body: JSON.stringify({ site: w.getAttribute('data-fw-site'), msno: parseInt(w.getAttribute('data-fw-msno') || '0', 10) || 0,
+        aktion: aktion, daten: daten || {} })
     }).then(function (r) {
       return r.json().then(function (j) { return j; }, function () { return { ok: false, code: 'http_' + r.status }; });
     });
@@ -242,7 +244,9 @@
   }
 
   function oeffnen() {
-    var pwFeld = q('#fm-fw-pw'), site = wurzel().getAttribute('data-fw-site');
+    // Die Challenge-Antwort rechnet der Agent mit SEINER Kennung - beim ersten
+    // Gateway dieselbe wie die des Standorts, bei weiteren eine eigene.
+    var pwFeld = q('#fm-fw-pw'), site = wurzel().getAttribute('data-fw-geraet') || wurzel().getAttribute('data-fw-site');
     var pw = pwFeld ? pwFeld.value : '';
     if (pw === '' || beschaeftigt) { return; }
     if (!window.FMTunnel || !window.FMTunnel.sichererKontextVorhanden()) { fehlerSetzen(T('kein_https')); return; }
@@ -343,8 +347,19 @@
         }));
       });
     }).then(function (klar) {
-      for (var i = 0; i < klar.length; i++) {
-        if (klar[i] && klar[i].typ === 'tunnel' && klar[i].pass) { passwortEintragen(String(klar[i].pass)); return; }
+      // Zuerst das Tunnel-Passwort DIESES Gateways (Eintrag "tunnel" beim
+      // ersten, "tunnel<Nummer>" bei weiteren); nur beim ersten Gateway ohne
+      // eigenen Eintrag ersatzweise irgendeins (Bestand).
+      var key = w.getAttribute('data-fw-tunnelkey') || 'tunnel', i;
+      for (i = 0; i < klar.length; i++) {
+        if (eintraege[i] && eintraege[i].entry_key === key && klar[i] && klar[i].typ === 'tunnel' && klar[i].pass) {
+          passwortEintragen(String(klar[i].pass)); return;
+        }
+      }
+      if (key === 'tunnel') {
+        for (i = 0; i < klar.length; i++) {
+          if (klar[i] && klar[i].typ === 'tunnel' && klar[i].pass) { passwortEintragen(String(klar[i].pass)); return; }
+        }
       }
       fehlerSetzen(T('tresor_kein_eintrag'));
     }).catch(function (e) {

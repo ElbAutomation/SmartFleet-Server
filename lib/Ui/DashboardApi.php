@@ -28,6 +28,7 @@ require_once __DIR__ . '/../Lizenz.php';
 require_once __DIR__ . '/../Rollen.php';
 require_once __DIR__ . '/../Store.php';
 require_once __DIR__ . '/../Systemmetriken.php';
+require_once __DIR__ . '/../Nummern.php';
 require_once __DIR__ . '/Layout.php';
 
 final class DashboardApi
@@ -138,7 +139,7 @@ final class DashboardApi
                     return $fehl('ungueltig');
                 }
 
-                if ($msno !== null && !self::geraetGibtEs($store, $siteId, $msno)) {
+                if ($msno !== null && !self::geraetGibtEs($pdo, $store, $siteId, $msno)) {
                     return $fehl('ungueltig');
                 }
                 $grenze = Dashboard::wirksam($cfg, $tier, $pfad, $signerPub32);
@@ -172,9 +173,10 @@ final class DashboardApi
         return $fehl('ungueltig');
     }
 
-    private static function geraetGibtEs(Store $store, string $siteId, int $msno): bool
+    private static function geraetGibtEs(PDO $pdo, Store $store, string $siteId, int $msno): bool
     {
-        if ($msno === 0) {
+
+        if (\FM\Nummern::istGeraet($pdo, $siteId, $msno)) {
             return true;
         }
         foreach ($store->miniservers($siteId) as $m) {
@@ -196,7 +198,7 @@ final class DashboardApi
                 continue;
             }
             $werte = array();
-            if ($chartsOk && $nr > 0) {
+            if ($chartsOk && empty($g['ist_loxberry'])) {
                 foreach (Chart::darstellungListe($pdo, $siteId, $nr) as $z) {
                     $werte[] = array(
                         'ziel'  => (string)$z['block_uuid'] . '|' . (string)$z['out_name'],
@@ -205,12 +207,12 @@ final class DashboardApi
                 }
             }
             $system = array();
-            foreach (Systemmetriken::fuer($nr) as $k => $def) {
+            $gateway = isset($g['agent_typ']) && $g['agent_typ'] === 'esp32';
+            foreach (Systemmetriken::katalog(!empty($g['ist_loxberry']), $gateway) as $k => $def) {
                 $system[] = array('ziel' => $k, 'label' => \FM\Lang::t($def['label']));
             }
             $gauges = array();
-            $scope  = $g['ist_loxberry'] ? 'lb' : 'ms';
-            foreach (DashboardDaten::GAUGE_KATALOG[$scope] as $k => $def) {
+            foreach (DashboardDaten::GAUGE_KATALOG[DashboardDaten::gaugeTyp($g)] as $k => $def) {
                 $gauges[] = array('ziel' => $k, 'label' => \FM\Lang::t($def['label']));
             }
             $geraete[] = array(

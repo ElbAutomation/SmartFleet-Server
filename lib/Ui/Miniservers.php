@@ -98,6 +98,15 @@ final class Miniservers
         return 'ok';
     }
 
+    public static function zustandAgent(?int $lastSeen, ?int $alterS): string
+    {
+        $z = self::zustand($lastSeen, $alterS, true);
+        if ($z === 'ok' && $alterS !== null && $alterS > Fleet::VERZOEGERT_S) {
+            return 'warn';
+        }
+        return $z;
+    }
+
     public static function schlechterer(string $a, string $b): string
     {
         $ra = isset(self::$zustandsRang[$a]) ? self::$zustandsRang[$a] : 99;

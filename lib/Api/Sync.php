@@ -17,6 +17,11 @@ require_once __DIR__ . '/../Chart.php';
 require_once __DIR__ . '/../ElementkatalogUpdate.php';
 require_once __DIR__ . '/../ElementAnalyse.php';
 require_once __DIR__ . '/../UpdatePlaner.php';
+require_once __DIR__ . '/../Version.php';
+require_once __DIR__ . '/../Geraet.php';
+require_once __DIR__ . '/../Nummern.php';
+require_once __DIR__ . '/../Uebersetzung.php';
+require_once __DIR__ . '/../GeraeteUpdate.php';
 require_once __DIR__ . '/../Fernwartung.php';
 
 use FM\AlarmLauf;
@@ -42,6 +47,11 @@ use FM\Session;
 use FM\Sig;
 use FM\SigException;
 use FM\Store;
+use FM\Geraet;
+use FM\Nummern;
+use FM\Uebersetzung;
+use FM\GeraeteUpdate;
+use FM\Version;
 use FM\Ui\Fleet;
 use FM\Vault;
 use PDO;
@@ -78,52 +88,23 @@ final class Sync
 
         $now    = time();
         $store  = new Store($pdo);
-        $siteId = Request::header($req, 'X-FM-Site');
 
         $deny = array('status' => 401, 'data' => array('error' => 'unauthorized'));
-
-        if ($siteId === '') {
+        $geraet = Geraet::authentisieren($req, $store, $now);
+        if ($geraet === null) {
             return $deny;
         }
-        $site = $store->siteById($siteId);
-        if (count($site) === 0 || $site['state'] !== 'active') {
-            return $deny;
-        }
-        $pub = (string)$site['pub'];
-        if (strlen($pub) !== 32) {
-            return $deny;
-        }
-
-        try {
-            Sig::checkRequest(
-                array(
-                    'method' => $req['method'],
-                    'path'   => $req['path'],
-                    'time'   => (int)Request::header($req, 'X-FM-Time'),
-                    'nonce'  => Request::header($req, 'X-FM-Nonce'),
-                    'sig'    => Request::header($req, 'X-FM-Sig'),
-                    'body'   => (string)$req['body'],
-                ),
-                $pub,
-                array(
-                    'now' => $now,
-
-                    'nonce_seen' => function ($n) use ($store, $siteId, $now) {
-                        return !$store->nonceInsert($siteId, $n, $now);
-                    },
-                )
-            );
-        } catch (SigException $e) {
-            return $deny;
-        }
+        $siteId = (string)$geraet['site_id'];
 
         $in = json_decode((string)$req['body'], true);
         if (!is_array($in)) {
             return array('status' => 400, 'data' => array('error' => 'bad_json'));
         }
 
+        $in = Uebersetzung::eingang($pdo, $geraet, $in, $now);
+
         $seq = isset($in['seq']) ? (int)$in['seq'] : 0;
-        $store->touchSite($siteId, $now, $seq);
+        $store->touchDevice((string)$geraet['id'], $now, $seq);
 
         $ingest = array('live' => 0, 'hist' => 0, 'skipped' => 0, 'records' => 0);
         if (isset($in['samples']) && is_array($in['samples'])) {
@@ -152,7 +133,17 @@ final class Sync
         $vaultInfo = null;
         try {
             if (!empty($in['vault_widerruf'])) {
-                Vault::eintraegeLoeschen($pdo, $siteId);
+
+                if (count($store->geraete($siteId)) <= 1) {
+                    Vault::eintraegeLoeschen($pdo, $siteId);
+                } else {
+                    $gNr = Nummern::geraetMsno($pdo, (string)$geraet['id']);
+                    $schl = array($gNr === 0 ? 'tunnel' : 'tunnel' . $gNr);
+                    foreach (array_keys(Nummern::rueckKarte($pdo, $geraet)) as $m) {
+                        $schl[] = 'ms' . $m;
+                    }
+                    Vault::eintraegeLoeschenFuer($pdo, $siteId, $schl);
+                }
                 $vaultWiderruf = true;
             } elseif (isset($in['vault']) && is_array($in['vault'])) {
                 $vaultOk = Vault::annehmen($pdo, $siteId, $in['vault'], 'agent', $now);
@@ -201,6 +192,12 @@ final class Sync
             $lbName = null;
             $lbVersion = null;
             $lbId = null;
+
+            $lbChip = null;
+            $updVerfuegbar = null;
+            $updStufe = null;
+            $updGemeldet = false;
+            $agentVersion = null;
             foreach ($in['samples'] as $s) {
                 if (is_array($s) && isset($s['lb_name']) && is_string($s['lb_name']) && $s['lb_name'] !== '') {
                     $lbName = $s['lb_name'];
@@ -212,20 +209,45 @@ final class Sync
                 if (is_array($s) && isset($s['lb_id']) && is_string($s['lb_id']) && $s['lb_id'] !== '') {
                     $lbId = $s['lb_id'];
                 }
+                if (is_array($s) && isset($s['lb_plugin_version']) && is_string($s['lb_plugin_version'])
+                    && Version::gueltig($s['lb_plugin_version'])) {
+                    $agentVersion = $s['lb_plugin_version'];
+                }
+                if (is_array($s) && isset($s['lb_chip']) && in_array($s['lb_chip'], array('esp32', 'esp32s3'), true)) {
+                    $lbChip = $s['lb_chip'];
+                }
+                if (is_array($s) && array_key_exists('lb_update_stufe', $s)) {
+                    $updGemeldet = true;
+                    $updStufe = (is_int($s['lb_update_stufe']) && $s['lb_update_stufe'] >= 0 && $s['lb_update_stufe'] <= 4)
+                        ? $s['lb_update_stufe'] : null;
+                    $updVerfuegbar = (isset($s['lb_update_verfuegbar']) && is_string($s['lb_update_verfuegbar'])
+                        && Version::gueltig($s['lb_update_verfuegbar'])) ? $s['lb_update_verfuegbar'] : null;
+                }
             }
+
+            $geraetId = (string)$geraet['id'];
             if ($lbName !== null) {
-                $store->updateLoxberryName($siteId, $lbName);
+                $store->updateLoxberryName($geraetId, $lbName);
             }
             if ($lbVersion !== null) {
-                $store->updateLoxberryVersion($siteId, $lbVersion);
+                $store->updateLoxberryVersion($geraetId, $lbVersion);
             }
             if ($lbId !== null) {
-                $store->updateLoxberryId($siteId, $lbId);
+                $store->updateLoxberryId($geraetId, $lbId);
+            }
+            if ($lbChip !== null) {
+                $store->setAgentChip($geraetId, $lbChip);
+            }
+            if ($agentVersion !== null) {
+                $store->setAgentVersion($geraetId, $agentVersion);
+            }
+            if ($updGemeldet) {
+                $store->setUpdateMeldung($geraetId, $updVerfuegbar, $updStufe);
             }
         }
 
         if (isset($in['ack']) && is_array($in['ack'])) {
-            $store->ackJobs($siteId, $in['ack'], $now);
+            $store->ackJobs((string)$geraet['id'], $in['ack'], $now);
         }
 
         if (isset($in['selftest']) && is_array($in['selftest'])) {
@@ -242,7 +264,11 @@ final class Sync
             }
         }
 
-        $jobs = $store->queuedJobs($siteId, self::JOB_LIMIT);
+        $store->herrenloseJobsUebernehmen((string)$geraet['id']);
+        $jobs = $store->queuedJobs((string)$geraet['id'], self::JOB_LIMIT);
+        $zustellung = Uebersetzung::auftraege($pdo, $geraet, $jobs);
+        $store->jobsVerwerfen($zustellung['verwerfen'], 'Miniserver wird nicht mehr von diesem Gateway übertragen', $now);
+        $jobs = $zustellung['liefern'];
         if (count($jobs) > 0) {
             $store->markDelivered(array_column($jobs, 'id'), $now);
         }
@@ -322,7 +348,10 @@ final class Sync
                 if (microtime(true) - $pollStart < self::ELEMENTE_START_BIS) {
                     ElementAnalyse::anstossen($pdo, $cfg, $siteId, $now);
                 }
-                $elementPruefung = ElementAnalyse::fuerAgent($pdo, $cfg, $siteId, $now);
+
+                $nurMs = count($store->geraete($siteId)) > 1
+                    ? array_keys(Nummern::rueckKarte($pdo, $geraet)) : null;
+                $elementPruefung = ElementAnalyse::fuerAgent($pdo, $cfg, $siteId, $now, ElementAnalyse::AGENT_MAX, $nurMs);
             }
         } catch (Throwable $e) {
             error_log('fm sync: Elementanalyse uebersprungen: ' . $e->getMessage());
@@ -341,6 +370,8 @@ final class Sync
             }
         }
         $desired['selftest'] = array('url' => $selftestUrl);
+
+        $desired['update'] = GeraeteUpdate::desiredBlock($pdo, $cfg);
 
         $antwort = array(
             'v'                 => 1,
@@ -379,6 +410,8 @@ final class Sync
                 error_log('FM Sync: Tresornamen uebersprungen: ' . $e->getMessage());
             }
         }
+
+        $antwort = Uebersetzung::ausgang($pdo, $geraet, $antwort);
         return array('status' => 200, 'data' => $antwort);
     }
 

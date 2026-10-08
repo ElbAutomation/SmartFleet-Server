@@ -15,11 +15,13 @@ final class Fleet
 
     const STALE_S = 900;
 
+    const VERZOEGERT_S = 120;
+
     const BACKUP_WARN_S = 172800;
 
     const SORT_SPALTEN = array(
         'name', 'last_seen', 'alter_s', 'ms_gesamt', 'ms_erreichbar',
-        'backup_ts', 'backup_alter_s', 'fehler', 'zustand',
+        'backup_ts', 'backup_alter_s', 'fehler', 'zustand', 'gateways_anzahl',
     );
 
     const ZUSTAND_LISTE = array('error', 'warn', 'info', 'ok');
@@ -65,8 +67,21 @@ final class Fleet
         $ms     = $pdo->query('SELECT site_id, msno, reachable, last_seen FROM fm_miniserver')->fetchAll();
 
         $backup = $pdo->query(
-            'SELECT site_id, MAX(ts) AS letztes FROM fm_backup WHERE msno > 0 GROUP BY site_id'
+            'SELECT b.site_id, MAX(b.ts) AS letztes FROM fm_backup b WHERE b.msno > 0 AND NOT EXISTS '
+            . "(SELECT 1 FROM fm_nummer n WHERE n.site_id = b.site_id AND n.msno = b.msno AND n.art = 'geraet') "
+            . 'GROUP BY b.site_id'
         )->fetchAll();
+
+        $geraeteJeStandort = array();
+        foreach ($pdo->query('SELECT d.id, d.site_id, COALESCE(NULLIF(d.display_name, \'\'), d.name) AS name, d.typ, d.last_seen, n.msno FROM fm_device d '
+            . "LEFT JOIN fm_nummer n ON n.device_id = d.id AND n.art = 'geraet' "
+            . "WHERE d.state = 'active' ORDER BY d.created_at, d.id")->fetchAll() as $d) {
+            $geraeteJeStandort[(string)$d['site_id']][] = array(
+                'id' => (string)$d['id'], 'name' => $d['name'] === null ? '' : (string)$d['name'],
+                'typ' => (string)$d['typ'], 'msno' => $d['msno'] === null ? null : (int)$d['msno'],
+                'last_seen' => $d['last_seen'] === null ? null : (int)$d['last_seen'],
+            );
+        }
 
         $fehler = $pdo->query(
             "SELECT site_id, sev, COUNT(*) AS n FROM fm_event "
@@ -107,6 +122,17 @@ final class Fleet
             $sid = (string)$s['id'];
 
             $lastSeen = ($s['last_seen'] !== null) ? (int)$s['last_seen'] : null;
+
+            $geraeteHier = isset($geraeteJeStandort[$sid]) ? $geraeteJeStandort[$sid] : array();
+            if (count($geraeteHier) > 1) {
+                $min = null;
+                foreach ($geraeteHier as $g) {
+                    if ($g['last_seen'] !== null && ($min === null || $g['last_seen'] < $min)) {
+                        $min = $g['last_seen'];
+                    }
+                }
+                $lastSeen = $min;
+            }
             $alterS   = ($lastSeen !== null) ? ($now - $lastSeen) : null;
 
             $msInfo   = isset($msJeStandort[$sid]) ? $msJeStandort[$sid] : array('gesamt' => 0, 'erreichbar' => 0);
@@ -140,6 +166,8 @@ final class Fleet
                 'backup_alter_s' => $backupAlterS,
                 'fehler'         => $fehlerN,
                 'zustand'        => $zustand,
+                'geraete'        => $geraeteHier,
+                'gateways_anzahl' => count($geraeteHier),
             );
         }
 
