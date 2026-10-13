@@ -13,6 +13,7 @@ require_once __DIR__ . '/../Lang.php';
 require_once __DIR__ . '/../Rollen.php';
 require_once __DIR__ . '/../BackupStore.php';
 require_once __DIR__ . '/../Projektmodell.php';
+require_once __DIR__ . '/../Version.php';
 
 final class Dokumentation
 {
@@ -675,8 +676,9 @@ final class Dokumentation
         return ($row && isset($row['name']) && $row['name'] !== null) ? (string)$row['name'] : '';
     }
 
-    public static function modellFuerAnsicht(\PDO $pdo, \FM\BackupStore $bs, array $user, string $siteId, int $msno): ?array
+    public static function modellFuerAnsicht(\PDO $pdo, \FM\BackupStore $bs, array $user, string $siteId, int $msno, ?array &$fehler = null): ?array
     {
+        $fehler = null;
         if (!\FM\Rollen::darf($user, 'betrachter_backup')) {
             return null;
         }
@@ -690,17 +692,25 @@ final class Dokumentation
             ? (string)$row['dateiname'] : $bs->pfadProjekt($siteId, $msno);
         $pfad = $bs->path($name);
         if ($pfad === '' || !is_file($pfad)) {
+
+            \FM\Projektmodell::ausDatei($pfad, array(), $fehler);
             return null;
         }
         $firmwareJeSerial = self::firmwareJeSerial($pdo, $siteId);
         $cachePfad = $bs->path($bs->pfadDokumentationCache($siteId, $msno));
         return $cachePfad !== ''
-            ? \FM\Projektmodell::ausDateiGecacht($pfad, $cachePfad, (string)$row['sha256'], $firmwareJeSerial)
-            : \FM\Projektmodell::ausDatei($pfad, $firmwareJeSerial);
+            ? \FM\Projektmodell::ausDateiGecacht($pfad, $cachePfad, (string)$row['sha256'], $firmwareJeSerial, $fehler)
+            : \FM\Projektmodell::ausDatei($pfad, $firmwareJeSerial, $fehler);
     }
 
-    public static function rendern(?array $projekt, ?array $modell, string $partnerName, string $siteId, int $msno): void
+    public static function rendern(?array $projekt, ?array $modell, string $partnerName, string $siteId, int $msno, ?array $fehler = null): void
     {
+
+        if ($projekt !== null && $modell === null && $fehler !== null) {
+            echo self::fehlerHtml($fehler);
+            echo '<p class="fm-form-help">' . Layout::esc(\FM\Lang::t('ms.dokumentation_hinweis')) . '</p>' . "\n";
+            return;
+        }
         echo '<p class="fm-form-help">' . Layout::esc(\FM\Lang::t('ms.dokumentation_hinweis')) . '</p>' . "\n";
 
         if ($projekt === null) {
@@ -735,5 +745,70 @@ final class Dokumentation
         echo '</div>' . "\n";
         echo self::alsHtml($modell, array('hardware' => true, 'uuid' => false), $partnerName);
         echo '</div>' . "\n";
+    }
+
+    const FEHLERARTEN = array('xml', 'datei', 'kein_dokument', 'erweiterung', 'intern');
+
+    public static function fehlerAngaben(array $f): array
+    {
+        $art = isset($f['art']) && is_string($f['art']) ? $f['art'] : 'intern';
+        $zeilen = array(
+            \FM\Lang::t('ms.dokumentation_fehler_angabe_fehler') => $art . ' – ' . (string)($f['meldung'] ?? ''),
+        );
+        if (!empty($f['zeile'])) {
+            $zeilen[\FM\Lang::t('ms.dokumentation_fehler_angabe_stelle')]
+                = \FM\Lang::t('ms.dokumentation_fehler_stelle', (int)$f['zeile'], (int)($f['spalte'] ?? 0));
+        }
+        if (isset($f['auszug']) && $f['auszug'] !== '') {
+            $zeilen[\FM\Lang::t('ms.dokumentation_fehler_angabe_auszug')] = (string)$f['auszug'];
+        }
+        if (!empty($f['groesse'])) {
+            $datei = Layout::groesse((int)$f['groesse']);
+            if (isset($f['config']) && $f['config'] !== '') {
+                $datei .= ' · Loxone Config ' . (string)$f['config'];
+            }
+            $zeilen[\FM\Lang::t('ms.dokumentation_fehler_angabe_datei')] = $datei;
+        }
+        if (isset($f['sha256']) && $f['sha256'] !== '') {
+            $zeilen['sha256'] = (string)$f['sha256'];
+        }
+        $zeilen[\FM\Lang::t('ms.dokumentation_fehler_angabe_system')] = 'SmartFleet ' . \FM\Version::aktuell()
+            . ' · PHP ' . (string)($f['php'] ?? PHP_VERSION) . ' · libxml ' . (string)($f['libxml'] ?? '');
+        return $zeilen;
+    }
+
+    private static function fehlerKurz(array $f): array
+    {
+        $art = isset($f['art']) && in_array($f['art'], self::FEHLERARTEN, true) ? (string)$f['art'] : 'intern';
+        return array(
+            \FM\Lang::t('ms.dokumentation_fehler_titel_' . $art),
+            \FM\Lang::t('ms.dokumentation_fehler_grund_' . $art) . ' ' . \FM\Lang::t('ms.dokumentation_fehler_folge'),
+        );
+    }
+
+    public static function fehlerText(array $f): string
+    {
+        list($titel, $grund) = self::fehlerKurz($f);
+        $text = $titel . "\n" . $grund . "\n\n";
+        foreach (self::fehlerAngaben($f) as $k => $v) {
+            $text .= $k . ': ' . $v . "\n";
+        }
+        return $text;
+    }
+
+    public static function fehlerHtml(array $f): string
+    {
+        list($titel, $grund) = self::fehlerKurz($f);
+        $angaben = '';
+        foreach (self::fehlerAngaben($f) as $k => $v) {
+            $angaben .= '<b>' . Layout::esc($k) . ':</b> ' . Layout::esc($v) . "\n";
+        }
+        return '<div class="fm-banner fm-banner-danger dk-fehler">' . "\n"
+            . '<p class="dk-fehler-titel">' . Layout::esc($titel) . '</p>' . "\n"
+            . '<p class="dk-fehler-text">' . Layout::esc($grund) . '</p>' . "\n"
+            . '<pre class="fm-code dk-fehler-angaben" id="dk-fehler-angaben">' . rtrim($angaben, "\n") . '</pre>' . "\n"
+            . '<button type="button" class="fm-btn fm-btn-sekundaer" data-copy-target="dk-fehler-angaben">'
+            . Layout::esc(\FM\Lang::t('ms.dokumentation_fehler_kopieren')) . '</button>' . "\n"
+            . '</div>' . "\n";
     }
 }

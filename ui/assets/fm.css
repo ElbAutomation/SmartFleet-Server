@@ -4095,6 +4095,29 @@ code + .fm-btn-icon {
   margin-top: 12px;
   margin-bottom: 12px;
 }
+/* Fehlerbox im Reiter Dokumentation, wenn die Projektdatei nicht lesbar ist
+   (Variante A, 2026-10-13): Kurztext, darunter die technischen Angaben als
+   Block - sichtbar, damit ein Screenshot fuer eine Fehlermeldung reicht. */
+.dk-fehler-titel { font-weight: 600; margin: 0 0 4px; }
+.dk-fehler-text { margin: 0 0 10px; }
+.dk-fehler-angaben {
+  font-size: 12px;
+  background: var(--fm-card-bg);
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius-sm);
+  padding: 10px 12px;
+  margin: 0 0 10px;
+  overflow-wrap: anywhere;
+}
+.dk-fehler-angaben b { font-weight: 600; }
+.dk-fehler .fm-btn { padding: 5px 12px; font-size: 13px; }
+/* Klick-Feedback des Kopieren-Buttons (initCopyButtons, fm.js) an einem
+   Text-Button: dieselbe Farbe wie am Icon-Knopf. */
+.dk-fehler .fm-btn.fm-btn-icon-ok {
+  background: var(--fm-ok, var(--fm-info));
+  border-color: var(--fm-ok, var(--fm-info));
+  color: #fff;
+}
 .dk-werkzeugleiste {
   display: flex;
   flex-wrap: wrap;

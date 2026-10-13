@@ -17,6 +17,14 @@ require_once __DIR__ . '/BackupStore.php';
 
 final class ChartKatalog
 {
+
+    const LESER = 2;
+
+    public static function baustand(): string
+    {
+        return substr(hash('sha256', Elementkatalog::stand() . '|' . self::LESER), 0, 16);
+    }
+
     const BATCH = 200;
 
     const UNBEKANNT_BEISPIELE = 2;
@@ -87,7 +95,7 @@ final class ChartKatalog
             return 'kein_projekt';
         }
         $s = self::stand($pdo, $siteId, $msno);
-        if ($s === null || $s['quelle_sha256'] !== $p['sha256'] || $s['elemente_sha'] !== Elementkatalog::stand()
+        if ($s === null || $s['quelle_sha256'] !== $p['sha256'] || $s['elemente_sha'] !== self::baustand()
             || $s['zuordnung'] !== 'ok') {
             return 'bauen';
         }
@@ -417,7 +425,7 @@ final class ChartKatalog
                 'INSERT INTO fm_chart_katalog_stand (site_id,msno,quelle_sha256,elemente_sha,quelle_ts,gebaut_at,anzahl,zuordnung) VALUES (?,?,?,?,?,?,?,?) '
                 . 'ON DUPLICATE KEY UPDATE quelle_sha256 = VALUES(quelle_sha256), elemente_sha = VALUES(elemente_sha), quelle_ts = VALUES(quelle_ts), '
                 . 'gebaut_at = VALUES(gebaut_at), anzahl = VALUES(anzahl), zuordnung = VALUES(zuordnung)'
-            )->execute(array($siteId, $msno, $p['sha256'], Elementkatalog::stand(), $p['quelle_ts'], $now, $n, $zuordnung));
+            )->execute(array($siteId, $msno, $p['sha256'], self::baustand(), $p['quelle_ts'], $now, $n, $zuordnung));
             $status = $zuordnung === 'ok' ? 'gebaut' : ($zuordnung === 'leer' ? 'leer' : 'zuordnung');
             return array('ok' => $zuordnung === 'ok', 'status' => $status, 'anzahl' => $n);
         } finally {
@@ -443,7 +451,7 @@ final class ChartKatalog
             return null;
         }
         $p = self::projektDatei($pdo, $cfg, $siteId, $msno);
-        if ($p === null || $m['q'] !== $p['sha256'] || $m['e'] !== Elementkatalog::stand()) {
+        if ($p === null || $m['q'] !== $p['sha256'] || $m['e'] !== self::baustand()) {
             return null;
         }
         if ($now - $m['t'] >= self::BAU_PAUSE || $now < $m['t']) {
@@ -463,7 +471,7 @@ final class ChartKatalog
             return;
         }
         $pdo->prepare('INSERT INTO fm_meta (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v = VALUES(v)')
-            ->execute(array($key, json_encode(array('t' => $now, 'q' => $p['sha256'], 'e' => Elementkatalog::stand(), 's' => $status))));
+            ->execute(array($key, json_encode(array('t' => $now, 'q' => $p['sha256'], 'e' => self::baustand(), 's' => $status))));
     }
 
     public static function klausel(string $siteId, ?int $msno, array $f, int $now): array

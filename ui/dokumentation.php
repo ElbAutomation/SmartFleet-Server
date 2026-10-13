@@ -153,11 +153,15 @@ if (!defined('FM_DOKUMENTATION_TESTMODUS')) {
 
     $firmwareJeSerial = FM\Ui\Dokumentation::firmwareJeSerial($pdo, $siteId);
     $cachePfad = $bs->path($bs->pfadDokumentationCache($siteId, $msno));
+    $lesefehler = null;
     $modell = $cachePfad !== ''
-        ? FM\Projektmodell::ausDateiGecacht($ergebnis['pfad'], $cachePfad, $ergebnis['sha256'], $firmwareJeSerial)
-        : FM\Projektmodell::ausDatei($ergebnis['pfad'], $firmwareJeSerial);
+        ? FM\Projektmodell::ausDateiGecacht($ergebnis['pfad'], $cachePfad, $ergebnis['sha256'], $firmwareJeSerial, $lesefehler)
+        : FM\Projektmodell::ausDatei($ergebnis['pfad'], $firmwareJeSerial, $lesefehler);
     if ($modell === null) {
+
         http_response_code(422);
+        header('Content-Type: text/plain; charset=utf-8');
+        echo FM\Ui\Dokumentation::fehlerText($lesefehler !== null ? $lesefehler : array('art' => 'intern', 'meldung' => ''));
         exit;
     }
 

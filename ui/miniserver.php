@@ -1069,7 +1069,9 @@ function ms_geraet_seite_rendern(
 
     bool $dashboardsErlaubt = true,
 
-    bool $schemaErlaubt = true
+    bool $schemaErlaubt = true,
+
+    ?array $dokuFehler = null
 ): void {
 
     $reiter = array(
@@ -1204,7 +1206,7 @@ function ms_geraet_seite_rendern(
                 ms_projekt_custom_popups_rendern($geraet['site_id'], $geraet['msno'], $csrf);
             }
         } elseif ($key === 'dokumentation') {
-            FM\Ui\Dokumentation::rendern($projekt, $dokuModell, $dokuPartnerName, $geraet['site_id'], $geraet['msno']);
+            FM\Ui\Dokumentation::rendern($projekt, $dokuModell, $dokuPartnerName, $geraet['site_id'], $geraet['msno'], $dokuFehler);
         } elseif ($key === 'systemwerte' && $chartsErlaubt) {
             echo FM\Ui\ChartsAuswahl::rendern(
                 (string)$geraet['site_id'], (int)$geraet['msno'], $csrf, FM\Rollen::darf($user, 'administrator'),
@@ -1367,10 +1369,11 @@ if (!defined('FM_UI_TESTMODUS')) {
         $userAmStandort['rolle'] = FM\Rollen::rolleAmStandort($user, (string)$geraet['site_id'], $pdo);
 
         $dokuModell = null;
+        $dokuFehler = null;
         $dokuPartnerName = '';
         if (isset($cfg['storage_dir']) && is_string($cfg['storage_dir']) && $cfg['storage_dir'] !== '') {
             $dokuBs = new FM\BackupStore($cfg['storage_dir']);
-            $dokuModell = FM\Ui\Dokumentation::modellFuerAnsicht($pdo, $dokuBs, $userAmStandort, $geraet['site_id'], $geraet['msno']);
+            $dokuModell = FM\Ui\Dokumentation::modellFuerAnsicht($pdo, $dokuBs, $userAmStandort, $geraet['site_id'], $geraet['msno'], $dokuFehler);
             if ($dokuModell !== null) {
                 $dokuPartnerName = FM\Ui\Dokumentation::partnername($pdo);
             }
@@ -1409,7 +1412,8 @@ if (!defined('FM_UI_TESTMODUS')) {
             FM\Ui\ElementBanner::html($pdo, $cfg, $user, $csrf),
             $freigabeAktiv,
             FM\Dashboard::erlaubt(FM\Lizenz::stufeDesPartners($pdo)),
-            FM\Schema::erlaubt(FM\Lizenz::stufeDesPartners($pdo))
+            FM\Schema::erlaubt(FM\Lizenz::stufeDesPartners($pdo)),
+            $dokuFehler
         );
         exit;
     }

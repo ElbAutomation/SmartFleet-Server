@@ -11,6 +11,7 @@ namespace FM;
 use XMLReader;
 
 require_once __DIR__ . '/Chart.php';
+require_once __DIR__ . '/XmlQuelle.php';
 
 final class ChartProjekt
 {
@@ -34,7 +35,7 @@ final class ChartProjekt
             return null;
         }
         $r = new XMLReader();
-        if (!@$r->open($pfad, null, LIBXML_NONET | LIBXML_COMPACT | LIBXML_PARSEHUGE)) {
+        if (!@$r->open(XmlQuelle::uri($pfad), null, LIBXML_NONET | LIBXML_COMPACT | LIBXML_PARSEHUGE)) {
             return null;
         }
         return $r;

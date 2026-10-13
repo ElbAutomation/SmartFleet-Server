@@ -9,6 +9,8 @@ namespace FM;
 
 use SimpleXMLElement;
 
+require_once __DIR__ . '/XmlQuelle.php';
+
 final class Projektmodell
 {
 
@@ -88,18 +90,101 @@ final class Projektmodell
         'SysVar', 'User', 'UserGroup', 'Permission', 'RightGroup', 'Mode', 'CalendarEntry', 'InputRef', 'OutputRef',
     );
 
-    public static function ausDatei(string $pfad, array $firmwareJeSerial = array()): ?array
+    public static function ausDatei(string $pfad, array $firmwareJeSerial = array(), ?array &$fehler = null): ?array
     {
+        $fehler = null;
         if (!is_file($pfad)) {
+            $fehler = self::fehler('datei', $pfad, 'Datei nicht gefunden');
             return null;
         }
-        libxml_use_internal_errors(true);
-        $xml = @simplexml_load_file($pfad);
-        libxml_use_internal_errors(false);
+        if (!function_exists('simplexml_load_file')) {
+            $fehler = self::fehler('erweiterung', $pfad, 'PHP-Erweiterung SimpleXML fehlt');
+            return null;
+        }
+        $vorher = libxml_use_internal_errors(true);
+        libxml_clear_errors();
+
+        $xml = @simplexml_load_file(XmlQuelle::uri($pfad), 'SimpleXMLElement', LIBXML_NONET | LIBXML_COMPACT | LIBXML_PARSEHUGE);
+        $xmlFehler = libxml_get_errors();
+        libxml_clear_errors();
+        libxml_use_internal_errors($vorher);
         if ($xml === false) {
+            $erster = null;
+            foreach ($xmlFehler as $e) {
+                if ($e->level >= LIBXML_ERR_ERROR) {
+                    $erster = $e;
+                    break;
+                }
+            }
+            $fehler = $erster === null
+                ? self::fehler('xml', $pfad, 'XML nicht lesbar')
+                : self::fehler('xml', $pfad, trim($erster->message), (int)$erster->line, (int)$erster->column);
             return null;
         }
 
+        try {
+            return self::auswerten($xml, $firmwareJeSerial, $pfad, $fehler);
+        } catch (\Throwable $e) {
+            $fehler = self::fehler('intern', $pfad, get_class($e) . ': ' . $e->getMessage()
+                . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
+            return null;
+        }
+    }
+
+    private static function fehler(string $art, string $pfad, string $meldung, int $zeile = 0, int $spalte = 0): array
+    {
+        $groesse = is_file($pfad) ? (int)@filesize($pfad) : 0;
+        $sha = $groesse > 0 ? (string)@hash_file('sha256', $pfad) : '';
+        $config = '';
+        if ($groesse > 0) {
+            $kopf = (string)@file_get_contents($pfad, false, null, 0, 8192);
+            if (preg_match('/<C\s+Type="Document"[^>]*\sConfigVersion="([^"]*)"/', $kopf, $m) === 1) {
+                $config = $m[1];
+            }
+        }
+        return array(
+            'art'     => $art,
+            'meldung' => $meldung,
+            'zeile'   => $zeile,
+            'spalte'  => $spalte,
+            'auszug'  => $zeile > 0 ? self::auszug($pfad, $zeile, $spalte) : '',
+            'groesse' => $groesse,
+            'sha256'  => $sha,
+            'config'  => $config,
+            'php'     => PHP_VERSION,
+            'libxml'  => defined('LIBXML_DOTTED_VERSION') ? LIBXML_DOTTED_VERSION : '',
+        );
+    }
+
+    private static function auszug(string $pfad, int $zeile, int $spalte): string
+    {
+        $fh = @fopen($pfad, 'rb');
+        if ($fh === false) {
+            return '';
+        }
+        $text = '';
+        for ($i = 1; $i <= $zeile; $i++) {
+            $text = fgets($fh);
+            if ($text === false) {
+                $text = '';
+                break;
+            }
+        }
+        fclose($fh);
+        $text = rtrim($text, "\r\n");
+        $start = max(0, $spalte - 31);
+        $stueck = substr($text, $start, 60);
+        $aus = $start > 0 ? '…' : '';
+        $n = strlen($stueck);
+        for ($i = 0; $i < $n; $i++) {
+            $o = ord($stueck[$i]);
+            $aus .= ($o >= 0x20 && $o < 0x7F) ? $stueck[$i] : sprintf('\\x%02X', $o);
+        }
+        return $aus . ($start + 60 < strlen($text) ? '…' : '');
+    }
+
+    private static function auswerten(SimpleXMLElement $xml, array $firmwareJeSerial, string $pfad, ?array &$fehler): ?array
+    {
         $doc = null;
         foreach ($xml->children() as $kind) {
             if ((string)$kind['Type'] === 'Document') {
@@ -108,6 +193,7 @@ final class Projektmodell
             }
         }
         if ($doc === null) {
+            $fehler = self::fehler('kein_dokument', $pfad, 'Kein Knoten <C Type="Document"> unter dem Wurzelelement <' . $xml->getName() . '>');
             return null;
         }
 
@@ -159,20 +245,21 @@ final class Projektmodell
         return $modell;
     }
 
-    public static function ausDateiGecacht(string $pfad, string $cachePfad, string $quelleSha256, array $firmwareJeSerial = array()): ?array
+    public static function ausDateiGecacht(string $pfad, string $cachePfad, string $quelleSha256, array $firmwareJeSerial = array(), ?array &$fehler = null): ?array
     {
+        $fehler = null;
         $cache = self::ladeCache($cachePfad, $quelleSha256);
         if ($cache !== null) {
             return $cache;
         }
-        $modell = self::ausDatei($pfad, $firmwareJeSerial);
+        $modell = self::ausDatei($pfad, $firmwareJeSerial, $fehler);
         if ($modell !== null) {
             self::schreibeCache($cachePfad, $quelleSha256, $modell);
         }
         return $modell;
     }
 
-    private const BESCHREIBUNGEN_VERSION = 1;
+    private const BESCHREIBUNGEN_VERSION = 2;
 
     public static function beschreibungenAusDatei(string $pfad): array
     {
@@ -183,7 +270,7 @@ final class Projektmodell
         $r = new \XMLReader();
         libxml_use_internal_errors(true);
         try {
-            if (!@$r->open($pfad, null, LIBXML_NONET | LIBXML_COMPACT)) {
+            if (!@$r->open(XmlQuelle::uri($pfad), null, LIBXML_NONET | LIBXML_COMPACT | LIBXML_PARSEHUGE)) {
                 return array();
             }
             while (@$r->read()) {
