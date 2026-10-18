@@ -177,7 +177,7 @@ final class Site
     private static function auftraege(PDO $pdo, string $siteId): array
     {
         $st = $pdo->prepare(
-            'SELECT j.id, j.type, j.payload, j.state, j.attempts, j.created_at, j.delivered_at, j.acked_at, j.result, j.device_id, '
+            'SELECT j.id, j.type, j.payload, j.state, j.attempts, j.created_at, j.delivered_at, j.acked_at, j.result, j.result_code, j.result_args, j.device_id, '
             . 'j.created_by, COALESCE(NULLIF(u.name, \'\'), u.email) AS von_name '
             . 'FROM fm_job j LEFT JOIN fm_puser u ON u.id = j.created_by '
             . 'WHERE j.site_id = ? ORDER BY j.id DESC LIMIT ' . self::AUFTRAEGE_LIMIT

@@ -164,7 +164,7 @@ final class Enroll
 
             Events::note($pdo, $siteId, 'warn', 'enroll_rebind',
                 'Standort erneut gekoppelt (Ersatzcode) - das vorherige Gerät kann sich mit seinem alten Schlüssel nicht mehr anmelden.',
-                $now);
+                $now, 0, 'standort_neu_gekoppelt');
         } else {
             $store->createSite($siteId, $name, $pub, $chain, $now);
 
@@ -280,13 +280,13 @@ final class Enroll
             $store->createDevice($deviceId, $siteId, $pub, $chain, $agentTyp, $now);
             \FM\Nummern::geraetAnlegen($pdo, $siteId, $deviceId);
             Events::note($pdo, $siteId, 'info', 'geraet_hinzugefuegt',
-                'Ein weiteres Gateway wurde an diesem Standort gekoppelt.', $now);
+                'Ein weiteres Gateway wurde an diesem Standort gekoppelt.', $now, 0, 'geraet_hinzugefuegt');
         } else {
             $store->rebindDevice($deviceId, $pub, $chain);
             $store->setAgentTyp($deviceId, $agentTyp);
             Events::note($pdo, $siteId, 'warn', 'enroll_rebind',
                 'Gateway erneut gekoppelt (Ersatzcode) - das vorherige Gateway kann sich mit seinem alten Schlüssel nicht mehr anmelden.',
-                $now);
+                $now, 0, 'gateway_neu_gekoppelt');
         }
         $store->bindTokenToSite((string)$in['token'], $siteId);
         $partnerName = (string)$pdo->query('SELECT name FROM fm_partner LIMIT 1')->fetchColumn();

@@ -60,20 +60,30 @@ final class Storage
         $belegt = $bs->sizeOf($siteId);
         $freiProzent = 100.0 - (($belegt / $limit) * 100.0);
 
+        $frei = max(0.0, $freiProzent);
+        $args = array((int)round(100.0 - $frei), round($frei, 1), $belegt, $limit);
         if ($freiProzent < self::ERROR_FREI_PROZENT) {
             Events::note($pdo, $siteId, 'error', self::EVENT_SRC,
-                self::meldungstext($belegt, $limit, $freiProzent), $now, Events::MSNO_SERVER);
+                self::meldungstext($belegt, $limit, $freiProzent), $now, Events::MSNO_SERVER, 'speicher_belegt', $args);
         } elseif ($freiProzent < self::WARN_FREI_PROZENT) {
             Events::note($pdo, $siteId, 'warn', self::EVENT_SRC,
-                self::meldungstext($belegt, $limit, $freiProzent), $now, Events::MSNO_SERVER);
+                self::meldungstext($belegt, $limit, $freiProzent), $now, Events::MSNO_SERVER, 'speicher_belegt', $args);
         }
     }
 
     public static function meldeAbgelehnt(PDO $pdo, string $siteId, string $kontext, int $now): void
     {
+        $args = isset(self::KONTEXT_CODES[$kontext]) ? array(array('code' => self::KONTEXT_CODES[$kontext])) : array($kontext);
         Events::note($pdo, $siteId, 'error', self::EVENT_SRC,
-            $kontext . ' - Speicherlimit erreicht.', $now, Events::MSNO_SERVER);
+            $kontext . ' - Speicherlimit erreicht.', $now, Events::MSNO_SERVER, 'speicher_abgelehnt', $args);
     }
+
+    const KONTEXT_CODES = array(
+        'Sicherung abgelehnt'           => 'abgelehnt_sicherung',
+        'Programmsicherung abgelehnt'   => 'abgelehnt_programmsicherung',
+        'Eigene Projektdatei abgelehnt' => 'abgelehnt_projekt_eigen',
+        'Hintergrundbild abgelehnt'     => 'abgelehnt_hintergrundbild',
+    );
 
     private static function meldungstext(int $belegt, int $limit, float $freiProzent): string
     {

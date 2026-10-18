@@ -22,6 +22,7 @@ final class Auftraege
     const RUECKMELDUNGEN = array(
         'pong' => 'pong',
         'Backup erzeugt' => 'backup_erzeugt',
+        'Backup gesichert' => 'backup_erzeugt',
         'keine Ablage konfiguriert' => 'keine_ablage',
         'Projektdatei wird beim naechsten Lauf neu abgerufen' => 'projekt_neu',
         'Anforderung nicht ablegbar' => 'nicht_ablegbar',
@@ -55,8 +56,16 @@ final class Auftraege
         return isset(self::ZUSTAENDE[$zustand]) ? self::ZUSTAENDE[$zustand] : 'fm-badge-off';
     }
 
-    public static function rueckText(string $roh): string
+    public static function rueckText(string $roh, ?string $code = null, $args = null): string
     {
+
+        if ($code !== null && $code !== '') {
+            require_once __DIR__ . '/../Meldungstext.php';
+            $t = \FM\Meldungstext::text($code, $args, '');
+            if ($t !== '') {
+                return $t;
+            }
+        }
         if (isset(self::RUECKMELDUNGEN[$roh])) {
             return Lang::t('auftrag.rueck_' . self::RUECKMELDUNGEN[$roh]);
         }
@@ -160,7 +169,8 @@ final class Auftraege
             $payload = json_decode((string)$j['payload'], true);
             $ziel = self::zielText($typ, is_array($payload) ? $payload : array(), $geraeteNamen);
             $roh = $j['result'] !== null ? (string)$j['result'] : '';
-            $rueck = self::rueckText($roh);
+            $rueck = self::rueckText($roh, isset($j['result_code']) ? (string)$j['result_code'] : null,
+                isset($j['result_args']) ? $j['result_args'] : null);
 
             if ($zustand === 'queued' && array_key_exists('device_id', $j) && $j['device_id'] === null && $rueck === '') {
                 $rueck = Lang::t('auftrag.ohne_gateway');

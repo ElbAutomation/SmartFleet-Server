@@ -272,14 +272,16 @@ final class Rpc
 
     public static function netzstand(PDO $pdo, string $siteId, int $seit): ?array
     {
-        $q = $pdo->prepare("SELECT sev, msg, seen_at FROM fm_event WHERE site_id = ? AND src = 'netz' AND seen_at >= ? "
+        $q = $pdo->prepare("SELECT sev, msg, code, args, seen_at FROM fm_event WHERE site_id = ? AND src = 'netz' AND seen_at >= ? "
             . 'ORDER BY seen_at DESC LIMIT 1');
         $q->execute(array($siteId, $seit));
         $r = $q->fetch(PDO::FETCH_ASSOC);
         if (!$r) {
             return null;
         }
-        return array('art' => $r['sev'] === 'info' ? 'uebernommen' : 'zurueck', 'msg' => (string)$r['msg'], 'ts' => (int)$r['seen_at']);
+        require_once __DIR__ . '/Meldungstext.php';
+        $msg = Meldungstext::text($r['code'] !== null ? (string)$r['code'] : null, $r['args'], (string)$r['msg']);
+        return array('art' => $r['sev'] === 'info' ? 'uebernommen' : 'zurueck', 'msg' => $msg, 'ts' => (int)$r['seen_at']);
     }
 
     public static function offenAmStandort(PDO $pdo, string $siteId, int $now): bool

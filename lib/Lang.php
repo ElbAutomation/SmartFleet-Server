@@ -40,6 +40,12 @@ final class Lang
         return $args ? vsprintf($text, $args) : $text;
     }
 
+    public static function hat(string $schluessel): bool
+    {
+        return isset(self::laden(self::aktuell())[$schluessel])
+            || isset(self::laden(self::STANDARD)[$schluessel]);
+    }
+
     public static function tAnzahl(string $schluessel, int $anzahl, ...$args): string
     {
         $text = self::t($schluessel);

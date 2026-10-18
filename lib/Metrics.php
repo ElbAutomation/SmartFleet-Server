@@ -289,6 +289,16 @@ final class Metrics
 
     const CPU_FENSTER_MAX_S = 21600;
 
+    const BEZEICHNUNG_CODES = array(
+        'CPU-Auslastung'  => 'wert_cpu',
+        'Speicherbelegung' => 'wert_speicher',
+        'CPU-Temperatur'  => 'wert_temp',
+        'Receive Errors'  => 'wert_bus_receive',
+        'Frame Errors'    => 'wert_bus_frame',
+        'Overrun Errors'  => 'wert_bus_overrun',
+        'Parity Errors'   => 'wert_bus_parity',
+    );
+
     const EVENT_SRC_CPU          = 'ms_cpu';
     const EVENT_SRC_SPEICHER     = 'ms_speicher';
     const EVENT_SRC_TEMP         = 'ms_temp';
@@ -417,12 +427,17 @@ final class Metrics
     private static function pruefeEinzelneSchwelle(
         PDO $pdo, string $siteId, int $msno, string $src, float $wert, array $grenzen, string $bezeichnung, string $einheit, int $now
     ): void {
+
+        $bez = isset(self::BEZEICHNUNG_CODES[$bezeichnung])
+            ? array('code' => self::BEZEICHNUNG_CODES[$bezeichnung]) : $bezeichnung;
         if ($wert >= $grenzen['fehler']) {
             $text = $bezeichnung . ' mindestens ' . $grenzen['fehler'] . $einheit . ' erreicht.';
-            Events::note($pdo, $siteId, 'error', $src, $text, $now, $msno);
+            Events::note($pdo, $siteId, 'error', $src, $text, $now, $msno, 'schwelle_erreicht',
+                array($bez, (string)$grenzen['fehler'], $einheit));
         } elseif ($wert >= $grenzen['warn']) {
             $text = $bezeichnung . ' mindestens ' . $grenzen['warn'] . $einheit . ' erreicht.';
-            Events::note($pdo, $siteId, 'warn', $src, $text, $now, $msno);
+            Events::note($pdo, $siteId, 'warn', $src, $text, $now, $msno, 'schwelle_erreicht',
+                array($bez, (string)$grenzen['warn'], $einheit));
         }
     }
 

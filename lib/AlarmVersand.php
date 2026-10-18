@@ -312,7 +312,8 @@ final class AlarmVersand
         if ((string)$e['wert'] !== '') {
             $wert = (string)$e['wert'];
             if (isset($e['src'], $e['sev'])) {
-                $wert = AlarmPruefung::anzeigeText((string)$e['src'], (string)$e['sev'], $wert);
+                $wert = AlarmPruefung::anzeigeText((string)$e['src'], (string)$e['sev'], $wert, null,
+                    isset($e['code']) ? (string)$e['code'] : null, isset($e['args']) ? $e['args'] : null);
             }
             $f[Lang::t($e['regel']['quelle'] === 'status' ? 'alarm.mail_meldung' : 'alarm.mail_wert')] = $wert;
         }

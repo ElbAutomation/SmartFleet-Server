@@ -11,6 +11,7 @@ namespace FM;
 use PDO;
 
 require_once __DIR__ . '/Store.php';
+require_once __DIR__ . '/Meldungstext.php';
 
 final class Events
 {
@@ -68,9 +69,11 @@ final class Events
         $skipped = 0;
 
         $up = $pdo->prepare(
-            'INSERT INTO fm_event (site_id,ts,last_ts,bucket,sev,src,msno,msg,room,detail,n,created_at,seen_at) '
-            . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) '
+            'INSERT INTO fm_event (site_id,ts,last_ts,bucket,sev,src,msno,msg,room,detail,code,args,n,created_at,seen_at) '
+            . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) '
             . 'ON DUPLICATE KEY UPDATE n = n + VALUES(n), last_ts = GREATEST(last_ts, VALUES(last_ts)), quittiert = 0, quittiert_at = NULL, quittiert_von = NULL, '
+
+            . 'code = VALUES(code), args = VALUES(args), '
 
             . 'seen_at = VALUES(seen_at)'
         );
@@ -106,6 +109,9 @@ final class Events
             $detail = (isset($e['detail']) && is_string($e['detail']) && $e['detail'] !== '')
                 ? mb_substr($e['detail'], 0, self::DETAIL_MAX, 'UTF-8') : null;
 
+            $code = isset($e['code']) ? Meldungstext::code($e['code']) : null;
+            $args = ($code !== null && isset($e['args'])) ? Meldungstext::args($e['args']) : null;
+
             $msno = 0;
             if (isset($e['msno'])) {
                 if (!is_numeric($e['msno'])) {
@@ -135,25 +141,28 @@ final class Events
 
             $bucket = self::bucket($ts);
 
-            $up->execute(array($siteId, $ts, $ts, $bucket, $sev, $src, $msno, $msg, $room, $detail, $n, $now, $now));
+            $up->execute(array($siteId, $ts, $ts, $bucket, $sev, $src, $msno, $msg, $room, $detail, $code, $args, $n, $now, $now));
             $stored++;
         }
 
         return array('stored' => $stored, 'skipped' => $skipped);
     }
 
-    public static function note(PDO $pdo, string $siteId, string $sev, string $src, string $msg, int $now, int $msno = 0): void
+    public static function note(PDO $pdo, string $siteId, string $sev, string $src, string $msg, int $now, int $msno = 0,
+        ?string $code = null, array $args = array()): void
     {
         $src = mb_substr($src, 0, self::SRC_MAX, 'UTF-8');
         $msg = mb_substr($msg, 0, self::MSG_MAX, 'UTF-8');
+        $code = Meldungstext::code($code);
+        $argsJson = $code !== null ? Meldungstext::args($args) : null;
         $bucket = self::bucket($now);
         $up = $pdo->prepare(
-            'INSERT INTO fm_event (site_id,ts,last_ts,bucket,sev,src,msno,msg,n,created_at,seen_at) '
-            . 'VALUES (?,?,?,?,?,?,?,?,1,?,?) '
+            'INSERT INTO fm_event (site_id,ts,last_ts,bucket,sev,src,msno,msg,code,args,n,created_at,seen_at) '
+            . 'VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?) '
             . 'ON DUPLICATE KEY UPDATE n = n + 1, last_ts = GREATEST(last_ts, VALUES(last_ts)), quittiert = 0, quittiert_at = NULL, quittiert_von = NULL, '
-            . 'seen_at = VALUES(seen_at)'
+            . 'code = VALUES(code), args = VALUES(args), seen_at = VALUES(seen_at)'
         );
-        $up->execute(array($siteId, $now, $now, $bucket, $sev, $src, $msno, $msg, $now, $now));
+        $up->execute(array($siteId, $now, $now, $bucket, $sev, $src, $msno, $msg, $code, $argsJson, $now, $now));
     }
 
     public static function tunnelOffen(PDO $pdo, string $siteId): bool
@@ -228,7 +237,7 @@ final class Events
         }
         $st = $pdo->prepare(
             'SELECT agg.ts_min AS ts, agg.last_ts_max AS last_ts, e.sev, e.src, e.msno, e.msg, '
-            . 'e.room, e.detail, agg.n_summe AS n, agg.quittiert_min AS quittiert, '
+            . 'e.room, e.detail, e.code, e.args, agg.n_summe AS n, agg.quittiert_min AS quittiert, '
             . 'agg.quittiert_at, agg.quittiert_von, COALESCE(NULLIF(u.name, \'\'), u.email) AS quittiert_name '
             . 'FROM fm_event e '
             . 'JOIN ( '
@@ -254,7 +263,7 @@ final class Events
         }
         $st = $pdo->prepare(
             'SELECT agg.ts_min AS ts, agg.last_ts_max AS last_ts, e.sev, e.src, e.msno, e.msg, '
-            . 'e.room, e.detail, agg.n_summe AS n, agg.quittiert_min AS quittiert, '
+            . 'e.room, e.detail, e.code, e.args, agg.n_summe AS n, agg.quittiert_min AS quittiert, '
             . 'agg.quittiert_at, agg.quittiert_von, COALESCE(NULLIF(u.name, \'\'), u.email) AS quittiert_name '
             . 'FROM fm_event e '
             . 'JOIN ( '

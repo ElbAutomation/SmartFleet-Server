@@ -254,6 +254,6 @@ final class Uebersetzung
             ? (string)$geraet['name'] : (string)$geraet['id'];
         Events::note($pdo, (string)$geraet['site_id'], 'warn', 'ms_konflikt',
             'Dieser Miniserver wird schon von Gateway ' . $wer . ' übertragen; die Daten von '
-            . $ich . ' werden verworfen.', $now, (int)$r['msno']);
+            . $ich . ' werden verworfen.', $now, (int)$r['msno'], 'ms_konflikt', array($wer, $ich));
     }
 }

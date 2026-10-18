@@ -434,7 +434,7 @@ final class Store
             if (count($eigen) > 0) {
                 Events::note($this->pdo, (string)$eigen['site_id'], 'warn', 'geraet_doppelt',
                     'Zwei Gateways melden dieselbe Kennung (' . $lbId . ') - vermutlich ein kopiertes Speicherabbild.',
-                    time());
+                    time(), 0, 'geraet_doppelt', array((string)$lbId));
             }
         }
     }
@@ -567,15 +567,19 @@ final class Store
         $n = 0;
 
         $st = $this->pdo->prepare(
-            'UPDATE fm_job SET state = ?, acked_at = ?, result = ? WHERE id = ? AND device_id = ?'
+            'UPDATE fm_job SET state = ?, acked_at = ?, result = ?, result_code = ?, result_args = ? WHERE id = ? AND device_id = ?'
         );
+        require_once __DIR__ . '/Meldungstext.php';
         foreach ($acks as $a) {
             if (!is_array($a) || !isset($a['job'])) {
                 continue;
             }
             $state  = (isset($a['status']) && $a['status'] === 'ok') ? 'done' : 'failed';
             $result = isset($a['result']) ? mb_substr((string)$a['result'], 0, 4000) : null;
-            $st->execute(array($state, $now, $result, (int)$a['job'], $deviceId));
+
+            $code = isset($a['code']) ? Meldungstext::code($a['code']) : null;
+            $args = ($code !== null && isset($a['args'])) ? Meldungstext::args($a['args']) : null;
+            $st->execute(array($state, $now, $result, $code, $args, (int)$a['job'], $deviceId));
             $n += $st->rowCount();
         }
         return $n;

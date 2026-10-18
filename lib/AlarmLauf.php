@@ -186,7 +186,7 @@ final class AlarmLauf
         $erholungen = array();
         if (!$ersterLauf) {
 
-            $st = $pdo->prepare('SELECT site_id, sev, src, msno, msg FROM fm_event '
+            $st = $pdo->prepare('SELECT site_id, sev, src, msno, msg, code, args FROM fm_event '
                 . 'WHERE seen_at > ? AND seen_at <= ? AND site_id IN (' . $in . ')');
             $st->execute(array_merge(array($cursor - self::UEBERLAPPUNG_S, $now), $siteIds));
             foreach ($st->fetchAll() as $r) {
@@ -201,7 +201,8 @@ final class AlarmLauf
                     continue;
                 }
                 $k = self::meldungsZiel($sev, (string)$r['src'], (int)$r['msno'], (string)$r['msg']);
-                $meldungen[(string)$r['site_id']][$k] = array('sev' => $sev, 'src' => (string)$r['src'], 'msno' => (int)$r['msno'], 'msg' => (string)$r['msg']);
+                $meldungen[(string)$r['site_id']][$k] = array('sev' => $sev, 'src' => (string)$r['src'], 'msno' => (int)$r['msno'], 'msg' => (string)$r['msg'],
+                    'code' => $r['code'] !== null ? (string)$r['code'] : null, 'args' => $r['args']);
             }
         }
 
@@ -244,6 +245,8 @@ final class AlarmLauf
 
                             $ev['src'] = $m['src'];
                             $ev['sev'] = $m['sev'];
+                            $ev['code'] = $m['code'];
+                            $ev['args'] = $m['args'];
                             $ereignisse[] = $ev;
                         }
                     }

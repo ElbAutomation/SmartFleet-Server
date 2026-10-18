@@ -13,6 +13,7 @@ use PDO;
 require_once __DIR__ . '/Cert.php';
 require_once __DIR__ . '/Events.php';
 require_once __DIR__ . '/Lang.php';
+require_once __DIR__ . '/Meldungstext.php';
 require_once __DIR__ . '/Store.php';
 require_once __DIR__ . '/Ui/Fleet.php';
 
@@ -85,7 +86,8 @@ final class AlarmPruefung
         return (string)Lang::mitSprache('de', function () use ($src, $sev) { return self::text($src, $sev); });
     }
 
-    public static function anzeigeText(string $src, string $sev, string $msg, ?string $detail = null): string
+    public static function anzeigeText(string $src, string $sev, string $msg, ?string $detail = null,
+        ?string $code = null, $args = null): string
     {
 
         require_once __DIR__ . '/Fernwartung.php';
@@ -94,7 +96,10 @@ final class AlarmPruefung
             return $fw;
         }
         $t = self::text($src, $sev);
-        return $t === null ? $msg : $t;
+        if ($t !== null) {
+            return $t;
+        }
+        return Meldungstext::text($code, $args, $msg);
     }
 
     const STUMM_MAX_S = 30 * 86400;

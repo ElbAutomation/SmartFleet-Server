@@ -298,7 +298,8 @@ final class Meldungen
 
             $eRoh = $e;
             $e['msg'] = \FM\AlarmPruefung::anzeigeText((string)$e['src'], (string)$e['sev'], (string)$e['msg'],
-                isset($e['detail']) && $e['detail'] !== null ? (string)$e['detail'] : null);
+                isset($e['detail']) && $e['detail'] !== null ? (string)$e['detail'] : null,
+                isset($e['code']) ? (string)$e['code'] : null, isset($e['args']) ? $e['args'] : null);
 
             if (strpos((string)$e['src'], 'tunnel_') === 0) {
                 $e['detail'] = null;
