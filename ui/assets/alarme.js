@@ -115,7 +115,8 @@
 
         var q = function (sel) { return wurzel.querySelector(sel); };
         var tbody = q('[data-al="tbody"]');
-        var meldung = q('[data-al="meldung"]');
+        // Meldung ueber der Reiterleiste (FMMeldungOben, Layout::head()).
+        var meldung = (window.FMMeldungOben ? window.FMMeldungOben(q('[data-al="meldung"]') || document.querySelector('#fm-meldung-oben [data-al="meldung"]')) : q('[data-al="meldung"]'));
         var keine = q('[data-al="keine"]');
         var neuKnopf = q('[data-al="neu"]');
         var grenzeHinweis = q('[data-al="grenze"]');
@@ -140,7 +141,13 @@
             var art = z.aktiv ? s.art : 'aus';
             td.setAttribute('data-sort', String(s.ts || 0));
             var span = doc.createElement('span');
-            if (s.art === 'ausgeloest') {
+            // Ausgeschaltet zeigt keinen Laufzustand: sonst stand bei einer
+            // inaktiven Regel "in Ordnung", der Filter fuehrte sie aber unter
+            // "Ausgeschaltet".
+            if (art === 'aus') {
+                span.className = 'fm-alarm-zustand-ok';
+                span.textContent = T.filter_aus;
+            } else if (s.art === 'ausgeloest') {
                 span.className = 'fm-alarm-zustand-ausgeloest';
                 span.innerHTML = symbol('fm-alarm-icon-warn');
                 var txt = doc.createElement('span');
@@ -602,7 +609,11 @@
                 } else if (istAdresse(el.suche.value.trim())) {
                     empfHinzu({ art: 'mail', wert: el.suche.value.trim().toLowerCase() });
                 }
-            } else if (ev.key === 'Escape') {
+            } else if (ev.key === 'Escape' && !el.vorschlaege.hidden) {
+                // Nur die Vorschlagsliste schliessen, nicht das ganze Popup
+                // (fm.js schliesst bei Escape jedes offene Popup).
+                ev.preventDefault();
+                ev.stopPropagation();
                 vorschlaegeZu();
             }
         });
@@ -768,6 +779,14 @@
             schweregrad: 'alarm', empfaenger: 'alarm', adresse: 'alarm', ruhe: 'alarm'
         };
 
+        // Fehler vom letzten Speichern verschwindet mit der naechsten
+        // Aenderung - er blieb sonst stehen, obwohl der Titel laengst da war.
+        ['input', 'change'].forEach(function (typ) {
+            modal.addEventListener(typ, function () {
+                if (el.popupMeldung && !el.popupMeldung.hidden) { el.popupMeldung.hidden = true; }
+            });
+        });
+
         el.speichern.addEventListener('click', function () {
             var daten = {
                 titel: el.titel.value, beschreibung: el.beschreibung.value, aktiv: el.aktiv.checked,
@@ -804,7 +823,8 @@
         box.setAttribute('data-gestartet', '1');
         var T = texteLesen(box);
         var knopf = box.querySelector('[data-al="vg-speichern"]');
-        var meldung = box.querySelector('[data-al="vg-meldung"]');
+        // Meldung ueber der Reiterleiste (FMMeldungOben, Layout::head()).
+        var meldung = (window.FMMeldungOben ? window.FMMeldungOben(box.querySelector('[data-al="vg-meldung"]') || document.querySelector('#fm-meldung-oben [data-al="vg-meldung"]')) : box.querySelector('[data-al="vg-meldung"]'));
         if (!knopf) { return; }
         knopf.addEventListener('click', function () {
             var daten = {

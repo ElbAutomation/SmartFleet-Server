@@ -40,6 +40,16 @@ final class Lang
         return $args ? vsprintf($text, $args) : $text;
     }
 
+    public static function tAnzahl(string $schluessel, int $anzahl, ...$args): string
+    {
+        $text = self::t($schluessel);
+        $teile = explode('|', $text, 2);
+        if (count($teile) === 2) {
+            $text = $anzahl === 1 ? $teile[0] : $teile[1];
+        }
+        return vsprintf($text, array_merge(array($anzahl), $args));
+    }
+
     public static function fuerAnfrage(string $sprache): void
     {
         if (isset(self::SPRACHEN[$sprache])) {

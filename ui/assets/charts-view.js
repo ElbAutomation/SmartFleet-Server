@@ -95,7 +95,8 @@
         var darfAendern = wurzel.getAttribute('data-edit') === '1';
 
         var grid = wurzel.querySelector('[data-cv="grid"]');
-        var meldung = wurzel.querySelector('[data-cv="meldung"]');
+        // Meldung ueber der Reiterleiste (FMMeldungOben, Layout::head()).
+        var meldung = (window.FMMeldungOben ? window.FMMeldungOben(wurzel.querySelector('[data-cv="meldung"]') || document.querySelector('#fm-meldung-oben [data-cv="meldung"]')) : wurzel.querySelector('[data-cv="meldung"]'));
         var keineKarten = wurzel.querySelector('[data-cv="keine-karten"]');
         var lizenz = wurzel.querySelector('[data-cv="lizenz"]');
         var mehrBox = wurzel.querySelector('[data-cv="mehr"]');

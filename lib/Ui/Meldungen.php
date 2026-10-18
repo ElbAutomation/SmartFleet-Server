@@ -42,6 +42,20 @@ final class Meldungen
             Metrics::EVENT_SRC_CPU      => 'site.quelle_ms_cpu',
             Metrics::EVENT_SRC_SPEICHER => 'site.quelle_ms_speicher',
             Metrics::EVENT_SRC_TEMP     => 'site.quelle_ms_temp',
+            Metrics::EVENT_SRC_BUS_RECEIVE => 'site.quelle_ms_bus_receive',
+            Metrics::EVENT_SRC_BUS_FRAME   => 'site.quelle_ms_bus_frame',
+            Metrics::EVENT_SRC_BUS_OVERRUN => 'site.quelle_ms_bus_overrun',
+            Metrics::EVENT_SRC_BUS_PARITY  => 'site.quelle_ms_bus_parity',
+
+            'alarm_backup'   => 'site.quelle_backup',
+            'tunnel_error'   => 'site.quelle_tunnel',
+
+            'projekt'        => 'site.quelle_projekt',
+            'chart'          => 'site.quelle_chart',
+            'vault'          => 'site.quelle_vault',
+            'netz'           => 'site.quelle_netz',
+            'agent_update'   => 'site.quelle_agent_update',
+            'gateway'        => 'site.quelle_gateway',
         );
         return isset($kanal[$src]) ? \FM\Lang::t($kanal[$src]) : $src;
     }
@@ -112,12 +126,13 @@ final class Meldungen
     private static function aktionIcon(string $aktion): string
     {
         switch ($aktion) {
+
             case 'quittieren':
-                return '&#10003;';
+                return Layout::iconCheck();
             case 'quittierung_aufheben':
-                return '&#8634;';
+                return Layout::iconUndo();
             default:
-                return '&#10005;';
+                return Layout::iconX();
         }
     }
 
@@ -180,9 +195,9 @@ final class Meldungen
             case 'meldung_leer':
                 return array('klasse' => 'fm-banner-warn', 'text' => \FM\Lang::t('site.msg_meldung_leer'));
             case 'meldung_quittieren_alle':
-                return array('klasse' => 'fm-banner-info', 'text' => \FM\Lang::t('site.msg_meldung_quittieren_alle', $anzahl));
+                return array('klasse' => 'fm-banner-info', 'text' => \FM\Lang::tAnzahl('site.msg_meldung_quittieren_alle', (int)$anzahl));
             case 'meldung_loeschen_alle':
-                return array('klasse' => 'fm-banner-info', 'text' => \FM\Lang::t('site.msg_meldung_loeschen_alle', $anzahl));
+                return array('klasse' => 'fm-banner-info', 'text' => \FM\Lang::tAnzahl('site.msg_meldung_loeschen_alle', (int)$anzahl));
             default:
                 return array('klasse' => '', 'text' => '');
         }
@@ -208,11 +223,22 @@ final class Meldungen
         $geraetOptionen = array();
         $raumOptionen = array();
         foreach ($meldungen as $e) {
-            $sevOptionen[(string)$e['sev']] = self::sevLabel((string)$e['sev']);
-            $quelleOptionen[(string)$e['src']] = self::quelleText((string)$e['src']);
+
+            if (!empty($e['quittiert'])) {
+                $sevOptionen['quittiert'] = \FM\Lang::t('site.meldung_quittiert');
+            } else {
+                $sevOptionen[(string)$e['sev']] = self::sevLabel((string)$e['sev']);
+            }
+
+            $quelleOptionen[self::quelleText((string)$e['src'])] = self::quelleText((string)$e['src']);
             $geraetOptionen[(int)$e['msno']] = self::geraetName((int)$e['msno'], $geraeteNamen);
             $raum = (isset($e['room']) && $e['room'] !== null && $e['room'] !== '') ? (string)$e['room'] : '-';
             $raumOptionen[$raum] = $raum;
+        }
+        if (isset($sevOptionen['quittiert'])) {
+            $q = $sevOptionen['quittiert'];
+            unset($sevOptionen['quittiert']);
+            $sevOptionen['quittiert'] = $q;
         }
 
         echo '<div class="fm-filter-block" data-filter-target="meldungen-tabelle">' . "\n";
@@ -223,7 +249,7 @@ final class Meldungen
         echo self::filterAuswahl('raum', \FM\Lang::t('site.spalte_raum'), $raumOptionen, \FM\Lang::t('common.alle'));
         echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="auswahl" '
             . 'aria-label="' . Layout::esc(\FM\Lang::t('site.filter_zuruecksetzen')) . '" '
-            . 'title="' . Layout::esc(\FM\Lang::t('site.filter_zuruecksetzen')) . '">&#8634;</button>' . "\n";
+            . 'title="' . Layout::esc(\FM\Lang::t('site.filter_zuruecksetzen')) . '">' . Layout::iconZuruecksetzen() . '</button>' . "\n";
         echo '</div>' . "\n";
         echo '<div class="fm-form-row fm-filter-suche-zeile">' . "\n";
         echo '<label class="fm-form-label fm-filter-suche-feld"><span class="fm-form-label-text">'
@@ -232,7 +258,7 @@ final class Meldungen
             . 'placeholder="' . Layout::esc(\FM\Lang::t('site.filter_suche_platzhalter')) . '"></span></label>' . "\n";
         echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="suche" '
             . 'aria-label="' . Layout::esc(\FM\Lang::t('site.filter_suche_zuruecksetzen')) . '" '
-            . 'title="' . Layout::esc(\FM\Lang::t('site.filter_suche_zuruecksetzen')) . '">&#8634;</button>' . "\n";
+            . 'title="' . Layout::esc(\FM\Lang::t('site.filter_suche_zuruecksetzen')) . '">' . Layout::iconZuruecksetzen() . '</button>' . "\n";
         echo '</div>' . "\n";
         echo '</div>' . "\n";
 
@@ -285,9 +311,9 @@ final class Meldungen
             $istQuittiert = !empty($e['quittiert']);
             $titelTeile = self::titelTeile((string)$e['msg']);
 
-            echo '<tr class="' . self::sevRowKlasse((string)$e['sev']) . '"'
-                . ' data-sev="' . Layout::esc((string)$e['sev']) . '"'
-                . ' data-quelle="' . Layout::esc((string)$e['src']) . '"'
+            echo '<tr class="' . self::sevRowKlasse((string)$e['sev']) . ($istQuittiert ? ' fm-meldung-quittiert' : '') . '"'
+                . ' data-sev="' . Layout::esc($istQuittiert ? 'quittiert' : (string)$e['sev']) . '"'
+                . ' data-quelle="' . Layout::esc(self::quelleText((string)$e['src'])) . '"'
                 . ' data-geraet="' . Layout::esc((string)(int)$e['msno']) . '"'
                 . ' data-raum="' . Layout::esc($raum) . '"'
                 . ' data-msg-titel="' . Layout::esc($titelTeile['titel']) . '"'
@@ -301,8 +327,10 @@ final class Meldungen
                 . ' data-quelle-text="' . Layout::esc(self::quelleText((string)$e['src'])) . '">';
             echo '<td class="fm-col-zeitpunkt">' . Layout::zeit((int)$e['ts']) . '</td>';
             echo '<td class="fm-col-zuletzt">' . Layout::zeit($letzteSeen) . '</td>';
-            echo '<td class="fm-col-schwere"><span class="fm-badge ' . self::sevBadgeKlasse((string)$e['sev']) . '">'
-                . Layout::esc(self::sevLabel((string)$e['sev'])) . '</span></td>';
+            echo '<td class="fm-col-schwere">' . ($istQuittiert
+                ? '<span class="fm-badge fm-badge-off">' . Layout::esc(\FM\Lang::t('site.meldung_quittiert')) . '</span>'
+                : '<span class="fm-badge ' . self::sevBadgeKlasse((string)$e['sev']) . '">' . Layout::esc(self::sevLabel((string)$e['sev'])) . '</span>')
+                . '</td>';
             echo '<td class="fm-col-quelle">' . Layout::esc(self::quelleText((string)$e['src'])) . '</td>';
             echo '<td class="fm-col-geraet">' . Layout::esc($geraetName) . '</td>';
             echo '<td class="fm-col-raum">' . Layout::esc($raum) . '</td>';

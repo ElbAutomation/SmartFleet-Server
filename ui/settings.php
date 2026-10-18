@@ -1209,7 +1209,7 @@ function settings_mail_config_speichern(
         'from'      => isset($eingabe['from']) ? trim((string)$eingabe['from']) : '',
         'weg'       => $weg,
         'smtp_host' => $neuerHost,
-        'smtp_port' => isset($eingabe['smtp_port']) && is_numeric($eingabe['smtp_port']) ? (int)$eingabe['smtp_port'] : 25,
+        'smtp_port' => isset($eingabe['smtp_port']) && is_numeric($eingabe['smtp_port']) ? (int)$eingabe['smtp_port'] : 587,
         'smtp_user' => $neuerUser,
         'smtp_pass' => $passwort,
         'smtp_verschluesselung' => $vers,
@@ -1878,10 +1878,10 @@ function settings_nutzer_neu_popup(string $csrf, array $rollenAuswahl, ?array $f
     if (count($rollenAuswahl) > 2) {
         $rolle .= '<div id="fm-na-standort-rollen" class="fm-standort-rollen-box" hidden>' . "\n"
             . '<div id="fm-na-standort-zeilen"></div>' . "\n"
-            . '<label class="fm-form-label"><span class="fm-form-label-text fm-nb-standort-zeile-label">' . FM\Ui\Layout::iconPfeilRechts()
+            . '<label class="fm-form-label"><span class="fm-form-label-text fm-nb-standort-zeile-label">' . FM\Ui\Popup::icon('pin')
             . $esc(FM\Lang::t('einstellungen.nutzer.standort_hinzufuegen_label')) . '</span>'
             . '<span class="fm-form-control fm-nb-standort-suche-feld">'
-            . '<input type="text" id="fm-na-standort-suche" autocomplete="off" placeholder="'
+            . '<input type="text" id="fm-na-standort-suche" autocomplete="off" data-weitere="' . $esc(FM\Lang::t('einstellungen.nutzer.standort_weitere')) . '" placeholder="'
             . $esc(FM\Lang::t('einstellungen.nutzer.standort_hinzufuegen_platzhalter')) . '">'
             . '<div id="fm-na-standort-vorschlaege" class="fm-nb-standort-vorschlaege" hidden></div>'
             . '</span></label>' . "\n" . '</div>' . "\n";
@@ -2137,9 +2137,12 @@ function settings_seite_rendern(
     echo '<div class="fm-card-title">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.titel')) . '</div>' . "\n";
 
     $banner = settings_msg_banner($msg);
+
+    echo '<div id="fm-meldung-oben" class="fm-meldung-oben">';
     if ($banner['text'] !== '') {
-        echo '<div class="fm-banner ' . $banner['klasse'] . '">' . FM\Ui\Layout::esc($banner['text']) . '</div>' . "\n";
+        echo '<div class="fm-banner ' . $banner['klasse'] . '">' . FM\Ui\Layout::esc($banner['text']) . '</div>';
     }
+    echo '</div>' . "\n";
 
     if ($einmalig !== null && $einmalig['art'] === 'bereitstellungscode') {
 
@@ -2276,7 +2279,9 @@ function settings_seite_rendern(
                 echo '<input type="hidden" name="aktion" value="bereitstellungscode_loeschen">' . "\n";
                 echo '<input type="hidden" name="csrf" value="' . FM\Ui\Layout::esc($csrf) . '">' . "\n";
                 echo '<input type="hidden" name="token_hash" value="' . FM\Ui\Layout::esc((string)$oc['token_hash']) . '">' . "\n";
+
                 echo '<button type="submit" class="fm-btn-icon fm-btn-icon-danger" title="' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.loeschen')) . '" '
+                    . 'data-pop-bestaetigen="fm-code-loeschen-modal" data-pop-bestaetigen-name="' . FM\Ui\Layout::esc((string)$oc['site_name']) . '" '
                     . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.code_loeschen_aria')) . '">'
                     . FM\Ui\Layout::iconTrash() . '</button>' . "\n";
                 echo '</form>' . "\n";
@@ -2287,6 +2292,14 @@ function settings_seite_rendern(
                 echo '<tr><td colspan="5">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.keine_codes')) . '</td></tr>' . "\n";
             }
             echo '</tbody></table>' . "\n";
+            if (!empty($offeneCodes)) {
+                echo FM\Ui\Popup::loeschabfrage('fm-code-loeschen-modal', array(
+                    'titel'  => FM\Lang::t('einstellungen.standort.code_loeschen_aria'),
+                    'frage'  => FM\Lang::t('loeschen.frage_code'),
+                    'folgen' => array('koppeln' => FM\Lang::t('loeschen.folge_code_koppeln')),
+                    'knopf'  => FM\Lang::t('einstellungen.gemeinsam.loeschen'),
+                ));
+            }
         }
 
         echo '<h3 class="fm-titel-abstand">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.vorhandene_titel')) . '</h3>' . "\n";
@@ -2302,7 +2315,7 @@ function settings_seite_rendern(
             echo '<div class="fm-form-row fm-filter-zeile">' . "\n";
             echo settings_filter_auswahl('status', FM\Lang::t('einstellungen.gemeinsam.status'), $statusOptionenStandort, $alleWortStandort);
             echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="auswahl" '
-                . 'aria-label="' . $filterZuruecksetzenAriaStandort . '" title="' . $filterZuruecksetzenAriaStandort . '">&#8634;</button>' . "\n";
+                . 'aria-label="' . $filterZuruecksetzenAriaStandort . '" title="' . $filterZuruecksetzenAriaStandort . '">' . FM\Ui\Layout::iconZuruecksetzen() . '</button>' . "\n";
             echo '</div>' . "\n";
             echo '<div class="fm-form-row fm-filter-suche-zeile">' . "\n";
             echo '<label class="fm-form-label fm-filter-suche-feld"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.suche_label')) . '</span>' . "\n";
@@ -2310,7 +2323,7 @@ function settings_seite_rendern(
                 . 'placeholder="' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.suche_platzhalter')) . '"></span></label>' . "\n";
             $sucheZuruecksetzenAriaStandort = FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.suche_zuruecksetzen_aria'));
             echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="suche" '
-                . 'aria-label="' . $sucheZuruecksetzenAriaStandort . '" title="' . $sucheZuruecksetzenAriaStandort . '">&#8634;</button>' . "\n";
+                . 'aria-label="' . $sucheZuruecksetzenAriaStandort . '" title="' . $sucheZuruecksetzenAriaStandort . '">' . FM\Ui\Layout::iconZuruecksetzen() . '</button>' . "\n";
             echo '</div>' . "\n";
             echo '</div>' . "\n";
 
@@ -2471,7 +2484,7 @@ function settings_seite_rendern(
         echo settings_filter_auswahl('status', FM\Lang::t('einstellungen.gemeinsam.status'), $statusOptionen, $alleWort);
         echo settings_filter_auswahl('mfa', FM\Lang::t('einstellungen.nutzer.zweiter_faktor_spalte'), $mfaOptionen, $alleWort);
         echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="auswahl" '
-            . 'aria-label="' . $filterZuruecksetzenAria . '" title="' . $filterZuruecksetzenAria . '">&#8634;</button>' . "\n";
+            . 'aria-label="' . $filterZuruecksetzenAria . '" title="' . $filterZuruecksetzenAria . '">' . FM\Ui\Layout::iconZuruecksetzen() . '</button>' . "\n";
         echo '</div>' . "\n";
         echo '<div class="fm-form-row fm-filter-suche-zeile">' . "\n";
         echo '<label class="fm-form-label fm-filter-suche-feld"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.suche_label')) . '</span>' . "\n";
@@ -2479,7 +2492,7 @@ function settings_seite_rendern(
             . 'placeholder="' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.suche_platzhalter')) . '"></span></label>' . "\n";
         $sucheZuruecksetzenAria = FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.suche_zuruecksetzen_aria'));
         echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="suche" '
-            . 'aria-label="' . $sucheZuruecksetzenAria . '" title="' . $sucheZuruecksetzenAria . '">&#8634;</button>' . "\n";
+            . 'aria-label="' . $sucheZuruecksetzenAria . '" title="' . $sucheZuruecksetzenAria . '">' . FM\Ui\Layout::iconZuruecksetzen() . '</button>' . "\n";
         echo '</div>' . "\n";
         echo '</div>' . "\n";
 
@@ -2497,7 +2510,8 @@ function settings_seite_rendern(
                 . '</script>' . "\n";
 
             echo '<template id="fm-nb-icon-entfernen">' . FM\Ui\Layout::iconTrash() . '</template>' . "\n";
-            echo '<template id="fm-nb-icon-zugehoerigkeit">' . FM\Ui\Layout::iconPfeilRechts() . '</template>' . "\n";
+
+            echo '<template id="fm-nb-icon-zugehoerigkeit">' . FM\Ui\Popup::icon('pin') . '</template>' . "\n";
         }
 
         echo '<table class="fm-table" id="nutzer-tabelle"><thead><tr>'
@@ -2507,6 +2521,11 @@ function settings_seite_rendern(
             . '<th class="fm-col-status">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.status')) . '</th>'
             . '<th class="fm-col-mfa">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.zweiter_faktor_spalte')) . '</th>'
             . '<th data-nosort>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.aktionen')) . '</th></tr></thead><tbody>' . "\n";
+
+        $standortNamenNutzer = array();
+        foreach ($standorteListe as $stN) {
+            $standortNamenNutzer[(string)$stN['id']] = (string)$stN['name'];
+        }
         foreach ($nutzerListe as $n) {
             $uid = (int)$n['id'];
             $istSelbst = ($uid === $eigeneId);
@@ -2518,15 +2537,30 @@ function settings_seite_rendern(
             $mfa = (string)$n['mfa_typ'];
             $mfaFilterWert = ($mfa !== '') ? $mfa : 'aus';
 
-            echo '<tr class="' . ($nAktiv ? '' : 'fm-row-error') . '" data-rolle="' . FM\Ui\Layout::esc($nRolle)
+            $nZuordnung = (isset($n['rolle_modus']) && $n['rolle_modus'] === 'pro_standort' && isset($n['_standort_rollen']) && is_array($n['_standort_rollen']))
+                ? $n['_standort_rollen'] : null;
+            $nRolleFilter = $nRolle;
+            $nRolleZelle = FM\Ui\Layout::esc(isset($rollenLabels[$nRolle]) ? $rollenLabels[$nRolle] : $nRolle);
+            if ($nZuordnung !== null) {
+                $nRolleFilter = implode('|', array_values(array_unique(array_values($nZuordnung))));
+                $nTipp = array();
+                foreach ($nZuordnung as $zSite => $zRolle) {
+                    $nTipp[] = (isset($standortNamenNutzer[$zSite]) ? $standortNamenNutzer[$zSite] : $zSite) . ': '
+                        . (isset($rollenLabels[$zRolle]) ? $rollenLabels[$zRolle] : $zRolle);
+                }
+                $nRolleZelle = '<span class="fm-badge fm-badge-ok" title="' . FM\Ui\Layout::esc(implode(' · ', $nTipp)) . '">'
+                    . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.rolle_pro_standort_n', count($nZuordnung))) . '</span>';
+            }
+            echo '<tr class="' . ($nAktiv ? '' : 'fm-row-error') . '" data-rolle="' . FM\Ui\Layout::esc($nRolleFilter)
                 . '" data-status="' . FM\Ui\Layout::esc($nState) . '" data-mfa="' . FM\Ui\Layout::esc($mfaFilterWert) . '">';
             echo '<td>' . FM\Ui\Layout::esc($nName !== '' ? $nName : '-') . '</td>';
             echo '<td class="fm-col-email">' . FM\Ui\Layout::esc((string)$n['email']) . '</td>';
-            echo '<td class="fm-col-rolle">' . FM\Ui\Layout::esc(isset($rollenLabels[$nRolle]) ? $rollenLabels[$nRolle] : $nRolle) . '</td>';
+            echo '<td class="fm-col-rolle">' . $nRolleZelle . '</td>';
             $nStatusWort = $nAktiv ? $aktivWort : $deaktiviertWort;
             echo '<td class="fm-col-status"><span class="fm-status-punkt" data-status="' . ($nAktiv ? 'aktiv' : 'inaktiv') . '"'
                 . ' role="img" aria-label="' . FM\Ui\Layout::esc($nStatusWort) . '" title="' . FM\Ui\Layout::esc($nStatusWort) . '"></span></td>';
-            echo '<td class="fm-col-mfa">' . FM\Ui\Layout::esc($mfa !== '' ? $mfa : $ausWort) . '</td>';
+
+            echo '<td class="fm-col-mfa">' . FM\Ui\Layout::esc(isset($mfaOptionen[$mfaFilterWert]) ? $mfaOptionen[$mfaFilterWert] : $mfa) . '</td>';
 
             echo '<td>';
             if ($istInhaber && $istSelbst) {
@@ -2609,10 +2643,10 @@ function settings_seite_rendern(
 
                 $rolle .= '<div id="fm-nb-standort-rollen" class="fm-standort-rollen-box" hidden>' . "\n"
                     . '<div id="fm-nb-standort-zeilen"></div>' . "\n"
-                    . '<label class="fm-form-label"><span class="fm-form-label-text fm-nb-standort-zeile-label">' . FM\Ui\Layout::iconPfeilRechts()
+                    . '<label class="fm-form-label"><span class="fm-form-label-text fm-nb-standort-zeile-label">' . FM\Ui\Popup::icon('pin')
                     . $esc(FM\Lang::t('einstellungen.nutzer.standort_hinzufuegen_label')) . '</span>'
                     . '<span class="fm-form-control fm-nb-standort-suche-feld">'
-                    . '<input type="text" id="fm-nb-standort-suche" autocomplete="off" placeholder="'
+                    . '<input type="text" id="fm-nb-standort-suche" autocomplete="off" data-weitere="' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.standort_weitere')) . '" placeholder="'
                     . $esc(FM\Lang::t('einstellungen.nutzer.standort_hinzufuegen_platzhalter')) . '">'
                     . '<div id="fm-nb-standort-vorschlaege" class="fm-nb-standort-vorschlaege" hidden></div>'
                     . '</span></label>' . "\n" . '</div>' . "\n";
@@ -2906,7 +2940,10 @@ function settings_seite_rendern(
                            . '</td></tr>' . "\n";
                     }
 
-                    echo '<tr><td>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.gueltig_bis_label')) . '</td><td>' . FM\Ui\Layout::zeit((int)$ca['exp'], 'date') . '</td></tr>' . "\n";
+                    $lizenzBis = (int)$ca['exp'] >= 253370764800
+                        ? FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.unbefristet'))
+                        : FM\Ui\Layout::zeit((int)$ca['exp'], 'date');
+                    echo '<tr><td>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.gueltig_bis_label')) . '</td><td>' . $lizenzBis . '</td></tr>' . "\n";
 
                     $updBis = (isset($ca['upd']) && (is_int($ca['upd']) || is_float($ca['upd']))) ? (int)$ca['upd'] : null;
                     echo '<tr><td>' . FM\Ui\Layout::esc(FM\Lang::t('update.lizenz_bis')) . '</td><td>'
@@ -3069,9 +3106,10 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
             case 'nutzer_bearbeiten':
                 $standortRollenPost = array();
                 if (isset($_POST['standort_rolle']) && is_array($_POST['standort_rolle'])) {
-                    foreach ($_POST['standort_rolle'] as $sid => $rolleWert) {
-                        if (is_string($sid) && is_string($rolleWert) && $rolleWert !== '') {
-                            $standortRollenPost[$sid] = $rolleWert;
+
+                    foreach ($_POST['standort_rolle'] as $siteIdPost => $rolleWert) {
+                        if (is_string($siteIdPost) && is_string($rolleWert) && $rolleWert !== '') {
+                            $standortRollenPost[$siteIdPost] = $rolleWert;
                         }
                     }
                 }

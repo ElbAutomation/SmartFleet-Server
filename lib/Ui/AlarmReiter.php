@@ -19,7 +19,7 @@ final class AlarmReiter
     const TEXTE = array(
         'neu_titel', 'bearbeiten_titel', 'duplizieren_titel', 'kopie',
         'bearbeiten', 'duplizieren', 'loeschen', 'aktiv_schalten',
-        'zustand_ausgeloest', 'zustand_ausgeloest_mehr', 'zustand_prueft', 'zustand_zuletzt', 'zustand_ok',
+        'zustand_ausgeloest', 'zustand_ausgeloest_mehr', 'zustand_prueft', 'zustand_zuletzt', 'zustand_ok', 'filter_aus',
         'eingeschaltet', 'ausgeschaltet', 'gespeichert', 'geloescht', 'vorgaben_gespeichert',
         'grenze_hinweis', 'standortvorgabe', 'sofort', 'minuten', 'nie', 'stunden', 'keine_ruhe', 'stunden_kurz',
         'op_eq', 'op_ne', 'op_gt', 'op_lt', 'op_ge', 'op_le', 'op_getrennt',
@@ -121,14 +121,14 @@ final class AlarmReiter
         ), \FM\Lang::t('common.alle'));
         $html .= '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="auswahl" '
             . 'aria-label="' . $t('site.filter_zuruecksetzen') . '" title="' . $t('site.filter_zuruecksetzen') . '">'
-            . Layout::iconUndo() . '</button>' . "\n";
+            . Layout::iconZuruecksetzen() . '</button>' . "\n";
         $html .= '</div>' . "\n";
         $html .= '<div class="fm-form-row fm-filter-suche-zeile">' . "\n";
         $html .= '<label class="fm-form-label fm-filter-suche-feld"><span class="fm-form-label-text">' . $t('site.filter_suche') . '</span>'
             . '<span class="fm-form-control"><input type="search" data-filter="suche" placeholder="' . $t('alarm.suche_platzhalter') . '"></span></label>' . "\n";
         $html .= '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="suche" '
-            . 'aria-label="' . $t('site.filter_zuruecksetzen') . '" title="' . $t('site.filter_zuruecksetzen') . '">'
-            . Layout::iconUndo() . '</button>' . "\n";
+            . 'aria-label="' . $t('site.filter_suche_zuruecksetzen') . '" title="' . $t('site.filter_suche_zuruecksetzen') . '">'
+            . Layout::iconZuruecksetzen() . '</button>' . "\n";
         $html .= '</div>' . "\n";
         $html .= '</div>' . "\n";
 

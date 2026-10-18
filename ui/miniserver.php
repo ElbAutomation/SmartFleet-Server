@@ -1109,8 +1109,9 @@ function ms_geraet_seite_rendern(
     if ($tab !== 'uebersicht') {
         $breadcrumb[] = array('label' => $reiter[$tab]);
     }
+
     echo FM\Ui\Layout::head(
-        FM\Lang::t('ms.geraet_seite_titel', $geraet['name']), 'miniserver', $user, '', $breadcrumb, false,
+        FM\Lang::t('ms.geraet_seite_titel', $geraet['name']), (int)$geraet['msno'] === 0 ? 'gateways' : 'miniserver', $user, '', $breadcrumb, false,
         $kontoFlash, $remoteSupportAktiv, $securityCfg, false, $elementBanner
     );
 
@@ -1144,9 +1145,12 @@ function ms_geraet_seite_rendern(
     if ($banner['text'] === '') {
         $banner = FM\Ui\Auftraege::banner($msg);
     }
+
+    echo '<div id="fm-meldung-oben" class="fm-meldung-oben">';
     if ($banner['text'] !== '') {
-        echo '<div class="fm-banner ' . $banner['klasse'] . '">' . FM\Ui\Layout::esc($banner['text']) . '</div>' . "\n";
+        echo '<div class="fm-banner ' . $banner['klasse'] . '">' . FM\Ui\Layout::esc($banner['text']) . '</div>';
     }
+    echo '</div>' . "\n";
 
     echo '<div class="fm-tabs">' . "\n";
     foreach ($reiter as $key => $label) {
@@ -1384,6 +1388,8 @@ if (!defined('FM_UI_TESTMODUS')) {
         $msg  = $flash['msg'];
 
         $msgAnzahl = $flash['n'];
+
+        FM\Ui\Projekt::$hochgeladenName = $flash['name'];
 
         $art = 'system';
         $aktivRoh = FM\ChartFreigabe::aktiveZiele($pdo, $geraet['site_id'], (int)$geraet['msno'], $art);

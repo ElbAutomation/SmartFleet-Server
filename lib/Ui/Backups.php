@@ -62,7 +62,7 @@ final class Backups
         );
         echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="auswahl" '
             . 'aria-label="' . Layout::esc(\FM\Lang::t('site.filter_zuruecksetzen')) . '" '
-            . 'title="' . Layout::esc(\FM\Lang::t('site.filter_zuruecksetzen')) . '">&#8634;</button>' . "\n";
+            . 'title="' . Layout::esc(\FM\Lang::t('site.filter_zuruecksetzen')) . '">' . Layout::iconZuruecksetzen() . '</button>' . "\n";
         echo '</div>' . "\n";
         echo '<div class="fm-form-row fm-filter-suche-zeile">' . "\n";
         echo '<label class="fm-form-label fm-filter-suche-feld"><span class="fm-form-label-text">'
@@ -71,7 +71,7 @@ final class Backups
             . 'placeholder="' . Layout::esc(\FM\Lang::t('site.backups_filter_suche_platzhalter')) . '"></span></label>' . "\n";
         echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="suche" '
             . 'aria-label="' . Layout::esc(\FM\Lang::t('site.filter_suche_zuruecksetzen')) . '" '
-            . 'title="' . Layout::esc(\FM\Lang::t('site.filter_suche_zuruecksetzen')) . '">&#8634;</button>' . "\n";
+            . 'title="' . Layout::esc(\FM\Lang::t('site.filter_suche_zuruecksetzen')) . '">' . Layout::iconZuruecksetzen() . '</button>' . "\n";
         echo '</div>' . "\n";
         echo '</div>' . "\n";
 

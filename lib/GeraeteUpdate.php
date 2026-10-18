@@ -13,11 +13,12 @@ use PDO;
 require_once __DIR__ . '/Version.php';
 require_once __DIR__ . '/ReleaseKey.php';
 require_once __DIR__ . '/UpdatePlaner.php';
+require_once __DIR__ . '/Lizenz.php';
 
 final class GeraeteUpdate
 {
     const INDEX = 'https://smartfleetmanager.de/downloads/gateway/index.txt';
-    const MAX_IMAGE = 1966080;
+    const MAX_IMAGE = 6291456;
 
     const VORGABE_FENSTER = '22:00-04:00';
 
@@ -90,8 +91,16 @@ final class GeraeteUpdate
         return array('auto' => $auto, 'fenster' => $f, 'gesperrt_auto' => $gesperrtAuto, 'gesperrt_fenster' => $gesperrtF);
     }
 
+    public static function lizenz(PDO $pdo): bool
+    {
+        return Lizenz::hat(Lizenz::stufeDesPartners($pdo), 'maintenance');
+    }
+
     public static function speichern(PDO $pdo, array $cfg, bool $auto, string $fensterUtc): array
     {
+        if (!self::lizenz($pdo)) {
+            return array('ok' => false, 'code' => 'lizenz');
+        }
         $e = self::einstellungen($pdo, $cfg);
         $f = null;
         if (!$e['gesperrt_fenster']) {
@@ -114,13 +123,15 @@ final class GeraeteUpdate
     {
         $e = self::einstellungen($pdo, $cfg);
         return array('auto' => $e['auto'], 'fenster' => Update\Fenster::text($e['fenster']),
-            'gesperrt_auto' => $e['gesperrt_auto'], 'gesperrt_fenster' => $e['gesperrt_fenster']);
+            'gesperrt_auto' => $e['gesperrt_auto'], 'gesperrt_fenster' => $e['gesperrt_fenster'],
+            'lizenz' => self::lizenz($pdo));
     }
 
     public static function desiredBlock(PDO $pdo, array $cfg): array
     {
         $e = self::einstellungen($pdo, $cfg);
-        return array('auto' => $e['auto'], 'fenster_utc' => array($e['fenster']['von'], $e['fenster']['bis']));
+
+        return array('auto' => $e['auto'] && self::lizenz($pdo), 'fenster_utc' => array($e['fenster']['von'], $e['fenster']['bis']));
     }
 
     public static function indexAktualisieren(PDO $pdo, array $cfg, int $now, ?callable $holen = null, ?string $pub32 = null): ?array

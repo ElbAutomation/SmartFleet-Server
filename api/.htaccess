@@ -20,6 +20,6 @@
 Require all denied
 Options -Indexes
 
-<FilesMatch "^(hello|enroll|sync|chunk|complete|init|katalog)\.php$">
+<FilesMatch "^(hello|enroll|sync|rpc|gwpaket|chunk|complete|init|katalog)\.php$">
     Require all granted
 </FilesMatch>

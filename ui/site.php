@@ -188,10 +188,10 @@ function site_ms_gruende_tooltip(string $zustand, ?int $alterS, bool $reachable,
         $texte[] = FM\Lang::t('site.grund_nicht_erreichbar');
     }
     if ($fehlerN > 0) {
-        $texte[] = FM\Lang::t('fleet.grund_fehler', $fehlerN);
+        $texte[] = FM\Lang::tAnzahl('fleet.grund_fehler', (int)$fehlerN);
     }
     if ($warnN > 0) {
-        $texte[] = FM\Lang::t('fleet.grund_warn_meldung', $warnN);
+        $texte[] = FM\Lang::tAnzahl('fleet.grund_warn_meldung', (int)$warnN);
     }
     return implode("\n", $texte);
 }
@@ -248,6 +248,10 @@ function site_msg_banner(string $code, int $anzahl = 0): array
             return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_meldungen_retention_gespeichert'));
         case 'retention_ungueltig':
             return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_retention_ungueltig'));
+        case 'retention_reihenfolge':
+            return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_retention_reihenfolge'));
+        case 'retention_zu_lang':
+            return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_retention_zu_lang', FM\Metrics::RETENTION_MAX_TAGE));
         case 'storage_gespeichert':
             return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_storage_gespeichert'));
         case 'storage_ungueltig':
@@ -331,6 +335,18 @@ function site_gateways_verwaltung_html(array $gateways, string $siteId, string $
     $aria = array('b' => $esc(FM\Lang::t('einstellungen.gemeinsam.bearbeiten')), 'l' => $esc(FM\Lang::t('einstellungen.gemeinsam.loeschen')));
 
     $h = '<h3 class="fm-tabellen-titel fm-gateways-kopf">' . $esc(FM\Lang::t('site.h3_gateway_verwaltung')) . '</h3>' . "\n";
+
+    if (count($gateways) > 5) {
+        $h .= '<div class="fm-filter-block" data-filter-target="gw-verwaltung-tabelle">' . "\n"
+            . '<div class="fm-form-row fm-filter-suche-zeile">' . "\n"
+            . '<label class="fm-form-label fm-filter-suche-feld"><span class="fm-form-label-text">' . $esc(FM\Lang::t('site.filter_suche')) . '</span>'
+            . '<span class="fm-form-control"><input type="search" data-filter="suche" placeholder="'
+            . $esc(FM\Lang::t('site.gw_verwaltung_suche_platzhalter')) . '"></span></label>' . "\n"
+            . '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="suche" '
+            . 'aria-label="' . $esc(FM\Lang::t('site.filter_suche_zuruecksetzen')) . '" title="' . $esc(FM\Lang::t('site.filter_suche_zuruecksetzen')) . '">'
+            . FM\Ui\Layout::iconZuruecksetzen() . '</button>' . "\n"
+            . '</div>' . "\n" . '</div>' . "\n";
+    }
     $h .= '<table class="fm-table" id="gw-verwaltung-tabelle"><thead><tr>'
         . '<th class="fm-col-geraet">' . $esc(FM\Lang::t('site.spalte_gateway')) . '</th>'
         . '<th class="fm-col-typ">' . $esc(FM\Lang::t('site.spalte_typ')) . '</th>'
@@ -515,12 +531,17 @@ function site_seite_rendern(
     }
     echo '</div>' . "\n";
     echo '<p>' . FM\Lang::t('common.zuletzt_gesehen') . ': ' . FM\Ui\Layout::esc(site_alter_text($site['alter_s']))
-        . ' &middot; ' . FM\Lang::t('common.label_zustand') . ': ' . FM\Ui\Layout::esc($site['state']) . '</p>' . "\n";
+        . ' &middot; ' . FM\Lang::t('common.label_zustand') . ': '
+        . FM\Ui\Layout::esc(FM\Lang::t((string)$site['state'] === 'active' ? 'einstellungen.gemeinsam.aktiv' : 'einstellungen.gemeinsam.deaktiviert'))
+        . '</p>' . "\n";
 
     $banner = site_msg_banner($msg, $msgAnzahl);
+
+    echo '<div id="fm-meldung-oben" class="fm-meldung-oben">';
     if ($banner['text'] !== '') {
-        echo '<div class="fm-banner ' . $banner['klasse'] . '">' . FM\Ui\Layout::esc($banner['text']) . '</div>' . "\n";
+        echo '<div class="fm-banner ' . $banner['klasse'] . '">' . FM\Ui\Layout::esc($banner['text']) . '</div>';
     }
+    echo '</div>' . "\n";
 
     echo '<div class="fm-tabs">' . "\n";
     foreach ($reiter as $key => $label) {
@@ -846,7 +867,7 @@ function site_seite_rendern(
         );
         echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="auswahl" '
             . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('site.filter_zuruecksetzen')) . '" '
-            . 'title="' . FM\Ui\Layout::esc(FM\Lang::t('site.filter_zuruecksetzen')) . '">&#8634;</button>' . "\n";
+            . 'title="' . FM\Ui\Layout::esc(FM\Lang::t('site.filter_zuruecksetzen')) . '">' . FM\Ui\Layout::iconZuruecksetzen() . '</button>' . "\n";
         echo '</div>' . "\n";
         echo '<div class="fm-form-row fm-filter-suche-zeile">' . "\n";
         echo '<label class="fm-form-label fm-filter-suche-feld"><span class="fm-form-label-text">'
@@ -855,7 +876,7 @@ function site_seite_rendern(
             . 'placeholder="' . FM\Ui\Layout::esc(FM\Lang::t('site.ms_verwaltung_suche_platzhalter')) . '"></span></label>' . "\n";
         echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="suche" '
             . 'aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('site.filter_suche_zuruecksetzen')) . '" '
-            . 'title="' . FM\Ui\Layout::esc(FM\Lang::t('site.filter_suche_zuruecksetzen')) . '">&#8634;</button>' . "\n";
+            . 'title="' . FM\Ui\Layout::esc(FM\Lang::t('site.filter_suche_zuruecksetzen')) . '">' . FM\Ui\Layout::iconZuruecksetzen() . '</button>' . "\n";
         echo '</div>' . "\n";
         echo '</div>' . "\n";
 
@@ -996,10 +1017,10 @@ function site_seite_rendern(
         echo '<input type="hidden" name="site" value="' . FM\Ui\Layout::esc($site['id']) . '">' . "\n";
         echo '<input type="hidden" name="csrf" value="' . FM\Ui\Layout::esc($csrf) . '">' . "\n";
         echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('site.retention_label_fein')) . '</span>'
-            . '<span class="fm-form-control"><input type="number" class="fm-input-tage" name="retention_tage_fein" min="1" required value="'
+            . '<span class="fm-form-control"><input type="number" class="fm-input-tage" name="retention_tage_fein" min="1" max="' . FM\Metrics::RETENTION_MAX_TAGE . '" required value="'
             . (int)round($retention[300] / 86400) . '"><span class="fm-input-einheit">' . FM\Ui\Layout::esc(FM\Lang::t('site.einheit_tage_kurz')) . '</span></span></label>' . "\n";
         echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('site.retention_label_grob')) . '</span>'
-            . '<span class="fm-form-control"><input type="number" class="fm-input-tage" name="retention_tage_grob" min="1" required value="'
+            . '<span class="fm-form-control"><input type="number" class="fm-input-tage" name="retention_tage_grob" min="1" max="' . FM\Metrics::RETENTION_MAX_TAGE . '" required value="'
             . (int)round($retention[3600] / 86400) . '"><span class="fm-input-einheit">' . FM\Ui\Layout::esc(FM\Lang::t('site.einheit_tage_kurz')) . '</span></span></label>' . "\n";
         echo '<button type="submit" class="fm-btn">' . FM\Ui\Layout::esc(FM\Lang::t('kopf.speichern')) . '</button>' . "\n";
         echo '</form>' . "\n";

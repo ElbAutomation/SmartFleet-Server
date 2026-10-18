@@ -76,6 +76,13 @@ if (!defined('FM_PROJEKT_CUSTOM_UPLOAD_TESTMODUS')) {
     $bs = new FM\BackupStore($cfg['storage_dir']);
 
     $r = projekt_custom_complete_entscheiden($pdo, $bs, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $in, $now);
+
+    if ($r['status'] === 200) {
+        FM\Session::setFlash($pdo, $sid, array(
+            'banner_msg' => 'projekt_custom_hochgeladen',
+            'banner_name' => isset($r['data']['anzeigename']) ? (string)$r['data']['anzeigename'] : '',
+        ));
+    }
     http_response_code($r['status']);
     echo json_encode($r['data']);
     exit;

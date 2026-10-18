@@ -327,6 +327,8 @@ final class Store
             'fm_schema_element', 'fm_schema',
 
             'fm_alarm_regel',
+
+            'fm_rpc', 'fm_rpc_sitzung',
         ) as $tabelle) {
             if ($tabelle === 'fm_alarm_regel') {
                 foreach (array('fm_alarm_zustand', 'fm_alarm_empfaenger') as $abh) {
@@ -654,6 +656,13 @@ final class Store
             ? $info['devicetree'] : null;
         $devicetreeAt = ($devicetree !== null) ? $now : null;
 
+        $lat = self::coordField($info['latitude'] ?? null, -90, 90);
+        $lon = self::coordField($info['longitude'] ?? null, -180, 180);
+        if ($lat === null || $lon === null || ($lat == 0.0 && $lon == 0.0)) {
+            $lat = null;
+            $lon = null;
+        }
+
         $st = $this->pdo->prepare(
             'INSERT INTO fm_miniserver '
             . '(site_id,msno,name,serial,mstype,firmware,project,location,latitude,longitude,controls,reachable,last_seen,devicetree,devicetree_at) '
@@ -674,8 +683,8 @@ final class Store
             self::strField($info['firmware'] ?? '', 32),
             self::strField($info['project'] ?? '', 190),
             self::strField($info['location'] ?? '', 190),
-            self::coordField($info['latitude'] ?? null, -90, 90),
-            self::coordField($info['longitude'] ?? null, -180, 180),
+            $lat,
+            $lon,
             (int)$controls,
             !empty($info['reachable']) ? 1 : 0,
             $now,

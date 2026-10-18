@@ -48,6 +48,8 @@ final class Metrics
         3600 => 691200,
     );
 
+    const RETENTION_MAX_TAGE = 3650;
+
     const ROLLUP_BATCH = 200;
 
     const META_PRUNE_CURSOR = 'metrics_prune_cursor';

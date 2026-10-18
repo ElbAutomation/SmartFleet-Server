@@ -55,7 +55,7 @@ final class ChartsAuswahl
         $t = function (string $k): string { return Layout::esc(\FM\Lang::t($k)); };
         $reset = function (string $ziel, string $key) use ($t): string {
             return '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-ch-reset="' . $ziel . '" '
-                . 'aria-label="' . $t($key) . '" title="' . $t($key) . '">&#8634;</button>' . "\n";
+                . 'aria-label="' . $t($key) . '" title="' . $t($key) . '">' . Layout::iconZuruecksetzen() . '</button>' . "\n";
         };
         $html  = '<div id="fm-charts-auswahl" class="fm-charts-auswahl"'
             . ' data-site="' . Layout::esc($siteId) . '"'
@@ -65,7 +65,7 @@ final class ChartsAuswahl
             . ' data-edit="' . ($darfAendern ? '1' : '0') . '"'
             . ' data-inhaber="' . ($istInhaber ? '1' : '0') . '"'
 
-            . ' data-icon-anfordern="' . Layout::esc('&#8634;') . '"'
+            . ' data-icon-anfordern="' . Layout::esc(Layout::iconZuruecksetzen()) . '"'
             . ' data-icon-warten="' . Layout::esc(Layout::iconSanduhr()) . '"'
             . ' data-texte="' . Layout::esc($json === false ? '{}' : $json) . '">' . "\n";
 

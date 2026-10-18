@@ -21,6 +21,16 @@ require_once __DIR__ . '/../Events.php';
 final class Site
 {
 
+    public static function rpcOffen(PDO $pdo, string $siteId, int $now): bool
+    {
+        require_once __DIR__ . '/../Rpc.php';
+        try {
+            return \FM\Rpc::offenAmStandort($pdo, $siteId, $now);
+        } catch (\PDOException $e) {
+            return false;
+        }
+    }
+
     const JOB_KATALOG = array(
         'ping'             => 'Lebenszeichen anfordern',
         'inventory_now'    => 'Inventar jetzt erheben',
@@ -112,7 +122,7 @@ final class Site
 
             'stumm_bis'     => isset($cfg[\FM\AlarmPruefung::STUMM_KEY]) ? (int)$cfg[\FM\AlarmPruefung::STUMM_KEY] : 0,
 
-            'tunnel_offen'  => Events::tunnelOffen($pdo, $siteId),
+            'tunnel_offen'  => Events::tunnelOffen($pdo, $siteId) || self::rpcOffen($pdo, $siteId, time()),
 
             'schwere_je_msno' => Events::schwereJeMsno($pdo, $siteId),
 

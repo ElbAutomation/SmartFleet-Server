@@ -471,6 +471,14 @@
 
         var gridEl = wurzel.querySelector('[data-db="grid"]');
         if (!gridEl || !global.GridStack) { return; }
+        // "Noch keine Kacheln" schreibt der Server; nach dem Hinzufuegen
+        // (oder Entfernen der letzten) folgt er dem Raster.
+        var leerHinweis = wurzel.querySelector('[data-db="leer"]');
+        if (leerHinweis && global.MutationObserver) {
+            new global.MutationObserver(function () {
+                leerHinweis.hidden = !!gridEl.querySelector('.grid-stack-item');
+            }).observe(gridEl, { childList: true });
+        }
         var grid = global.GridStack.init({
             column: spalten,
             cellHeight: 80,

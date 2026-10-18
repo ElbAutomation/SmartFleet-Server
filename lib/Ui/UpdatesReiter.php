@@ -23,7 +23,7 @@ final class UpdatesReiter
         'update.code.signatur', 'update.code.nicht_neuer', 'update.code.stufe', 'update.code.php', 'update.code.laeuft',
         'update.code.groesse', 'update.code.offset', 'update.code.stueck', 'update.code.pruefsumme', 'update.code.upload',
         'update.code.fenster', 'update.code.nichts', 'update.code.rueckfall', 'update.code.sitzung',
-        'update.code.berechtigung', 'update.code.intern', 'update.code.rueckfall_offen', 'update.paket_version',
+        'update.code.berechtigung', 'update.code.intern', 'update.code.lizenz', 'update.code.rueckfall_offen', 'update.paket_version',
         'update.meldung_schliessen', 'update.pruefung_neu', 'update.pruefung_keine', 'update.code.pruefung',
         'update.code.gesperrt',
     );
@@ -135,7 +135,7 @@ final class UpdatesReiter
 
         $h .= '<hr>' . "\n" . '<h3>' . $t('update.auto_titel') . '</h3>' . "\n";
         if (!$d['maintenance']) {
-            $h .= '<p>' . $t('update.auto_lizenz') . '</p>' . "\n";
+            $h .= '<div class="fm-banner fm-banner-info">' . $t('update.auto_lizenz') . '</div>' . "\n";
         } elseif ($d['upd'] === null) {
             $h .= '<p>' . $t('update.auto_upd_fehlt') . '</p>' . "\n";
         } else {
@@ -184,6 +184,11 @@ final class UpdatesReiter
             $sperrF = !empty($g['gesperrt_fenster']) ? ' disabled' : '';
             $h .= '<hr>' . "\n" . '<h3>' . $t('geraeteupdate.titel') . '</h3>' . "\n";
             $h .= '<p>' . $t('geraeteupdate.hinweis') . '</p>' . "\n";
+        }
+        if (isset($d['geraete']) && is_array($d['geraete']) && empty($d['geraete']['lizenz'])) {
+
+            $h .= '<div class="fm-banner fm-banner-info">' . $t('update.auto_lizenz') . '</div>' . "\n";
+        } elseif (isset($d['geraete']) && is_array($d['geraete'])) {
             $h .= '<form class="fm-update-auto" id="fm-geraete-update">' . "\n";
             $h .= '<div class="fm-form-row"><label class="fm-form-label"><span class="fm-form-label-text">' . $t('geraeteupdate.schalter')
                 . ($sperrA !== '' ? ' (' . $t('update.gesperrt_config') . ')' : '') . '</span><span class="fm-form-control">'
@@ -207,7 +212,10 @@ final class UpdatesReiter
         $hochladen = $alle && !$manuellGesperrt;
         $h .= '<hr>' . "\n" . '<h3>' . $t('update.manuell_titel')
             . ($manuellGesperrt ? ' (' . $t('update.manuell_gesperrt') . ')' : '') . '</h3>' . "\n";
-        $h .= '<p class="fm-form-help">' . $t('update.manuell_hilfe') . '</p>' . "\n";
+
+        $h .= '<p class="fm-form-help">' . str_replace('{link}',
+            '<a href="https://smartfleetmanager.de/download/" target="_blank" rel="noopener">smartfleetmanager.de/download</a>',
+            $t('update.manuell_hilfe')) . '</p>' . "\n";
 
         $bereit = (isset($d['upload']) && is_array($d['upload'])) ? $d['upload'] : null;
         $h .= '<div class="fm-dropzone" id="fm-update-dropzone" tabindex="0"' . ($bereit !== null ? ' hidden' : '') . '>' . "\n"

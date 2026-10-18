@@ -101,6 +101,11 @@
     if (!wurzel) {
         return;
     }
+    // Meldung ueber der Reiterleiste (FMMeldungOben, Layout::head()); das
+    // Skript sucht sie per id, der Ort ist gleich.
+    if (window.FMMeldungOben) {
+        window.FMMeldungOben(document.getElementById('fm-update-meldung'));
+    }
     var csrf = wurzel.getAttribute('data-csrf');
     var texte = JSON.parse(wurzel.getAttribute('data-texte') || '{}');
     var STUECK = 1048576;

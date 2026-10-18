@@ -95,7 +95,7 @@ function fleet_gruende_tooltip(array $r): string
                 $texte[] = FM\Lang::t('fleet.grund_heartbeat');
                 break;
             case 'fehler':
-                $texte[] = FM\Lang::t('fleet.grund_fehler', (int)$r['fehler']);
+                $texte[] = FM\Lang::tAnzahl('fleet.grund_fehler', (int)$r['fehler']);
                 break;
             case 'backup_alt':
                 $texte[] = FM\Lang::t('fleet.grund_backup_alt');
@@ -108,7 +108,7 @@ function fleet_gruende_tooltip(array $r): string
                 );
                 break;
             case 'warn_meldung':
-                $texte[] = FM\Lang::t('fleet.grund_warn_meldung', (int)$r['warn_meldungen']);
+                $texte[] = FM\Lang::tAnzahl('fleet.grund_warn_meldung', (int)$r['warn_meldungen']);
                 break;
         }
     }

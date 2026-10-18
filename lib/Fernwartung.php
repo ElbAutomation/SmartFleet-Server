@@ -31,7 +31,7 @@ final class Fernwartung
 
     const GRUENDE = array('manuell', 'zeitlimit', 'nicht_mehr_aktiv', 'kein_zeitstempel', 'riegel_geschlossen');
 
-    const TYPEN = array('tunnel_open' => 1, 'tunnel_close' => 1);
+    const TYPEN = array('tunnel_open' => 1, 'tunnel_close' => 1, 'rpc_open' => 1);
 
     public static function nachIngest(PDO $pdo, string $siteId, array $events, int $now): void
     {
@@ -155,9 +155,10 @@ final class Fernwartung
         $nonce = isset($daten['nonce']) ? (string)$daten['nonce'] : '';
         $ts    = isset($daten['ts']) && is_numeric($daten['ts']) ? (int)$daten['ts'] : $now;
 
-        $antwort = ($typ === 'tunnel_open' && isset($daten['antwort'])) ? (string)$daten['antwort'] : '';
+        $mitHmac = $typ === 'tunnel_open' || $typ === 'rpc_open';
+        $antwort = ($mitHmac && isset($daten['antwort'])) ? (string)$daten['antwort'] : '';
 
-        if ($nonce === '' || ($typ === 'tunnel_open' && $antwort === '')) {
+        if ($nonce === '' || ($mitHmac && $antwort === '')) {
             return array('ok' => false, 'code' => 'unvollstaendig', 'meldung' => 'Die Anfrage ist unvollständig - bitte erneut versuchen.');
         }
 
@@ -165,11 +166,11 @@ final class Fernwartung
             return array('ok' => false, 'code' => 'challenge', 'meldung' => 'Die Anfrage ist abgelaufen oder wurde schon verwendet - bitte erneut versuchen.');
         }
 
-        $payload = ($typ === 'tunnel_open')
+        $payload = $mitHmac
             ? array('nonce' => $nonce, 'ts' => $ts, 'antwort' => $antwort)
             : array('nonce' => $nonce, 'ts' => $ts);
 
-        if ($typ === 'tunnel_open' && !empty($daten['dauerhaft'])) {
+        if ($mitHmac && !empty($daten['dauerhaft'])) {
             $payload['dauer'] = 'dauerhaft';
         }
 
@@ -177,12 +178,36 @@ final class Fernwartung
 
         $store->addJob($siteId, $typ, $payload, $idem, $now, $von, $deviceId);
 
+        if ($typ === 'rpc_open') {
+            require_once __DIR__ . '/Rpc.php';
+            $q = $pdo->prepare('SELECT id, device_id FROM fm_job WHERE site_id = ? AND idem = ?');
+            $q->execute(array($siteId, $idem));
+            $j = $q->fetch();
+            if ($j && $j['device_id'] !== null) {
+                Rpc::sitzungAnlegen($pdo, (int)$j['id'], $siteId, (string)$j['device_id'], $von, $now, !empty($daten['dauerhaft']));
+            }
+        }
+
         return array('ok' => true, 'code' => '', 'meldung' => 'Auftrag eingereiht.');
     }
 
     public static function fehlerText(string $code): string
     {
         return in_array($code, self::FEHLER_CODES, true) ? Lang::t('fernwartung.fehler_' . $code) : $code;
+    }
+
+    public static function fehlerTextGateway(string $code): string
+    {
+        $k = 'fernwartung.gw_fehler_' . $code;
+        $t = Lang::t($k);
+        return $t !== $k ? $t : self::fehlerText($code);
+    }
+
+    public static function grundTextGateway(string $code): string
+    {
+        $k = 'fernwartung.gw_grund_' . $code;
+        $t = Lang::t($k);
+        return $t !== $k ? $t : $code;
     }
 
     public static function anzeige(string $src, string $msg, ?string $detail = null): ?string

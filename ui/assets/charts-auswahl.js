@@ -1354,7 +1354,8 @@
     }
 
     function ersteLadung() {
-        ui.meldung = ch('meldung');
+        // Meldung ueber der Reiterleiste (FMMeldungOben, Layout::head()).
+        ui.meldung = (window.FMMeldungOben ? window.FMMeldungOben(ch('meldung') || document.querySelector('#fm-meldung-oben [data-ch="meldung"]')) : ch('meldung'));
         ui.zaehler = ch('zaehler');
         ui.tbody = wurzel.querySelector('#systemwerte-tabelle tbody');
         verdrahtenFilter();

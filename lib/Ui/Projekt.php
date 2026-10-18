@@ -16,11 +16,15 @@ require_once __DIR__ . '/../Rollen.php';
 final class Projekt
 {
 
+    public static $hochgeladenName = '';
+
     public static function bannerCustom(string $code): array
     {
         switch ($code) {
             case 'projekt_custom_hochgeladen':
-                return array('klasse' => 'fm-banner-info', 'text' => \FM\Lang::t('ms.projekt_custom_msg_hochgeladen'));
+                return array('klasse' => 'fm-banner-info', 'text' => self::$hochgeladenName !== ''
+                    ? \FM\Lang::t('ms.projekt_custom_msg_hochgeladen_name', self::$hochgeladenName)
+                    : \FM\Lang::t('ms.projekt_custom_msg_hochgeladen'));
             case 'projekt_custom_umbenannt':
                 return array('klasse' => 'fm-banner-info', 'text' => \FM\Lang::t('ms.projekt_custom_msg_umbenannt'));
             case 'projekt_custom_geloescht':
@@ -106,6 +110,7 @@ final class Projekt
                 . '<input type="hidden" name="site" value="' . Layout::esc($siteId) . '">'
                 . '<input type="hidden" name="msno" value="' . (string)$msno . '">'
                 . '<input type="hidden" name="csrf" value="' . Layout::esc($csrf) . '">'
+                . '<input type="hidden" name="tz_min" value="0" data-tz-offset>'
                 . '<button type="submit" class="fm-btn-icon-aktion fm-btn-sekundaer" '
                 . 'aria-label="' . Layout::esc(\FM\Lang::t('ms.projekt_custom_kopie_speichern')) . '" '
                 . 'title="' . Layout::esc(\FM\Lang::t('ms.projekt_custom_kopie_speichern')) . '">'
@@ -139,7 +144,7 @@ final class Projekt
         );
         echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="auswahl" '
             . 'aria-label="' . Layout::esc(\FM\Lang::t('site.filter_zuruecksetzen')) . '" '
-            . 'title="' . Layout::esc(\FM\Lang::t('site.filter_zuruecksetzen')) . '">&#8634;</button>' . "\n";
+            . 'title="' . Layout::esc(\FM\Lang::t('site.filter_zuruecksetzen')) . '">' . Layout::iconZuruecksetzen() . '</button>' . "\n";
         echo '</div>' . "\n";
         echo '<div class="fm-form-row fm-filter-suche-zeile">' . "\n";
         echo '<label class="fm-form-label fm-filter-suche-feld"><span class="fm-form-label-text">'
@@ -148,7 +153,7 @@ final class Projekt
             . 'placeholder="' . Layout::esc(\FM\Lang::t('ms.projekt_custom_filter_suche_platzhalter')) . '"></span></label>' . "\n";
         echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer" data-filter-reset="suche" '
             . 'aria-label="' . Layout::esc(\FM\Lang::t('site.filter_suche_zuruecksetzen')) . '" '
-            . 'title="' . Layout::esc(\FM\Lang::t('site.filter_suche_zuruecksetzen')) . '">&#8634;</button>' . "\n";
+            . 'title="' . Layout::esc(\FM\Lang::t('site.filter_suche_zuruecksetzen')) . '">' . Layout::iconZuruecksetzen() . '</button>' . "\n";
         echo '</div>' . "\n";
         echo '</div>' . "\n";
 
@@ -171,8 +176,8 @@ final class Projekt
             $zeilenKlasse = $gesperrt ? ' class="fm-projekt-custom-gesperrt"' : '';
 
             $titelAttr = $gesperrt
-                ? ' title="' . Layout::esc(\FM\Lang::t('ms.projekt_custom_gesperrt_hinweis',
-                    (string)$zeile['ausgecheckt_email'], gmdate('Y-m-d H:i', (int)$zeile['ausgecheckt_at']) . ' UTC')) . '"'
+                ? Layout::zeitTitel(\FM\Lang::t('ms.projekt_custom_gesperrt_hinweis',
+                    (string)$zeile['ausgecheckt_email'], '{zeit}'), (int)$zeile['ausgecheckt_at'])
                 : '';
 
             echo '<tr' . $zeilenKlasse . $titelAttr

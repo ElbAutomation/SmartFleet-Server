@@ -204,6 +204,13 @@ function retention_entscheiden(
         return $nein('retention_ungueltig');
     }
 
+    if ((int)$tageFein > (int)$tageGrob) {
+        return $nein('retention_reihenfolge');
+    }
+    if ((int)$tageGrob > FM\Metrics::RETENTION_MAX_TAGE) {
+        return $nein('retention_zu_lang');
+    }
+
     FM\Audit::log($pdo, $wer, 'retention_config', $siteId, "$tageFein/$tageGrob", $now);
 
     if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) {

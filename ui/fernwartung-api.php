@@ -13,7 +13,7 @@ FM\Wartung::sperre('ui');
 date_default_timezone_set('UTC');
 
 foreach (array('Config', 'Db', 'B64', 'Auth', 'Session', 'Store', 'Rollen', 'Audit', 'Challenge',
-               'Events', 'Lang', 'Fernwartung') as $m) {
+               'Events', 'Lang', 'Fernwartung', 'Nummern', 'Rpc') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -40,7 +40,7 @@ if (!defined('FM_FERNWARTUNG_API_TESTMODUS')) {
         fernwartung_api_senden(405, $leer);
     }
 
-    $max   = 16384;
+    $max   = 786432;
     $roh   = (string)file_get_contents('php://input', false, null, 0, $max + 1);
     $req   = strlen($roh) > $max ? null : json_decode($roh, true);
     $okReq = is_array($req) && isset($req['site'], $req['aktion'])
@@ -92,7 +92,8 @@ if (!defined('FM_FERNWARTUNG_API_TESTMODUS')) {
         $pdo, $chk, $wer, $req['site'], $req['aktion'],
         isset($req['daten']) ? $req['daten'] : array(), $now,
 
-        (isset($req['msno']) && is_int($req['msno']) && $req['msno'] >= 0) ? $req['msno'] : 0
+        (isset($req['msno']) && is_int($req['msno']) && $req['msno'] >= 0) ? $req['msno'] : 0,
+        $cfg
     );
 
     $status = 200;

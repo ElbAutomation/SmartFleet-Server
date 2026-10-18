@@ -25,7 +25,7 @@ function dashboard_texte(): array
 {
     $keys = array(
         'quelle_fehlt', 'takt_fehler', 'layout_schmal', 'kachel_entfernen',
-        'kachel_neu', 'takt', 'ungespeichert', 'aktueller_wert',
+        'kachel_neu', 'takt', 'ungespeichert', 'aktueller_wert', 'bearbeiten', 'bearbeiten_aus',
         'art_wert', 'art_system', 'art_gauge', 'art_zustand',
         'stufe_fein', 'stufe_grob',
         'zoom_alles', 'zoom_stunden_6', 'zoom_stunden_24', 'zoom_tage_2', 'zoom_tage_7', 'zoom_tage_30',
@@ -97,9 +97,7 @@ function dashboard_raster_rendern(
     echo '<div class="fm-dashboard-meldung" data-db="meldung" hidden></div>' . "\n";
     echo '<p class="fm-dashboard-hinweis" data-db="schmal" hidden>' . $t('dashboard.layout_schmal') . '</p>' . "\n";
 
-    if (count($kacheln) === 0) {
-        echo '<p class="fm-dashboard-hinweis">' . $t('dashboard.leer') . '</p>' . "\n";
-    }
+    echo '<p class="fm-dashboard-hinweis" data-db="leer"' . (count($kacheln) === 0 ? '' : ' hidden') . '>' . $t('dashboard.leer') . '</p>' . "\n";
 
     echo '<div class="grid-stack" data-db="grid">' . "\n";
     foreach ($kacheln as $k) {

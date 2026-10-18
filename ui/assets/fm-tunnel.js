@@ -109,14 +109,16 @@
      * @param {string} nonce       die Challenge vom Server (base64url)
      * @param {string} siteId
      * @param {number|string} ts   Unix-Sekunden
+     * @param {string} [zweck]     Auftragstyp im HMAC; Vorgabe "tunnel_open",
+     *                             beim Gateway "rpc_open" (Spec 2026-10-11-esp32-p4b)
      * @return {Promise<string>}   Hex in Kleinbuchstaben ohne Trenner
      */
-    function antwort(kBytes, nonce, siteId, ts) {
+    function antwort(kBytes, nonce, siteId, ts, zweck) {
         var enc = new TextEncoder();
         var payload = [
             nonce,
             siteId,
-            JOBTYP,
+            zweck || JOBTYP,
             String(ts)
         ].join('\n');
 
@@ -139,9 +141,50 @@
      * (fernwartung.js) und verlaesst diese Funktion nicht.
      * @return {Promise<string>} Antwort als Hex
      */
-    function berechnen(pw, siteId, nonce, ts) {
+    function berechnen(pw, siteId, nonce, ts, zweck) {
         return ableiten(pw, siteId).then(function (kBytes) {
-            return antwort(kBytes, nonce, siteId, ts);
+            return antwort(kBytes, nonce, siteId, ts, zweck);
+        });
+    }
+
+    function hmacRoh(kBytes, daten) {
+        return window.crypto.subtle.importKey('raw', kBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+            .then(function (s) { return window.crypto.subtle.sign('HMAC', s, daten); })
+            .then(function (b) { return new Uint8Array(b); });
+    }
+
+    /**
+     * WLAN-Passwort fuer net.set der Gateway-Fernwartung (Spec
+     * 2026-10-11-esp32-p4b-fernwartung, 14): der Server sieht es nie im
+     * Klartext. base64url(iv 16 | AES-256-CTR | HMAC-SHA256(km, iv|ct)) mit
+     * ke = HMAC(K, "smartfleet-netz-enc"), km = HMAC(K, "smartfleet-netz-mac").
+     * Gegenstueck: fm_netz_box_oeffnen() im Gateway, Fixture rpc_netzbox.json.
+     * @param {Uint8Array} kBytes K der offenen Sitzung
+     * @param {Uint8Array} [ivVorgabe] nur fuer den Test
+     * @return {Promise<string>}
+     */
+    function netzBox(kBytes, pass, ivVorgabe) {
+        var enc = new TextEncoder();
+        var iv = ivVorgabe || window.crypto.getRandomValues(new Uint8Array(16));
+        var km;
+        return hmacRoh(kBytes, enc.encode('smartfleet-netz-mac')).then(function (m) {
+            km = m;
+            return hmacRoh(kBytes, enc.encode('smartfleet-netz-enc'));
+        }).then(function (ke) {
+            return window.crypto.subtle.importKey('raw', ke, { name: 'AES-CTR' }, false, ['encrypt']);
+        }).then(function (aes) {
+            return window.crypto.subtle.encrypt({ name: 'AES-CTR', counter: iv, length: 64 }, aes, enc.encode(pass));
+        }).then(function (ctBuf) {
+            var ct = new Uint8Array(ctBuf), ivct = new Uint8Array(16 + ct.length);
+            ivct.set(iv, 0);
+            ivct.set(ct, 16);
+            return hmacRoh(km, ivct).then(function (tag) {
+                var alles = new Uint8Array(ivct.length + 32), s = '';
+                alles.set(ivct, 0);
+                alles.set(tag, ivct.length);
+                for (var i = 0; i < alles.length; i++) { s += String.fromCharCode(alles[i]); }
+                return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+            });
         });
     }
 
@@ -150,6 +193,7 @@
         ableiten: ableiten,
         antwort: antwort,
         bytesToHex: bytesToHex,
-        berechnen: berechnen
+        berechnen: berechnen,
+        netzBox: netzBox
     };
 })();

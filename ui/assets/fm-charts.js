@@ -670,10 +670,10 @@
     // gepuffert (35% der Spannbreite je Seite), nicht "schoen" gerundet.
     // Ueber ALLE Reihen zusammen (nicht je Reihe einzeln), damit CPU- und
     // STM32-Temperatur auf derselben Achse sichtbar bleiben.
-    function verlaufYAchse(serien) {
+    function verlaufYAchse(serien, einheit) {
         var werte = [];
         serien.forEach(function (s) {
-            s.daten.forEach(function (p) { werte.push(p[1]); });
+            s.daten.forEach(function (p) { if (p[1] !== null) { werte.push(p[1]); } });
         });
         if (!werte.length) {
             return { min: undefined, max: undefined };
@@ -698,7 +698,13 @@
         // Rand"). showMinLabel/showMaxLabel:false unten blendet dieses
         // Extra-Label ohnehin aus - die Rundung bleibt trotzdem, falls
         // irgendwo sonst (Tooltip, Zoom-Schieberegler) der rohe Wert landet.
-        return { min: Math.round((min - puffer) * 100) / 100, max: Math.round((max + puffer) * 100) / 100 };
+        var unten = Math.round((min - puffer) * 100) / 100;
+        var oben = Math.round((max + puffer) * 100) / 100;
+        // Der Puffer schiebt keine Achse unter 0, wenn kein Wert negativ ist,
+        // und keine Prozentachse ueber 100 (CPU-Kachel zeigte -30 bis 120).
+        if (min >= 0 && unten < 0) { unten = 0; }
+        if (einheit === '%' && max <= 100 && oben > 100) { oben = 100; }
+        return { min: unten, max: oben };
     }
 
     // Sprache der Seite (<html lang="...">, von FM\Lang::aktuell() gesetzt) -
@@ -760,6 +766,12 @@
             var zeit = new Date(params[0].value[0]).toLocaleString(deutsch ? 'de-DE' : 'en-US', {
                 day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'
             });
+            // Luecken-Punkte (mitLuecken()) tragen null und gehoeren nicht
+            // in den Tooltip.
+            params = params.filter(function (p) { return p.value && p.value[1] !== null; });
+            if (!params.length) {
+                return '';
+            }
             var zeilen = params.map(function (p) {
                 // Einheit mit GESCHUETZTEM Leerzeichen zum Wert (U+00A0,
                 // Nutzervorgabe 2026-09-25/27) - dieselbe Schreibweise wie
@@ -808,6 +820,35 @@
     // nicht: Sie seedet EINEN Datenpunkt, nicht eine ganze Zeitreihe.
     var MS_JE_TAG = 24 * 60 * 60 * 1000;
 
+    /**
+     * Fehlen Messwerte (Gateway aus, Verbindung weg), zog ECharts die Linie
+     * ueber die Luecke, als haette es Werte gegeben. Ist ein Abstand mehr
+     * als dreimal so gross wie der uebliche (Median), steht dort ein Punkt
+     * mit null - die Linie bricht ab.
+     */
+    function mitLuecken(daten) {
+        if (!daten || daten.length < 3 || !Array.isArray(daten[0])) {
+            return daten;
+        }
+        var abst = [];
+        for (var i = 1; i < daten.length; i++) {
+            abst.push(daten[i][0] - daten[i - 1][0]);
+        }
+        abst.sort(function (a, b) { return a - b; });
+        var median = abst[Math.floor(abst.length / 2)];
+        if (!(median > 0)) {
+            return daten;
+        }
+        var aus = [daten[0]];
+        for (i = 1; i < daten.length; i++) {
+            if (daten[i][0] - daten[i - 1][0] > median * 3) {
+                aus.push([daten[i - 1][0] + median, null]);
+            }
+            aus.push(daten[i]);
+        }
+        return aus;
+    }
+
     function verlaufMiniOption(serien, typ) {
         var eTyp = typ === 'balken' ? 'bar' : 'line';
         var border = token('--fm-border', '#dde5e0');
@@ -816,7 +857,7 @@
         var eSerien = serien.map(function (s) {
             var farbe = verlaufFarbe(s.rolle);
             var eintrag = {
-                name: s.name, type: eTyp, data: s.daten, showSymbol: false,
+                name: s.name, type: eTyp, data: eTyp === 'line' ? mitLuecken(s.daten) : s.daten, showSymbol: false,
                 lineStyle: { width: s.rolle === 'sekundaer' ? 1.5 : 2, color: farbe },
                 itemStyle: eTyp === 'bar' ? { color: farbe } : undefined
             };
@@ -852,11 +893,11 @@
         var muted = token('--fm-text-muted', '#5c6d65');
         var border = token('--fm-border', '#dde5e0');
         var achseX = verlaufXAchse(spanneMs || MS_JE_TAG);
-        var achseY = verlaufYAchse(serien);
+        var achseY = verlaufYAchse(serien, einheit);
         var eSerien = serien.map(function (s) {
             var farbe = verlaufFarbe(s.rolle);
             var eintrag = {
-                name: s.name, type: eTyp, data: s.daten, showSymbol: false,
+                name: s.name, type: eTyp, data: eTyp === 'line' ? mitLuecken(s.daten) : s.daten, showSymbol: false,
                 lineStyle: { width: s.rolle === 'sekundaer' ? 1.5 : 2, color: farbe },
                 itemStyle: eTyp === 'bar' ? { color: farbe } : undefined
             };
@@ -898,7 +939,12 @@
                 { type: 'inside', start: 0, end: 100 },
                 { type: 'slider', start: 0, end: 100, height: 24, bottom: 32,
                     borderColor: border, fillerColor: alpha(verlaufFarbe('primaer'), 0.12),
-                    handleStyle: { color: verlaufFarbe('primaer') }, textStyle: { color: muted, fontSize: 10 } }
+                    handleStyle: { color: verlaufFarbe('primaer') }, textStyle: { color: muted, fontSize: 10 },
+                    // Ohne diese Farben zeichnet ECharts Leiste und Datenschatten
+                    // in festem Hellgrau - im dunklen Theme ein heller Balken.
+                    moveHandleStyle: { color: border },
+                    dataBackground: { lineStyle: { color: border }, areaStyle: { color: alpha(muted, 0.15) } },
+                    selectedDataBackground: { lineStyle: { color: muted }, areaStyle: { color: alpha(muted, 0.25) } } }
             ],
             // Fuer den Bereich-Zoom-Knopf (Nutzerwunsch: "ein Fenster mit der
             // Maus aufziehen", zoomt X UND Y zugleich - das eingebaute

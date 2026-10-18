@@ -75,10 +75,10 @@ final class Geraetebox
             $texte[] = \FM\Lang::t('site.verbindung_verzoegert');
         }
         if ($fehlerN > 0) {
-            $texte[] = \FM\Lang::t('fleet.grund_fehler', $fehlerN);
+            $texte[] = \FM\Lang::tAnzahl('fleet.grund_fehler', (int)$fehlerN);
         }
         if ($warnN > 0) {
-            $texte[] = \FM\Lang::t('fleet.grund_warn_meldung', $warnN);
+            $texte[] = \FM\Lang::tAnzahl('fleet.grund_warn_meldung', (int)$warnN);
         }
         return implode("\n", $texte);
     }

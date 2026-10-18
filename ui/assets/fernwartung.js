@@ -10,6 +10,11 @@
 // das Masterpasswort des Passwort Tresors - entsperrt wird hier mit FMVault
 // (vault-krypto.js), der Server sieht nur Chiffrate.
 //
+// SmartFleet-Gateway (data-fw-art="gateway", Spec 2026-10-11-esp32-p4b-
+// fernwartung): Zweck "rpc_open" im HMAC, offen eine Diagnosesitzung statt
+// einer Adresse. Aufrufe gehen ueber die Aktion aufruf, Ergebnisse und
+// Zustand kommen alle 2 s ueber ergebnisse, solange das Popup offen ist.
+//
 // Alle Elemente werden bei jedem Zugriff neu gesucht: Popups tauschen <main>
 // ohne Seitenneuaufbau aus (fm.js, seiteAusHtml()), gemerkte Knoten waeren
 // danach tot. Deshalb auch Ereignis-Delegation am document.
@@ -26,7 +31,11 @@
   var beschaeftigt = false;    // Challenge/Ableitung/Auftrag laufen gerade
   var eigenerFehler = '';      // Fehler, den nur der Browser kennt
   var fehlerWeg = -1;          // ts des weggeklickten Serverfehlers
-  var texte = null;
+  var texte = null, texteVon = null;
+  // Gateway (Spec 15): die Sitzung laeuft im eigenen Tab. K nur im Speicher
+  // dieses Popups; der Tab bekommt ihn per postMessage (Passwoerter der Seite).
+  var gwK = null, gwKVon = '';
+  var gwSitzung = 0, gwEnde = '';
 
   function wurzel() { return document.querySelector('[data-fw]'); }
   function modal() { return document.getElementById(MODAL); }
@@ -35,12 +44,29 @@
   function fuss(sel) { var m = modal(); return m ? m.querySelector(sel) : null; }
 
   function T(k) {
-    if (texte === null) {
-      var w = wurzel();
+    var w = wurzel();
+    // Seiten wechseln ohne Neuaufbau (fm.js) - Texte je Popup neu lesen.
+    if (texte === null || texteVon !== w) {
+      texteVon = w;
       try { texte = JSON.parse(w ? w.getAttribute('data-fw-texte') : '{}') || {}; } catch (x) { texte = {}; }
     }
     return texte[k] || k;
   }
+
+  // Platzhalter %s der Reihe nach
+  function F(k) {
+    var t = T(k), i;
+    for (i = 1; i < arguments.length; i++) { t = t.replace('%s', String(arguments[i])); }
+    return t;
+  }
+
+  function esc(x) {
+    return String(x).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function istGw() { var w = wurzel(); return !!w && w.getAttribute('data-fw-art') === 'gateway'; }
 
   function jetzt() { return Math.floor(Date.now() / 1000) + versatz; }
 
@@ -86,6 +112,7 @@
     zustand = z;
     if (typeof z.jetzt === 'number') { versatz = z.jetzt - Math.floor(Date.now() / 1000); }
     standZeit = Date.now();
+    if (istGw()) { gwSitzungPruefen(z); }
     zeigen();
   }
 
@@ -113,15 +140,21 @@
     var box = q('[data-fw-fehler]');
     if (!box) { return false; }
     var text = '', zeile = '';
+    var gelb = false;
     if (eigenerFehler !== '') {
       text = eigenerFehler;
     } else if (zustand && zustand.fehler && zustand.fehler.ts !== fehlerWeg) {
       text = zustand.fehler.text;
       zeile = uhr(zustand.fehler.ts, false) + ' \u00b7 ' + zustand.fehler.code;
+      gelb = zustand.fehler.code === 'keine_rueckmeldung';
+    } else if (gwEnde !== '') {
+      // Gateway: Ende einer Sitzung, die dieses Popup offen gesehen hat
+      text = gwEnde;
+      gelb = true;
     }
     q('[data-fw-fehler-text]').textContent = text;
     q('[data-fw-fehler-zeit]').textContent = zeile;
-    box.classList.toggle('fm-fw-fehler-gelb', !!(zustand && zustand.fehler && zustand.fehler.code === 'keine_rueckmeldung' && eigenerFehler === ''));
+    box.classList.toggle('fm-fw-fehler-gelb', gelb);
     box.hidden = text === '';
     return text !== '';
   }
@@ -164,23 +197,25 @@
     if (balken) { balken.classList.toggle('fm-fw-balken-steht', Date.now() - standZeit > STILLSTAND_S * 1000); }
   }
 
+  function geoeffnetText(z) {
+    if (!z.geoeffnet) { return ''; }
+    var d = new Date(z.geoeffnet * 1000), heute = new Date();
+    return (d.toDateString() === heute.toDateString() ? '' : zwei(d.getDate()) + '.' + zwei(d.getMonth() + 1) + '. ')
+      + uhr(z.geoeffnet, false) + (z.von ? ' \u00b7 ' + z.von : '');
+  }
+
   function offenZeigen() {
-    var z = zustand, a = q('[data-fw-link]');
+    var z = zustand, a = q('[data-fw-link]'), u = q('[data-fw-unterbrochen]');
     if (a) { a.href = z.url; a.textContent = z.url; }
     // Eine dauerhafte Verbindung kann Tage alt sein - dann mit Datum.
-    var geoeffnet = '';
-    if (z.geoeffnet) {
-      var d = new Date(z.geoeffnet * 1000), heute = new Date();
-      geoeffnet = (d.toDateString() === heute.toDateString() ? '' : zwei(d.getDate()) + '.' + zwei(d.getMonth() + 1) + '. ')
-        + uhr(z.geoeffnet, false) + (z.von ? ' \u00b7 ' + z.von : '');
-    }
-    q('[data-fw-geoeffnet]').textContent = geoeffnet;
+    q('[data-fw-geoeffnet]').textContent = geoeffnetText(z);
     var rest = Math.max(0, Math.round((z.ablauf - jetzt()) / 60));
     q('[data-fw-ablauf]').textContent = z.dauerhaft ? T('nicht_dauerhaft')
       : (z.ablauf ? uhr(z.ablauf, false) + ' (' + T('noch_min').replace('%d', String(rest)) + ')' : '');
     var warn = q('[data-fw-offen-dauerhaft]'), kopf = q('[data-fw-offen-kopf]');
     if (warn) { warn.hidden = !z.dauerhaft; }
     if (kopf) { kopf.hidden = !!z.dauerhaft; }
+    if (u) { u.hidden = !z.unterbrochen; }
   }
 
   function zeigen() {
@@ -199,13 +234,15 @@
     });
 
     var starten = fuss('[data-fw-starten]'), beenden = fuss('[data-fw-beenden]'), zu = fuss('[data-fw-schliessen]');
+    var sitzungKnopf = fuss('[data-fw-sitzung]');
+    if (sitzungKnopf) { sitzungKnopf.hidden = teil !== 'offen'; }
     if (starten) {
       starten.hidden = teil !== 'start';
       var st = starten.querySelector('[data-fw-starten-text]');
       if (st) { st.textContent = mitFehler ? T('erneut') : T('starten'); }
     }
     if (beenden) { beenden.hidden = teil !== 'offen'; beenden.disabled = beschaeftigt; }
-    if (zu) { zu.hidden = teil !== 'warten'; }
+    if (zu) { zu.hidden = teil !== 'warten' && teil !== 'offen'; }
     startenFreigeben();
 
     if (teil === 'warten' && zustand) { zustand.schritte = zustand.schritte || {}; wartenZeigen(); }
@@ -250,13 +287,18 @@
     var pw = pwFeld ? pwFeld.value : '';
     if (pw === '' || beschaeftigt) { return; }
     if (!window.FMTunnel || !window.FMTunnel.sichererKontextVorhanden()) { fehlerSetzen(T('kein_https')); return; }
+    // Gateway: der Tab muss im Klick aufgehen, sonst blockiert ihn der Browser
+    if (istGw()) { tabOeffnen(true); }
     beschaeftigt = true;
     eigenerFehler = '';
     zustand = zustand || { zustand: 'aus', schritte: {} };
     zustand.fehler = null;
     zeigen();
     challenge().then(function (c) {
-      return window.FMTunnel.berechnen(pw, site, c.nonce, c.ts).then(function (antwort) {
+      return window.FMTunnel.ableiten(pw, site).then(function (k) {
+        if (istGw()) { gwK = k; gwKVon = site; kSenden(); }
+        return window.FMTunnel.antwort(k, c.nonce, site, c.ts, istGw() ? 'rpc_open' : 'tunnel_open');
+      }).then(function (antwort) {
         var sw = q('#fm-fw-dauerhaft');
         return api('oeffnen', { nonce: c.nonce, ts: c.ts, antwort: antwort, dauerhaft: !!(sw && sw.checked) });
       });
@@ -275,12 +317,75 @@
     beschaeftigt = true;
     eigenerFehler = '';
     zeigen();
-    challenge().then(function (c) {
+    // Das Gateway beendet der Server selbst (kein Auftrag, keine Challenge).
+    (istGw() ? api('schliessen') : challenge().then(function (c) {
       return api('schliessen', { nonce: c.nonce, ts: c.ts });
-    }).then(auftragFertig, function (e) {
+    })).then(auftragFertig, function (e) {
       auftragFertig({ ok: false, code: e && e.message ? e.message : 'netz' });
     });
   }
+
+  // --- Gateway: Sitzung im eigenen Tab (Spec 15) ----------------------
+
+  // Endet eine Sitzung, die dieses Popup offen gesehen hat, nennt die
+  // Fehlerzeile den Grund (ausser beim eigenen Beenden).
+  function gwSitzungPruefen(z) {
+    if (z.zustand === 'offen' && z.sitzung) { gwSitzung = z.sitzung; gwEnde = ''; return; }
+    if (z.zustand !== 'offen' && gwSitzung && z.sitzung === gwSitzung) {
+      gwEnde = z.ende && z.ende !== 'manuell' ? (z.ende_text || z.ende) : '';
+      gwSitzung = 0;
+    }
+  }
+
+  function tabAdresse() {
+    var r = wurzel();
+    return 'fernwartung-sitzung.php?site=' + encodeURIComponent(r.getAttribute('data-fw-site') || '')
+      + '&msno=' + (parseInt(r.getAttribute('data-fw-msno') || '0', 10) || 0);
+  }
+  function tabName() {
+    var r = wurzel();
+    return ('fm-fw-' + (r.getAttribute('data-fw-site') || '') + '-' + (r.getAttribute('data-fw-msno') || '0')).replace(/[^A-Za-z0-9_-]/g, '_');
+  }
+
+  // "Sitzung oeffnen": einen offenen Tab nur nach vorn holen (nicht neu
+  // laden), sonst oeffnen. Beim Start (neu) immer neu laden - ein Tab der
+  // vorigen Sitzung zeigt sonst weiter "beendet".
+  function tabOeffnen(neu) {
+    var t = null;
+    try { t = window.open('', tabName()); } catch (x) { t = null; }
+    if (!t) { return null; }
+    try { if (neu || !t.location.href || t.location.href === 'about:blank') { t.location.href = tabAdresse(); } } catch (x) { /* fremd: lassen */ }
+    try { t.focus(); } catch (x) { /* Browser entscheidet */ }
+    return t;
+  }
+
+  function kNachricht() {
+    var r = wurzel();
+    var b = '', i;
+    for (i = 0; i < gwK.length; i++) { b += String.fromCharCode(gwK[i]); }
+    return { fm: 'k', site: r.getAttribute('data-fw-site'), msno: parseInt(r.getAttribute('data-fw-msno') || '0', 10) || 0, k: btoa(b) };
+  }
+
+  // K an den Tab, wenn er schon offen ist (sonst fragt er selbst nach)
+  function kSenden() {
+    if (!gwK) { return; }
+    var t = null;
+    try { t = window.open('', tabName()); } catch (x) { t = null; }
+    try {
+      if (t && t.location.href && t.location.href !== 'about:blank') { t.postMessage(kNachricht(), location.origin); }
+      else if (t) { t.close(); }
+    } catch (x) { /* fremd */ }
+  }
+
+  // Der Tab fragt nach K (beim Laden und beim Oeffnen der Sitzung)
+  window.addEventListener('message', function (e) {
+    var d = e.data || {}, r = wurzel();
+    if (d.fm !== 'k-bitte' || e.origin !== location.origin || !gwK || !r || !istGw()) { return; }
+    if (d.site !== r.getAttribute('data-fw-site') || d.msno !== (parseInt(r.getAttribute('data-fw-msno') || '0', 10) || 0)) { return; }
+    var geraet = r.getAttribute('data-fw-geraet') || r.getAttribute('data-fw-site');
+    if (gwKVon !== geraet) { return; }
+    if (e.source) { e.source.postMessage(kNachricht(), location.origin); }
+  });
 
   // --- Passwort Tresor ------------------------------------------------
 
@@ -385,11 +490,14 @@
       return;
     }
     if (t.closest('[data-fw-starten]')) { oeffnen(); return; }
+    if (t.closest('[data-fw-sitzung]')) { tabOeffnen(); return; }
     if (t.closest('[data-fw-beenden]')) { beenden(); return; }
     if (t.closest('[data-fw-tresor]')) { ausTresor(); return; }
     if (t.closest('[data-fw-entsperren]')) { entsperren(); return; }
     if (t.closest('[data-fw-fehler-zu]')) {
-      if (eigenerFehler !== '') { eigenerFehler = ''; } else if (zustand && zustand.fehler) { fehlerWeg = zustand.fehler.ts; }
+      if (eigenerFehler !== '') { eigenerFehler = ''; } else if (zustand && zustand.fehler && zustand.fehler.ts !== fehlerWeg) {
+        fehlerWeg = zustand.fehler.ts;
+      } else { gwEnde = ''; }
       zeigen();
       return;
     }

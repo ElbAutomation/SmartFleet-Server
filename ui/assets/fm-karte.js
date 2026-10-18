@@ -96,7 +96,8 @@ window.FMKarte = window.FMKarte || {};
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: TILE_MAX_ZOOM,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" '
-            + 'target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende'
+            + 'target="_blank" rel="noopener">OpenStreetMap</a>'
+            + (document.documentElement.lang === 'de' ? '-Mitwirkende' : ' contributors')
     }).addTo(karte);
 
     function pinIcon(zustand) {

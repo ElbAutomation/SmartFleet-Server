@@ -24,7 +24,7 @@ require_once __DIR__ . '/../lib/Ui/FreigabeModal.php';
 function schema_texte(): array
 {
     $keys = array(
-        'quelle_fehlt', 'takt_fehler', 'layout_schmal', 'element_entfernen',
+        'quelle_fehlt', 'quelle_waehlen', 'takt_fehler', 'layout_schmal', 'element_entfernen',
         'element_neu', 'takt', 'ungespeichert', 'leer',
         'art_wert', 'art_system', 'art_text', 'art_weblink', 'art_schemalink',
         'art_dashlink', 'art_form', 'art_gruppe_werte', 'art_gruppe_beschriftung', 'art_gruppe_links',
@@ -415,14 +415,14 @@ function schema_popups(callable $t): void
     echo $feldZeile($t('schema.art') . $pf, '<select data-sb="e-art"></select>');
     echo $feldZeile($t('schema.geraet') . $pf, '<select data-sb="e-geraet"></select>',
                     ' data-sb="e-zeile-geraet"');
-    echo $feldZeile($t('schema.quelle') . $pf, '<select data-sb="e-quelle"></select>',
+    echo $feldZeile($t('schema.quelle') . $pf, '<select data-sb="e-quelle" data-pop-pflicht></select>',
                     ' data-sb="e-zeile-quelle"');
-    echo $feldZeile($t('schema.text') . $pf, '<input type="text" data-sb="e-text" maxlength="200">',
+    echo $feldZeile($t('schema.text') . $pf, '<input type="text" data-sb="e-text" maxlength="200" data-pop-pflicht>',
                     ' data-sb="e-zeile-text"');
     echo $feldZeile($t('schema.url') . $pf,
-                    '<input type="url" data-sb="e-url" maxlength="500" placeholder="https://">',
+                    '<input type="url" data-sb="e-url" maxlength="500" placeholder="https://" data-pop-pflicht>',
                     ' data-sb="e-zeile-url"');
-    echo $feldZeile($t('schema.ziel_schema') . $pf, '<select data-sb="e-sprung"></select>',
+    echo $feldZeile($t('schema.ziel_schema') . $pf, '<select data-sb="e-sprung" data-pop-pflicht></select>',
                     ' data-sb="e-zeile-sprung"');
 
     echo $feldZeile($t('schema.beschriftung'),
@@ -545,7 +545,7 @@ function schema_popups(callable $t): void
     echo '</form>' . "\n";
     $inhalt = (string)ob_get_clean();
     echo FM\Ui\Popup::karte('fm-schema-element-modal', FM\Lang::t('schema.element_titel'), $inhalt,
-        FM\Ui\Popup::fuss('<button type="button" class="fm-btn" data-sb="el-speichern">' . $t('schema.element_uebernehmen') . '</button>'),
+        FM\Ui\Popup::fuss('<button type="button" class="fm-btn" data-sb="el-speichern" data-pop-absenden>' . $t('schema.element_uebernehmen') . '</button>'),
         array('breite' => 'mittel', 'meldung' => '<div class="fm-banner fm-banner-danger" data-sb="el-fehler" hidden><span></span></div>'));
 
     $modi = array();

@@ -181,6 +181,11 @@ textarea:focus-visible,
   font-family: var(--fm-mono);
   font-variant-numeric: tabular-nums;
 }
+/* Der Spaltenkopf einer Zahlenspalte bleibt in der Schrift der uebrigen
+   Koepfe - in Monospace wirkte er kleiner und fremd. */
+th.fm-num {
+  font-family: inherit;
+}
 
 /* Reine Anzeige-Spalten (Backup-Tabelle: System/Statistiken/Logs/
    Verschluesselung) - zentriert statt am linken Zellenrand, sonst wirkt
@@ -231,6 +236,25 @@ textarea:focus-visible,
 .fm-head-brand svg {
   flex: none;
 }
+
+/* Menue-Knopf und doppeltes Rollenabzeichen gibt es nur bis 1080 px (siehe
+   Ende der Datei); breiter loest sich der Container auf und Menue und
+   Nutzerbereich stehen wie bisher direkt in der Kopfzeile. */
+.fm-head-menue { display: contents; }
+.fm-head-menue-knopf,
+.fm-head-rolle-mobil { display: none; }
+.fm-head-menue-knopf {
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius-sm);
+  background: var(--fm-card-bg);
+  color: var(--fm-text);
+}
+.fm-head-menue-knopf svg { width: 18px; height: 18px; }
 
 .fm-nav {
   display: flex;
@@ -1356,6 +1380,12 @@ textarea:focus-visible,
   max-width: none;
   padding: 12px 16px;
 }
+/* Die Versionszeile folgt derselben Breite und fluchtet rechts mit
+   "Aktualisierung in ..." (16 px Rand + 2 px Abstand des Zaehlers). */
+.fm-share-kopf ~ .fm-version {
+  max-width: none;
+  padding: 0 18px 12px;
+}
 
 @media (max-width: 640px) {
   .fm-share-kopf { flex-wrap: wrap; padding: 12px 16px; gap: 8px; }
@@ -1642,6 +1672,25 @@ textarea:focus-visible,
   background: var(--fm-off-bg);
 }
 
+/* Zeile "Keine Eintraege fuer diese Auswahl" (initFilter(), fm.js). */
+.fm-table tbody tr.fm-filter-leer td {
+  text-align: center;
+  font-style: italic;
+  color: var(--fm-text-muted);
+  padding: 14px 10px;
+}
+.fm-table tbody tr.fm-filter-leer:hover { background: none; }
+/* Button, der wie ein Link aussieht (im Fliesstext einer Zeile). */
+.fm-link-knopf {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-style: normal;
+  color: var(--fm-accent);
+  text-decoration: underline;
+}
+
 /* Eine ganze Zeile kann woanders hinfuehren (initClickableRows(), fm.js) -
    angekuendigt wird das ueber die :hover-Faerbung oben und, wo vorhanden,
    ueber ein Symbol in der Aktionsspalte. NICHT ueber den Mauszeiger: der
@@ -1701,6 +1750,7 @@ input[type="number"],
 input[type="search"],
 input[type="tel"],
 input[type="url"],
+input[type="time"],
 select,
 textarea {
   width: 100%;
@@ -3258,6 +3308,10 @@ tr:hover .fm-meldung-link {
   border-color: var(--fm-border);
 }
 
+/* Quittierte Meldung (Systemstatus): Zeilenfarbe bleibt, wird aber blass -
+   bearbeitet, nicht weg. Die Aktionen bleiben voll sichtbar. */
+.fm-meldung-quittiert > td:not(.fm-meldung-aktionen) { opacity: 0.55; }
+
 .fm-badge-off::before {
   background: var(--fm-text-muted);
 }
@@ -3679,6 +3733,16 @@ code + .fm-btn-icon {
   opacity: 0.8;
 }
 
+/* Gesperrte Icon-Knoepfe (etwa "Gateway entfernen" beim letzten Gateway)
+   sahen in voller Rotfarbe bedienbar aus - wie .fm-btn:disabled. */
+.fm-btn-icon-aktion:disabled,
+.fm-btn-icon-aktion:disabled:hover {
+  opacity: 0.45;
+  background: var(--fm-off-bg);
+  color: var(--fm-text-muted);
+  border-color: var(--fm-border);
+}
+
 /* Teilen-Button einer Listenzeile mit bestehender Freigabe (Dashboards,
    Systemschemata): dieselbe Markierung wie in der Vollansicht. Allein
    verliert .fm-verlauf-icon-knopf-freigabe-aktiv gegen die spaeter
@@ -3831,6 +3895,7 @@ code + .fm-btn-icon {
 #standort-tabelle .fm-btn-icon-aktion,
 #nutzer-tabelle .fm-btn-icon-aktion,
 #ms-verwaltung-tabelle .fm-btn-icon-aktion,
+#gw-verwaltung-tabelle .fm-btn-icon-aktion,
 #dashboards-tabelle .fm-btn-icon-aktion,
 #schemata-tabelle .fm-btn-icon-aktion {
   width: 30px;
@@ -3843,6 +3908,7 @@ code + .fm-btn-icon {
 #standort-tabelle .fm-btn-icon-aktion svg,
 #nutzer-tabelle .fm-btn-icon-aktion svg,
 #ms-verwaltung-tabelle .fm-btn-icon-aktion svg,
+#gw-verwaltung-tabelle .fm-btn-icon-aktion svg,
 #dashboards-tabelle .fm-btn-icon-aktion svg,
 #schemata-tabelle .fm-btn-icon-aktion svg {
   width: 18px;
@@ -4957,6 +5023,13 @@ code + .fm-btn-icon {
 }
 
 .fm-dashboard-kachel-titel .fm-verlauf-wert { flex: 0 0 auto; }
+
+/* Im Bearbeitungsmodus stehen Zahnrad UND Kreuz oben rechts (bis 60 px vom
+   Rand, .fm-dashboard-kachel-konfig) - die 30 px oben reichten nur fuer das
+   Kreuz, das Zahnrad lag ueber dem Wert. Nur hier, damit der Name in der
+   Ansicht den Platz behaelt; die Kachel aendert sich beim Umschalten ohnehin
+   sichtbar (gestrichelter Rahmen). */
+.fm-dashboard-bearbeiten .fm-dashboard-kachel-titel { padding-right: 64px; }
 
 /* Der Chart braucht eine echte Hoehe - ohne min-height: 0 wuerde der
    Flex-Kindkasten seine Inhaltshoehe behalten und ueber die Kachel
@@ -6318,7 +6391,8 @@ code + .fm-btn-icon {
 @media (max-width: 640px) {
   .fm-pop .fm-gefahrenzone .fm-form-label-text { flex-basis: auto; }
 }
-#fm-vault-eintrag-modal .fm-modal-karte { height: 480px; }
+/* 480 px liess den Inhalt 4 px ueberlaufen: Scrollbalken ohne Grund. */
+#fm-vault-eintrag-modal .fm-modal-karte { height: 490px; }
 #fm-vault-eintrag-modal .fm-pop-abschnitt:first-child { margin-top: 0; }
 
 /* Knoepfe in Popups tragen ein eigenes display (inline-flex fuer Symbol und
@@ -6501,11 +6575,14 @@ code + .fm-btn-icon {
 .fm-btn.fm-fw-knopf.fm-fw-knopf-aktiv:hover { background: var(--fm-danger); border-color: var(--fm-danger); color: #fff; opacity: 1; }
 @keyframes fm-fw-puls { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 
-#fm-fernwartung-modal .fm-modal-karte { height: 430px; }
+/* 460 statt 430: das Feld fuer das Masterpasswort (auf einer frisch
+   geladenen Seite der uebliche Weg) liess die Karte sonst scrollen. */
+#fm-fernwartung-modal .fm-modal-karte { height: 460px; }
 .fm-fw { display: flex; flex-direction: column; gap: 12px; text-align: left; }
 .fm-fw-teil { display: flex; flex-direction: column; gap: 12px; }
 .fm-fw-teil[hidden], .fm-fw-fehler[hidden], .fm-fw-master[hidden], .fm-fw .fm-banner[hidden] { display: none; }
-.fm-fw .fm-banner { margin: 0; padding-right: 16px; }
+/* Rechts bleibt der Platz fuer das Schliessen-Kreuz (.fm-banner, 40 px). */
+.fm-fw .fm-banner { margin: 0; }
 .fm-fw .fm-pop-kombi { max-width: none; }
 .fm-fw-trenn { border: 0; border-top: 1px solid var(--fm-border); margin: 0 0 12px; }
 /* Schalter "dauerhaft offen lassen": Schalter links, Beschriftung daneben;
@@ -6559,6 +6636,22 @@ code + .fm-btn-icon {
 .fm-fw-link a { color: var(--fm-info); }
 .fm-fw-link-zeile > .fm-btn-icon { flex: 0 0 auto; }
 .fm-fw .fm-wertliste { max-width: none; }
+
+/* Fernwartung eines SmartFleet-Gateways (Spec P4b 15, Artefakt "Fernwartung
+   im Tab"): das Popup zeigt nur den Hinweis auf den Tab; der Tab
+   (fernwartung-sitzung.php) zeigt Aufbau und Ende als Karte und die Seite des
+   Gateways im Vollbild. */
+.fm-fw-tab-hinweis { margin: 0; text-align: center; }
+.fm-fw-knopfzeile { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.fm-fs-body { margin: 0; background: var(--fm-bg); color: var(--fm-text); }
+.fm-fs-mitte { display: flex; justify-content: center; padding: 40px 16px; }
+.fm-fs-mitte[hidden] { display: none; }
+.fm-fs-karte { width: 100%; max-width: 520px; display: flex; flex-direction: column; gap: 12px; }
+.fm-fs-karte .fm-card-title { margin: 0; }
+.fm-fs-karte .fm-form-help { margin: 0; }
+.fm-fs-geraet { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: var(--fm-bg); }
+.fm-fs-geraet[hidden] { display: none; }
+.fm-fs-pw { flex: 1 1 auto; min-width: 0; font-family: var(--fm-mono); }
 
 @media (prefers-reduced-motion: reduce) {
   .fm-fw-balken i, .fm-fw-schritt-laeuft .fm-fw-s, .fm-fw-knopf .fm-fw-punkt { animation: none; }
@@ -6633,4 +6726,36 @@ code + .fm-btn-icon {
      Hilfetexts (etwa der Staerkebalken zwischen Passwort und Wiederholung)
      wuerde zur Hoehe und schoebe das naechste Feld in eine zweite Spalte. */
   .fm-pop .fm-form-row > .fm-form-help { flex-basis: auto; }
+}
+
+/* Hauptmenue auf Handy und kleinem Tablet (Entwurf 2026-10-18, Punkt 8):
+   bei 390 px brach es in drei, bei 820 px in zwei Zeilen um, einzeilig
+   passt die Kopfzeile erst ab rund 1010 px (gemessen 2026-10-18, laengere
+   Mailadressen brauchen mehr). Bis 1080 px - also auch Tablets quer -
+   stehen nur Marke, Rolle und Menue-Knopf in der Zeile; der Knopf klappt
+   Menue, Konto, Sprache, Theme und Abmelden als Liste auf (fm.js). Am
+   Dateiende, damit keine Basisregel danach gewinnt (siehe oben). */
+@media (max-width: 1080px) {
+  .fm-head { position: relative; flex-wrap: nowrap; gap: 10px; }
+  .fm-head-rolle-mobil { display: inline-flex; margin-left: auto; }
+  .fm-head-menue-knopf { display: inline-flex; flex: none; }
+  .fm-head-menue { display: none; }
+  .fm-head-menue.fm-offen {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 60;
+    padding: 12px 16px 16px;
+    background: var(--fm-card-bg);
+    border-bottom: 1px solid var(--fm-border);
+    box-shadow: var(--fm-shadow);
+  }
+  .fm-head-menue .fm-nav { flex-direction: column; flex: none; }
+  .fm-head-menue .fm-head-user { margin-left: 0; flex-wrap: wrap; }
+  .fm-head-menue .fm-user-rolle { display: none; }
 }

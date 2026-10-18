@@ -38,15 +38,13 @@ final class FernwartungPopup
             return null;
         }
 
-        if (isset($site['agent_typ']) && $site['agent_typ'] === 'esp32') {
-            return null;
-        }
+        $art = isset($site['agent_typ']) && $site['agent_typ'] === 'esp32' ? 'gateway' : 'loxberry';
         require_once __DIR__ . '/VaultApi.php';
         require_once __DIR__ . '/../Vault.php';
         $mitTresor = VaultApi::reiterSichtbar($pdo, $user, $siteId) && \FM\Vault::oeffentlich($pdo, $siteId) !== null;
         return array(
             'knopf' => self::knopf($pdo, $siteId, $now, $msno),
-            'popup' => self::popup($siteId, (string)$site['name'], $csrf, $mitTresor, $msno, $geraet),
+            'popup' => self::popup($siteId, (string)$site['name'], $csrf, $mitTresor, $msno, $geraet, $art),
         );
     }
 
@@ -63,10 +61,12 @@ final class FernwartungPopup
             . '</button>';
     }
 
-    public static function popup(string $siteId, string $siteName, string $csrf, bool $mitTresor, int $msno = 0, ?string $geraet = null): string
+    public static function popup(string $siteId, string $siteName, string $csrf, bool $mitTresor, int $msno = 0, ?string $geraet = null,
+                                 string $art = 'loxberry'): string
     {
 
         $geraet = $geraet !== null ? $geraet : $siteId;
+        $gw = $art === 'gateway';
         $tresorKey = $msno === 0 ? 'tunnel' : 'tunnel' . $msno;
         $t = function (string $k): string { return Layout::esc(Lang::t('fernwartung.' . $k)); };
         $texte = array();
@@ -85,7 +85,7 @@ final class FernwartungPopup
         };
 
         $i  = '<div class="fm-fw" data-fw data-fw-site="' . Layout::esc($siteId) . '" data-fw-csrf="' . Layout::esc($csrf) . '"'
-            . ' data-fw-msno="' . $msno . '" data-fw-geraet="' . Layout::esc($geraet) . '" data-fw-tunnelkey="' . Layout::esc($tresorKey) . '"'
+            . ' data-fw-msno="' . $msno . '" data-fw-art="' . $art . '" data-fw-geraet="' . Layout::esc($geraet) . '" data-fw-tunnelkey="' . Layout::esc($tresorKey) . '"'
             . ' data-fw-krypto="assets/vault-krypto.js?v=' . Layout::esc(Layout::assetVersion('vault-krypto.js')) . '"'
             . ' data-fw-texte="' . Layout::esc($json === false ? '{}' : $json) . '">' . "\n";
 
@@ -98,7 +98,7 @@ final class FernwartungPopup
 
         $i .= '<div class="fm-fw-teil" data-fw-teil="start">' . "\n";
 
-        $i .= '<div class="fm-banner fm-banner-info fm-fw-hinweis" data-fw-hinweis="info"><span>' . $t('hinweis') . '</span></div>' . "\n";
+        $i .= '<div class="fm-banner fm-banner-info fm-fw-hinweis" data-fw-hinweis="info"><span>' . $t($gw ? 'hinweis_gateway' : 'hinweis') . '</span></div>' . "\n";
         $i .= '<div class="fm-banner fm-banner-warn fm-fw-hinweis" data-fw-hinweis="dauerhaft" hidden><span>' . $t('hinweis_dauerhaft') . '</span></div>' . "\n";
         $i .= '<label class="fm-pop-feld-oben"><span>' . $t('passwort') . ' ' . Popup::pflicht() . '</span>'
             . '<span class="fm-pop-kombi"><input type="password" id="fm-fw-pw" autocomplete="off" spellcheck="false">'
@@ -132,18 +132,23 @@ final class FernwartungPopup
         }
         $i .= '</ul></div>' . "\n";
 
-        $i .= '<div class="fm-fw-teil" data-fw-teil="offen" hidden>' . "\n"
-            . '<p class="fm-fw-offen-kopf" data-fw-offen-kopf>' . Layout::iconCheck() . '<span>' . $t('ist_offen') . '</span></p>'
-            . '<div class="fm-banner fm-banner-warn fm-fw-hinweis" data-fw-offen-dauerhaft hidden><span>' . $t('offen_dauerhaft') . '</span></div>'
-            . '<div class="fm-pop-feld-oben"><span>' . $t('adresse') . '</span>'
-            . '<span class="fm-fw-link-zeile"><span class="fm-fw-link"><a data-fw-link href="#" target="_blank" rel="noopener noreferrer"></a></span>'
-            . '<button type="button" class="fm-btn-icon" data-fw-kopieren title="' . Layout::esc(Lang::t('einstellungen.gemeinsam.kopieren_aria'))
-            . '" aria-label="' . Layout::esc(Lang::t('einstellungen.gemeinsam.kopieren_aria')) . '">' . Layout::iconCopy() . '</button></span></div>'
-            . Popup::wertliste(array(
-                array(Lang::t('fernwartung.geoeffnet'), '<span data-fw-geoeffnet></span>'),
-                array(Lang::t('fernwartung.schliesst_um'), '<span data-fw-ablauf></span>'),
-            ))
-            . '</div>' . "\n";
+        if ($gw) {
+            $i .= self::offenGateway($t, $siteName);
+        } else {
+
+            $i .= '<div class="fm-fw-teil" data-fw-teil="offen" hidden>' . "\n"
+                . '<p class="fm-fw-offen-kopf" data-fw-offen-kopf>' . Layout::iconCheck() . '<span>' . $t('ist_offen') . '</span></p>'
+                . '<div class="fm-banner fm-banner-warn fm-fw-hinweis" data-fw-offen-dauerhaft hidden><span>' . $t('offen_dauerhaft') . '</span></div>'
+                . '<div class="fm-pop-feld-oben"><span>' . $t('adresse') . '</span>'
+                . '<span class="fm-fw-link-zeile"><span class="fm-fw-link"><a data-fw-link href="#" target="_blank" rel="noopener noreferrer"></a></span>'
+                . '<button type="button" class="fm-btn-icon" data-fw-kopieren title="' . Layout::esc(Lang::t('einstellungen.gemeinsam.kopieren_aria'))
+                . '" aria-label="' . Layout::esc(Lang::t('einstellungen.gemeinsam.kopieren_aria')) . '">' . Layout::iconCopy() . '</button></span></div>'
+                . Popup::wertliste(array(
+                    array(Lang::t('fernwartung.geoeffnet'), '<span data-fw-geoeffnet></span>'),
+                    array(Lang::t('fernwartung.schliesst_um'), '<span data-fw-ablauf></span>'),
+                ))
+                . '</div>' . "\n";
+        }
 
         $i .= '</div>' . "\n";
 
@@ -153,13 +158,33 @@ final class FernwartungPopup
             '<button type="button" class="fm-btn fm-btn-danger" data-fw-beenden hidden>' . $t('beenden') . '</button>',
             '<button type="button" class="fm-btn fm-btn-sekundaer" data-modal-schliessen data-fw-schliessen hidden>'
                 . Layout::esc(Lang::t('kopf.schliessen')) . '</button>'
+            . ($gw ? '<button type="button" class="fm-btn" data-fw-sitzung hidden>' . self::iconTab() . '<span>' . $t('gw_sitzung_oeffnen') . '</span></button>' : '')
         );
 
         return Popup::karte(self::ID, Lang::t('fernwartung.titel'), $i, $fuss, array(
             'breite' => 'klein',
-            'untertitel' => $siteName . ' · LoxBerry',
+            'untertitel' => $siteName . ' · ' . ($gw ? Lang::t('fernwartung.gw_untertitel') : 'LoxBerry'),
             'meldung' => '',
         ));
+    }
+
+    private static function offenGateway(callable $t, string $siteName): string
+    {
+        return '<div class="fm-fw-teil" data-fw-teil="offen" hidden>' . "\n"
+            . '<p class="fm-fw-offen-kopf" data-fw-offen-kopf>' . Layout::iconCheck() . '<span>' . $t('ist_offen') . '</span></p>'
+            . '<div class="fm-banner fm-banner-warn fm-fw-hinweis" data-fw-offen-dauerhaft hidden><span>' . $t('offen_dauerhaft') . '</span></div>'
+            . '<div class="fm-banner fm-banner-warn fm-fw-hinweis" data-fw-unterbrochen hidden><span>' . $t('gw_unterbrochen') . '</span></div>'
+            . '<p class="fm-form-help fm-fw-tab-hinweis">' . Layout::esc(sprintf(Lang::t('fernwartung.gw_tab_hinweis'), $siteName)) . '</p>'
+            . Popup::wertliste(array(
+                array(Lang::t('fernwartung.geoeffnet'), '<span data-fw-geoeffnet></span>'),
+                array(Lang::t('fernwartung.schliesst_um'), '<span data-fw-ablauf></span>'),
+            ))
+            . '</div>' . "\n";
+    }
+
+    private static function iconTab(): string
+    {
+        return Layout::aktionIconSvg('<path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>');
     }
 
     public static function skripte(): string

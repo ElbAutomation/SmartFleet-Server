@@ -118,6 +118,7 @@
                     var passend = p.getAttribute('data-tabpanel') === ziel;
                     p.classList.toggle('fm-tabpanel-active', passend);
                 });
+                meldungenObenLeeren();
 
                 aktualisiereBreadcrumbReiter(ziel, tab.textContent);
                 aktualisiereReiterInUrl(ziel);
@@ -621,6 +622,9 @@
         }
         if (window.FMAlarme && typeof window.FMAlarme.init === 'function') {
             window.FMAlarme.init();
+        }
+        if (window.FMVaultUi && typeof window.FMVaultUi.init === 'function') {
+            window.FMVaultUi.init();
         }
     }
 
@@ -1204,10 +1208,15 @@
                     }
                 });
 
-                Array.prototype.forEach.call(koerper.querySelectorAll('tr'), function (zeile) {
+                var sichtbar = 0, gesamt = 0;
+                Array.prototype.forEach.call(koerper.querySelectorAll('tr:not([data-filter-leer])'), function (zeile) {
+                    gesamt++;
                     var passt = true;
                     for (var name in aktiv) {
-                        if (zeile.getAttribute('data-' + name) !== aktiv[name]) {
+                        // Mehrere Werte mit | (Rollen pro Standort): trifft,
+                        // wenn einer davon passt.
+                        var wert = zeile.getAttribute('data-' + name);
+                        if (wert !== aktiv[name] && (wert === null || wert.split('|').indexOf(aktiv[name]) < 0)) {
                             passt = false;
                             break;
                         }
@@ -1216,7 +1225,42 @@
                         passt = zeile.textContent.toLowerCase().indexOf(suche) !== -1;
                     }
                     zeile.style.display = passt ? '' : 'none';
+                    if (passt) { sichtbar++; }
                 });
+                leerZeileZeigen(gesamt > 0 && sichtbar === 0 && (suche !== '' || Object.keys(aktiv).length > 0));
+            }
+
+            // Filter ohne Treffer: eine Zeile "Keine Eintraege fuer diese
+            // Auswahl" statt eines nackten Tabellenkopfs (Entwurf 2026-10-18,
+            // Punkt 6). Text aus <template id="fm-filter-leer"> (Layout::head()).
+            function leerZeileZeigen(an) {
+                var zeile = koerper.querySelector('tr[data-filter-leer]');
+                var vorlage = document.getElementById('fm-filter-leer');
+                if (!an) {
+                    if (zeile) { zeile.hidden = true; }
+                    return;
+                }
+                if (!zeile && vorlage) {
+                    zeile = document.createElement('tr');
+                    zeile.setAttribute('data-filter-leer', '');
+                    zeile.className = 'fm-filter-leer';
+                    var zelle = document.createElement('td');
+                    var kopf = tabelle.querySelector('thead tr');
+                    zelle.colSpan = kopf ? kopf.children.length : 1;
+                    zelle.appendChild(document.createTextNode(vorlage.getAttribute('data-text') + ' '));
+                    var knopf = document.createElement('button');
+                    knopf.type = 'button';
+                    knopf.className = 'fm-link-knopf';
+                    knopf.textContent = vorlage.getAttribute('data-reset');
+                    knopf.addEventListener('click', function () {
+                        Array.prototype.forEach.call(felder, function (feld) { feld.value = ''; });
+                        anwenden();
+                    });
+                    zelle.appendChild(knopf);
+                    zeile.appendChild(zelle);
+                    koerper.appendChild(zeile);
+                }
+                if (zeile) { zeile.hidden = false; }
             }
 
             Array.prototype.forEach.call(felder, function (feld) {
@@ -1405,29 +1449,68 @@
     // Tresor verwalten): alle [data-utc-ts] neu formatieren.
     window.FMLokaleZeit = function () { initLocalTime(); };
 
-    function initLocalTime() {
-        var elemente = document.querySelectorAll('[data-utc-ts]');
-        if (!elemente.length) {
+    /**
+     * Beim Reiterwechsel gehoert eine Rueckmeldung nicht mehr zur Ansicht
+     * (Entwurf 2026-10-18, Punkt 7): das Server-Banner ueber der
+     * Reiterleiste verschwindet, die Meldungsflaechen der Reiter-Skripte
+     * (FMMeldungOben(), Layout::head()) werden geleert. Sie bleiben im DOM -
+     * ihr Skript haelt eine Referenz und schreibt die naechste Meldung hinein.
+     */
+    function meldungenObenLeeren() {
+        var stelle = document.getElementById('fm-meldung-oben');
+        if (!stelle) {
             return;
         }
+        Array.prototype.forEach.call(stelle.children, function (el) {
+            if (!el.hasAttribute('data-meldung-reiter')) {
+                el.hidden = true;
+                return;
+            }
+            el.innerHTML = '';
+            if (el.classList.contains('fm-banner')) {
+                el.hidden = true;
+            }
+        });
+    }
+
+    function initLocalTime() {
         function zweistellig(n) {
             return (n < 10 ? '0' : '') + n;
         }
         var istDeutsch = document.documentElement.lang === 'de';
-        Array.prototype.forEach.call(elemente, function (el) {
-            var sekunden = parseInt(el.getAttribute('data-utc-ts'), 10);
-            if (isNaN(sekunden)) {
-                return;
-            }
+        function formatiert(sekunden, nurDatum) {
             var d = new Date(sekunden * 1000);
             var tag = zweistellig(d.getDate());
             var monat = zweistellig(d.getMonth() + 1);
             var jahr = d.getFullYear();
             var text = istDeutsch ? (tag + '.' + monat + '.' + jahr) : (jahr + '-' + monat + '-' + tag);
-            if (el.getAttribute('data-utc-fmt') !== 'date') {
+            if (!nurDatum) {
                 text += ' ' + zweistellig(d.getHours()) + ':' + zweistellig(d.getMinutes());
             }
-            el.textContent = text;
+            return text;
+        }
+        Array.prototype.forEach.call(document.querySelectorAll('[data-utc-ts]'), function (el) {
+            var sekunden = parseInt(el.getAttribute('data-utc-ts'), 10);
+            if (isNaN(sekunden)) {
+                return;
+            }
+            el.textContent = formatiert(sekunden, el.getAttribute('data-utc-fmt') === 'date');
+        });
+        // Zeit in einem title-Attribut (Layout::zeitTitel()): Vorlage mit
+        // {zeit}, der Server-Wert in UTC bleibt ohne Skript stehen.
+        Array.prototype.forEach.call(document.querySelectorAll('[data-utc-title-ts]'), function (el) {
+            var sekunden = parseInt(el.getAttribute('data-utc-title-ts'), 10);
+            var vorlage = el.getAttribute('data-utc-title');
+            if (isNaN(sekunden) || vorlage === null) {
+                return;
+            }
+            el.setAttribute('title', vorlage.replace('{zeit}', formatiert(sekunden, false)));
+        });
+        // Zeitzone fuer serverseitig gebildete Namen (Kopie einer
+        // Projektdatei): Minuten oestlich von UTC.
+        var versatz = String(-new Date().getTimezoneOffset());
+        Array.prototype.forEach.call(document.querySelectorAll('input[data-tz-offset]'), function (el) {
+            el.value = versatz;
         });
     }
 
@@ -1571,7 +1654,8 @@
             var knopf = document.createElement('button');
             knopf.type = 'button';
             knopf.className = 'fm-banner-close';
-            knopf.setAttribute('aria-label', 'Meldung schließen');
+            var vorlage = document.getElementById('fm-icon-x');
+            knopf.setAttribute('aria-label', (vorlage && vorlage.getAttribute('data-label')) || '\u00d7');
             knopf.innerHTML = schliessenSymbol();
             knopf.addEventListener('click', function () {
                 // Hinweis "neue Version" (Spec 2026-09-28-server-updates):
@@ -1930,6 +2014,24 @@
             var standortSucheFeld = document.getElementById(praefix + '-standort-suche');
             var standortVorschlaegeBox = document.getElementById(praefix + '-standort-vorschlaege');
 
+            // "pro Standort" ohne einen einzigen Standort gab einen Nutzer
+            // ohne jeden Zugang: ein unsichtbares Pflichtfeld in der Box
+            // (popup.js sperrt den Knopf, solange es leer und die Box
+            // sichtbar ist) traegt, ob Zeilen da sind.
+            if (standortBox && standortZeilenBox && !standortBox.querySelector('[data-standort-anzahl]')) {
+                var anzahlFeld = document.createElement('input');
+                anzahlFeld.type = 'hidden';
+                anzahlFeld.setAttribute('data-standort-anzahl', '');
+                anzahlFeld.setAttribute('data-pop-pflicht', '');
+                standortBox.appendChild(anzahlFeld);
+                var anzahlSetzen = function () {
+                    anzahlFeld.value = standortZeilenBox.children.length > 0 ? '1' : '';
+                    anzahlFeld.dispatchEvent(new Event('input', { bubbles: true }));
+                };
+                new MutationObserver(anzahlSetzen).observe(standortZeilenBox, { childList: true });
+                anzahlSetzen();
+            }
+
             // Nutzerwunsch 2026-09-18: "Rolle" und die Standort-Zuweisungen
             // zeigen sich gegenseitig aus - bei "pro Standort" ist die globale
             // Rolle irrelevant (siehe Rollen::rolleAmStandort()), das Feld
@@ -2072,12 +2174,37 @@
                     if (gesamtTreffer > treffer) {
                         var hinweis = document.createElement('span');
                         hinweis.className = 'fm-nb-standort-vorschlag-hinweis';
-                        hinweis.textContent = (gesamtTreffer - treffer) + ' weitere - bitte weitertippen';
+                        // Text vom Server (data-weitere, lang/*.ini), nicht fest im Skript.
+                        hinweis.textContent = (standortSucheFeld.getAttribute('data-weitere') || '%d').replace('%d', String(gesamtTreffer - treffer));
                         standortVorschlaegeBox.appendChild(hinweis);
                     }
                     standortVorschlaegeBox.hidden = (gesamtTreffer === 0);
                 }
 
+                // Tastatur wie bei den Alarm-Empfaengern: Pfeile waehlen,
+                // Enter uebernimmt (sonst schickte Enter das ganze Nutzer-
+                // formular ab), Escape schliesst nur die Liste.
+                var standortIndex = -1;
+                standortSucheFeld.addEventListener('keydown', function (ev) {
+                    var knoepfe = standortVorschlaegeBox.hidden ? [] : standortVorschlaegeBox.querySelectorAll('.fm-nb-standort-vorschlag');
+                    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+                        if (!knoepfe.length) { return; }
+                        ev.preventDefault();
+                        standortIndex = (standortIndex + (ev.key === 'ArrowDown' ? 1 : -1) + knoepfe.length) % knoepfe.length;
+                        Array.prototype.forEach.call(knoepfe, function (b, i) { b.classList.toggle('fm-alarm-vorschlag-aktiv', i === standortIndex); });
+                    } else if (ev.key === 'Enter') {
+                        ev.preventDefault();
+                        var wahl = knoepfe[standortIndex >= 0 ? standortIndex : 0];
+                        if (wahl && (standortIndex >= 0 || knoepfe.length === 1)) { wahl.click(); }
+                    } else if (ev.key === 'Escape' && !standortVorschlaegeBox.hidden) {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        standortVorschlaegeBox.hidden = true;
+                    }
+                });
+                ['input', 'focus', 'click'].forEach(function (typ) {
+                    standortSucheFeld.addEventListener(typ, function () { standortIndex = -1; });
+                });
                 standortSucheFeld.addEventListener('input', standortVorschlaegeAnzeigen);
                 standortSucheFeld.addEventListener('focus', standortVorschlaegeAnzeigen);
                 standortSucheFeld.addEventListener('click', standortVorschlaegeAnzeigen);
@@ -2726,7 +2853,54 @@
             });
     }
 
+    // Eine Formularzeile ist ein <label> ueber die volle Breite: ein Klick in
+    // die leere Flaeche rechts schaltete den Schalter darin um. Nur Text und
+    // Steuerelement selbst sollen wirken, die leere Flaeche nicht.
+    document.addEventListener('click', function (ev) {
+        var t = ev.target;
+        if (t && t.matches && (t.matches('label.fm-form-label') || t.matches('label.fm-form-label > .fm-form-control'))) {
+            ev.preventDefault();
+        }
+    }, true);
+
+    /**
+     * Menue-Knopf der Kopfzeile bis 1080 px (Entwurf 2026-10-18, Punkt 8):
+     * klappt Menue und Nutzerbereich auf und zu. Zu bei Klick daneben, bei
+     * Escape und nach der Wahl eines Menuepunkts. Der Kopf liegt ausserhalb
+     * von <main>, einmal zu binden genuegt.
+     */
+    function initKopfMenue() {
+        var knopf = document.querySelector('.fm-head-menue-knopf');
+        var menue = document.getElementById('fm-head-menue');
+        if (!knopf || !menue) {
+            return;
+        }
+        function setzen(offen) {
+            menue.classList.toggle('fm-offen', offen);
+            knopf.setAttribute('aria-expanded', offen ? 'true' : 'false');
+        }
+        knopf.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            setzen(!menue.classList.contains('fm-offen'));
+        });
+        document.addEventListener('click', function (ev) {
+            if (!menue.classList.contains('fm-offen')) {
+                return;
+            }
+            if (!menue.contains(ev.target) || (ev.target.closest && ev.target.closest('.fm-nav-item'))) {
+                setzen(false);
+            }
+        });
+        document.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Escape' && menue.classList.contains('fm-offen')) {
+                setzen(false);
+                knopf.focus();
+            }
+        });
+    }
+
     document.addEventListener('DOMContentLoaded', function () {
+        initKopfMenue();
         initTheme();
         initFormularScrollErhalt();
         initLiveReload();

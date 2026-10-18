@@ -294,6 +294,19 @@
     ev.preventDefault();
   });
 
+  // Enter in einem kleinen Formular (Popup::formularKlein ohne eigenes
+  // method/action): Der Browser schickte sonst das <form> per GET an die
+  // eigene Adresse, ohne deren Query (id/site) - "Standort unbekannt", die
+  // Eingabe war weg. Stattdessen den Knopf im Fuss ausloesen, wenn er frei ist.
+  document.addEventListener('submit', function (ev) {
+    var f = ev.target;
+    if (!f || !f.classList || !f.classList.contains('fm-pop-felder') || f.hasAttribute('method') || f.hasAttribute('action')) { return; }
+    ev.preventDefault();
+    var k = karte(f);
+    var knopf = k ? k.querySelector('[data-pop-absenden]') : null;
+    if (knopf && !knopf.disabled) { knopf.click(); }
+  }, true);
+
   ['input', 'change'].forEach(function (typ) {
     document.addEventListener(typ, function (ev) { auswerten(karte(ev.target)); });
   });

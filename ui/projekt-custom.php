@@ -124,7 +124,8 @@ function projekt_custom_zurueckziehen_entscheiden(
 }
 
 function projekt_custom_kopie_entscheiden(
-    PDO $pdo, FM\BackupStore $bs, array $chk, string $csrfSoll, string $csrfIst, array $wer, string $siteId, int $msno, int $now
+    PDO $pdo, FM\BackupStore $bs, array $chk, string $csrfSoll, string $csrfIst, array $wer, string $siteId, int $msno, int $now,
+    int $tzMin = 0
 ): array {
     $nein = function (string $code): array { return array('ok' => false, 'code' => $code); };
 
@@ -146,7 +147,8 @@ function projekt_custom_kopie_entscheiden(
     $zielPfad = $bs->path($neuerName);
     if ($zielPfad === '' || !copy($quellPfad, $zielPfad)) { return $nein('store'); }
 
-    $anzeigename = 'Kopie_' . gmdate('Ymd-His', $now) . '.Loxone';
+    $tzMin = ($tzMin >= -840 && $tzMin <= 840) ? $tzMin : 0;
+    $anzeigename = 'Kopie_' . gmdate('Ymd-His', $now + $tzMin * 60) . '.Loxone';
     $id = bin2hex(random_bytes(16));
     $userId = isset($wer['id']) && is_numeric($wer['id']) ? (int)$wer['id'] : null;
     $email = isset($wer['email']) ? (string)$wer['email'] : '';
@@ -221,7 +223,8 @@ if (!defined('FM_PROJEKT_CUSTOM_TESTMODUS')) {
             $erfolgCode = 'projekt_custom_zurueckgezogen';
             break;
         case 'kopie':
-            $r = projekt_custom_kopie_entscheiden($pdo, $bs, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $msno, $now);
+            $r = projekt_custom_kopie_entscheiden($pdo, $bs, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $msno, $now,
+                isset($_POST['tz_min']) && is_numeric($_POST['tz_min']) ? (int)$_POST['tz_min'] : 0);
             $erfolgCode = 'projekt_custom_kopiert';
             break;
         default:
@@ -231,8 +234,9 @@ if (!defined('FM_PROJEKT_CUSTOM_TESTMODUS')) {
     }
 
     $msgCode = ($r['code'] !== '' ? $r['code'] : $erfolgCode);
+    FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msgCode));
     header('Location: miniserver.php?' . http_build_query(array(
-        'site' => $siteId, 'msno' => $msno, 'tab' => 'projekt', 'msg' => $msgCode,
+        'site' => $siteId, 'msno' => $msno, 'tab' => 'projekt',
     )));
     exit;
 }

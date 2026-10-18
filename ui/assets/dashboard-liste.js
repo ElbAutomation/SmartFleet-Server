@@ -55,7 +55,8 @@
         var darfAendern = wurzel.getAttribute('data-edit') === '1';
 
         var tbody = wurzel.querySelector('[data-dl="tbody"]');
-        var meldung = wurzel.querySelector('[data-dl="meldung"]');
+        // Meldung ueber der Reiterleiste (FMMeldungOben, Layout::head()).
+        var meldung = (window.FMMeldungOben ? window.FMMeldungOben(wurzel.querySelector('[data-dl="meldung"]') || document.querySelector('#fm-meldung-oben [data-dl="meldung"]')) : wurzel.querySelector('[data-dl="meldung"]'));
         var keine = wurzel.querySelector('[data-dl="keine"]');
         var lizenz = wurzel.querySelector('[data-dl="lizenz"]');
 

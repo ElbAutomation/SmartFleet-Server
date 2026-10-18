@@ -220,7 +220,7 @@ final class ProjektCustom
 
         $pdo->prepare('DELETE FROM fm_ms_projekt_custom_upload WHERE id = ?')->execute(array($id));
 
-        return array('status' => 200, 'data' => array('ok' => 1, 'id' => $neueId, 'name' => $name));
+        return array('status' => 200, 'data' => array('ok' => 1, 'id' => $neueId, 'name' => $name, 'anzeigename' => (string)$u['anzeigename']));
     }
 
     public static function sweep(PDO $pdo, BackupStore $bs, int $now): int

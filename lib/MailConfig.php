@@ -19,7 +19,8 @@ final class MailConfig
     private static function vorgabe(): array
     {
         return array(
-            'from' => '', 'smtp_host' => '', 'smtp_port' => 25,
+
+            'from' => '', 'smtp_host' => '', 'smtp_port' => 587,
             'smtp_user' => '', 'smtp_pass' => '', 'probed_ok' => false,
 
             'weg' => 'sendmail', 'smtp_verschluesselung' => 'starttls',
@@ -73,7 +74,7 @@ final class MailConfig
         if ($host !== '') {
             $mailerCfg['smtp'] = array(
                 'host' => $host,
-                'port' => isset($cfg['smtp_port']) ? (int)$cfg['smtp_port'] : 25,
+                'port' => isset($cfg['smtp_port']) ? (int)$cfg['smtp_port'] : 587,
                 'user' => isset($cfg['smtp_user']) ? (string)$cfg['smtp_user'] : '',
                 'pass' => isset($cfg['smtp_pass']) ? (string)$cfg['smtp_pass'] : '',
                 'from' => $mailerCfg['from'],

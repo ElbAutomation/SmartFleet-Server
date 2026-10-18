@@ -40,6 +40,7 @@ final class VaultPanel
         echo '<template id="fm-vault-icon-trash">' . Layout::iconTrash() . '</template>' . "\n";
         echo '<template id="fm-vault-icon-edit">' . Layout::iconEdit() . '</template>' . "\n";
         echo '<template id="fm-vault-icon-check">' . Layout::iconCheck() . '</template>' . "\n";
+        echo '<template id="fm-vault-icon-zuruecksetzen">' . Layout::iconZuruecksetzen() . '</template>' . "\n";
         echo '<div id="fm-vault-inhalt"></div>' . "\n";
 
         $schliessen = Layout::esc(Lang::t('kopf.schliessen'));

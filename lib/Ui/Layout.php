@@ -79,6 +79,12 @@ final class Layout
         return '<span data-utc-ts="' . $ts . '"' . $fmtAttr . '>' . self::esc($text) . '</span>';
     }
 
+    public static function zeitTitel(string $vorlage, int $ts): string
+    {
+        return ' title="' . self::esc(str_replace('{zeit}', gmdate('Y-m-d H:i', $ts) . ' UTC', $vorlage)) . '"'
+            . ' data-utc-title-ts="' . $ts . '" data-utc-title="' . self::esc($vorlage) . '"';
+    }
+
     public static function dezimal(float $wert, int $nachkommastellen = 1, ?string $sprache = null): string
     {
         $sprache = $sprache ?? Lang::aktuell();
@@ -163,16 +169,33 @@ final class Layout
         $html .= '<link rel="stylesheet" href="assets/fm.css?v=' . self::assetVersion('fm.css') . '">' . "\n";
         $html .= '<script src="assets/fm.js?v=' . self::assetVersion('fm.js') . '" defer></script>' . "\n";
         $html .= '<script src="assets/popup.js?v=' . self::assetVersion('popup.js') . '" defer></script>' . "\n";
+
+        $html .= '<script>window.FMMeldungOben=function(el){if(!el||!el.closest){return el;}'
+            . 'var s=document.getElementById("fm-meldung-oben"),p=el.closest("[data-tabpanel]");'
+            . 'if(!s||!p){return el;}el.setAttribute("data-meldung-reiter",p.getAttribute("data-tabpanel"));'
+            . 's.appendChild(el);return el;};</script>' . "\n";
         $html .= $extraHead;
         $html .= '</head>' . "\n";
         $html .= '<body' . $bodyAttrs . '>' . "\n";
 
-        $html .= '<template id="fm-icon-x">' . self::iconX() . '</template>' . "\n";
+        $html .= '<template id="fm-filter-leer" data-text="' . self::esc(\FM\Lang::t('common.filter_leer')) . '" data-reset="' . self::esc(\FM\Lang::t('site.filter_zuruecksetzen')) . '"></template>' . "\n";
+        $html .= '<template id="fm-icon-x" data-label="' . self::esc(\FM\Lang::t('common.meldung_schliessen')) . '">' . self::iconX() . '</template>' . "\n";
 
         $kontoOffen = ($kontoFlash !== null) && !empty($kontoFlash['offen']);
         if (!$ohneKopf) {
         $html .= '<header class="fm-head">' . "\n";
         $html .= '<div class="fm-head-brand">' . self::iconSvg() . 'SmartFleet</div>' . "\n";
+
+        $rolleLabelsKopf = Rollen::labels();
+        $rolleKopf = (isset($user['rolle']) && is_string($user['rolle'])) ? $user['rolle'] : '';
+        if (isset($rolleLabelsKopf[$rolleKopf])) {
+            $html .= '<span class="fm-user-rolle fm-user-rolle-' . self::esc($rolleKopf) . ' fm-head-rolle-mobil">'
+                . self::esc(Lang::t('rolle.' . $rolleKopf)) . '</span>' . "\n";
+        }
+        $html .= '<button type="button" class="fm-head-menue-knopf" aria-expanded="false" aria-controls="fm-head-menue" '
+            . 'aria-label="' . self::esc(Lang::t('kopf.menue')) . '" title="' . self::esc(Lang::t('kopf.menue')) . '">'
+            . self::aktionIconSvg('<path d="M4 7h16M4 12h16M4 17h16"/>') . '</button>' . "\n";
+        $html .= '<div class="fm-head-menue" id="fm-head-menue">' . "\n";
         $html .= '<nav class="fm-nav">' . self::nav($aktiv, $user) . '</nav>' . "\n";
         $html .= '<div class="fm-head-user">' . "\n";
 
@@ -208,6 +231,7 @@ final class Layout
             . '<polyline points="16 17 21 12 16 7"></polyline>'
             . '<line x1="21" y1="12" x2="9" y2="12"></line>'
             . '</svg></a>' . "\n";
+        $html .= '</div>' . "\n";
         $html .= '</div>' . "\n";
         $html .= '</header>' . "\n";
 
@@ -574,10 +598,11 @@ final class Layout
             return array(
                 'msg'   => (string)$flash['banner_msg'],
                 'n'     => isset($flash['banner_n']) ? (int)$flash['banner_n'] : 0,
+                'name'  => isset($flash['banner_name']) ? (string)$flash['banner_name'] : '',
                 'konto' => null,
             );
         }
-        return array('msg' => '', 'n' => 0, 'konto' => $flash);
+        return array('msg' => '', 'n' => 0, 'name' => '', 'konto' => $flash);
     }
 
     public static function requireSession(PDO $pdo): array
@@ -718,6 +743,11 @@ final class Layout
     public static function iconBereichZoom(): string
     {
         return self::aktionIconSvg('<rect x="3" y="3" width="18" height="18" rx="1" stroke-dasharray="3 3"/>');
+    }
+
+    public static function iconZuruecksetzen(): string
+    {
+        return self::aktionIconSvg('<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>');
     }
 
     public static function iconUndo(): string

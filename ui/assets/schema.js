@@ -1237,7 +1237,8 @@
                         einheit: zt ? '' : ((vorschauDaten && vorschauDaten.einheit) || '')
                     };
                 }
-                inhalt = wertText(box, d);
+                // Ohne gewaehlte Quelle gibt es nichts, was "fehlen" koennte.
+                inhalt = (!simuliert && !zielAusFeldern(art)) ? t('quelle_waehlen') : wertText(box, d);
             } else if (art === 'text') {
                 inhalt = wert('e-text');
             } else if (art === 'form') {
@@ -1321,6 +1322,28 @@
             });
         }
 
+        /**
+         * Nur Geraete mit Quellen dieser Art (ein LoxBerry hat keine
+         * Systemwerte: die Quelle blieb leer). Das gewaehlte bleibt stehen,
+         * auch ohne Quellen - ein bestehendes Element zeigt sonst ein
+         * fremdes Geraet statt "Quelle fehlt".
+         */
+        function geraeteFuellen() {
+            var art = aktuelleArt();
+            var sel = feld('e-geraet');
+            if (!sel || !istDatenArt(art)) { return; }
+            var gewaehlt = bearbeitetes ? sel.value : '';
+            var liste = ((quellen && quellen.geraete) || []).filter(function (g) {
+                return ((g[art] || []).length > 0) || String(g.msno) === gewaehlt;
+            });
+            optionenSetzen(sel, liste.map(function (g) {
+                return { ziel: String(g.msno), label: g.name };
+            }));
+            // Ein neues Element steht sonst auf einem Geraet, das es nicht
+            // mehr in der Liste gibt (leere Auswahl).
+            if (sel.selectedIndex < 0 && liste.length) { sel.value = String(liste[0].msno); }
+        }
+
         function quelleFuellen() {
             var art = aktuelleArt();
             if (!istDatenArt(art)) { return; }
@@ -1368,7 +1391,7 @@
             zeigZeile('e-zeile-icon-slot', art === 'wert');
             if (art !== 'wert') { symSlot = 'std'; }
             if (symStand) { symAlles(); }
-            if (datenArt) { quelleFuellen(); }
+            if (datenArt) { geraeteFuellen(); quelleFuellen(); }
             if (art === 'schemalink' || art === 'dashlink') {
                 optionenSetzen(feld('e-sprung'),
                     ((quellen && (art === 'schemalink' ? quellen.schemata : quellen.dashboards)) || []));
@@ -2163,6 +2186,10 @@
             var img = feld('bild-vorschau-bild');
             var leer = feld('bild-vorschau-leer');
             if (!img || !leer) { return; }
+            // Entfernen nur, wenn es etwas zu entfernen gibt: ein Bild auf
+            // der Flaeche (nicht schon vorgemerkt) oder eine gewaehlte Datei.
+            var weg = feld('bild-weg');
+            if (weg) { weg.disabled = !gewaehlteDatei && (!hatBild() || entfernenGewaehlt); }
 
             if (gewaehlteDatei) {
                 objektUrlFreigeben();
@@ -2203,7 +2230,8 @@
             var warnung = feld('bild-warnung');
             if (!warnung) { return; }
             warnung.hidden = true;
-            if (!url || !global.Image) { return; }
+            // Ohne Elemente verschiebt sich nichts.
+            if (!url || !global.Image || elemente().length === 0) { return; }
             var bild = new global.Image();
             bild.onload = function () {
                 var bw = zahl(wurzel.getAttribute('data-bezug-breite'), 0);

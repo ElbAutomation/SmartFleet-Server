@@ -43,8 +43,13 @@ function chart_wert_daten_lesen(
     }
     $skey = (string)$row['skey'];
     $fein = FM\Chart::historie($pdo, $siteId, $msno, $skey, FM\Chart::STEP_DETAIL, $now - 86400, $now);
-    $stundenTage = FM\Chart::anzeigeTage(FM\Chart::wirksam($pdo, $tier, $cfg, $siteId)['stunden_tage']);
+    $stundenFrist = (int)FM\Chart::wirksam($pdo, $tier, $cfg, $siteId)['stunden_tage'];
+    $stundenTage = FM\Chart::anzeigeTage($stundenFrist);
     $grob = FM\Chart::historie($pdo, $siteId, $msno, $skey, FM\Chart::STEP_STUNDE, $now - $stundenTage * 86400, $now);
+
+    if ($stundenFrist <= 0 && $grob !== array()) {
+        $stundenTage = max(1, min($stundenTage, (int)ceil(($now - (int)$grob[0]['t']) / 86400)));
+    }
     return array(
         'label' => (string)$row['label'], 'chart_typ' => (string)$row['chart_typ'], 'wert_modus' => (string)$row['wert_modus'],
         'einheit' => FM\Chart::einheitWirksam(
