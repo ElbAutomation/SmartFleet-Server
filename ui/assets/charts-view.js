@@ -1,7 +1,7 @@
 // Reiter "Charts" (Phase 2 - Darstellung): laedt Kartenbloecke zu 25,
 // zeichnet je Karte eine Sparkline (FMCharts.verlaufMini), bedient das
 // Zahnrad-Popup (Diagrammtyp/Wert-Modus) und das Reihenfolge-Popup
-// (Drag&Drop mit Suchfeld). Dasselbe Grundmuster wie charts-auswahl.js:
+// (Ziehen per Maus/Finger/Stift und Pfeiltasten, mit Suchfeld). Dasselbe Grundmuster wie charts-auswahl.js:
 // eine IIFE, initialisiert ueber DOMContentLoaded UND erneut nach jedem
 // Auto-Reload-Austausch von <main> (data-gestartet verhindert Doppelstart).
 //
@@ -48,6 +48,24 @@
         var ziel = Math.max(0, Math.min(zielIndex, neu.length));
         neu.splice(ziel, 0, verschobenesId);
         return neu;
+    }
+
+    /**
+     * Verschiebt verschobenesId vor bzw. hinter refId. Der Index zaehlt in
+     * der Liste OHNE den verschobenen Eintrag - so fuegt naechsteReihenfolge()
+     * ein. Bis 2026-10-18 rechnete das Ablegen in der vollen Liste, und eine
+     * nach unten gezogene Zeile landete eine Position zu weit.
+     */
+    function reihenfolgeNeben(liste, verschobenesId, refId, dahinter) {
+        if (verschobenesId === refId) {
+            return liste.slice();
+        }
+        var ohne = liste.filter(function (id) { return id !== verschobenesId; });
+        var i = ohne.indexOf(refId);
+        if (i === -1) {
+            return liste.slice();
+        }
+        return naechsteReihenfolge(liste, verschobenesId, i + (dahinter ? 1 : 0));
     }
 
     function fmt(text) {
@@ -390,11 +408,14 @@
             reihenfolgeZeilen.forEach(function (z) {
                 var li = document.createElement('li');
                 li.className = 'fm-charts-reihenfolge-zeile';
-                li.setAttribute('draggable', 'true');
                 li.setAttribute('data-id', kartenId(z));
-                var griff = document.createElement('span');
+                // Der Griff ist ein Button: ziehen mit Maus, Finger oder
+                // Stift, verschieben mit den Pfeiltasten (Entwurf B
+                // "Diagramm-Reihenfolge", 2026-10-18).
+                var griff = document.createElement('button');
+                griff.type = 'button';
                 griff.className = 'fm-charts-reihenfolge-griff';
-                griff.setAttribute('aria-hidden', 'true');
+                griff.setAttribute('aria-label', fmt(t('reihenfolge_griff'), z.label));
                 griff.innerHTML = GRIFF_SVG;
                 li.appendChild(griff);
                 var label = document.createElement('span');
@@ -424,68 +445,139 @@
         }
         if (reihenfolgeSuche) { reihenfolgeSuche.addEventListener('input', reihenfolgeFiltern); }
 
-        // Drag&Drop ueber Event-Delegation auf der Liste statt je Zeile
+        // Verschieben ueber Event-Delegation auf der Liste statt je Zeile
         // eigener Listener - eine Liste kann (Enterprise, unbegrenzte
-        // Werteanzahl) tausende Zeilen haben. Zeigt zusaetzlich deutlich,
-        // WO eingefuegt wird (Nutzerfund: "sieht man sehr schlecht wo man
-        // hinschiebt"): ein farbiger Strich ueber oder unter der Zeile,
-        // je nachdem in welcher Haelfte der Zeile die Maus gerade steht.
-        var zielZeile = null, zielNach = false;
+        // Werteanzahl) tausende Zeilen haben. Pointer-Events statt HTML5-
+        // Drag&Drop: das funktioniert mit Maus, Finger und Stift gleich
+        // (HTML5-Ziehen ist auf Touch-Geraeten je nach Browser unzuverlaessig).
+        // Die Maus zieht an der ganzen Zeile, Finger und Stift nur am Griff -
+        // sonst liesse sich die Liste nicht mehr scrollen. Ein farbiger Strich
+        // ueber oder unter der Zielzeile zeigt, WO eingefuegt wird
+        // (Nutzerfund: "sieht man sehr schlecht wo man hinschiebt").
+        var reihenfolgeAnsage = wurzel.querySelector('[data-cv="reihenfolge-ansage"]');
+        var zug = null;
+
+        function sichtbareIds() {
+            return Array.prototype.filter.call(reihenfolgeListe.children, function (li) { return !li.hidden; })
+                .map(function (li) { return li.getAttribute('data-id'); });
+        }
+
+        function zeilenVerschieben(id, refId, dahinter) {
+            var idListe = reihenfolgeZeilen.map(kartenId);
+            var neueIdListe = reihenfolgeNeben(idListe, id, refId, dahinter);
+            var nachId = {};
+            reihenfolgeZeilen.forEach(function (r) { nachId[kartenId(r)] = r; });
+            reihenfolgeZeilen = neueIdListe.map(function (i) { return nachId[i]; });
+            reihenfolgeZeichnen();
+        }
+
+        function griffFokussieren(id) {
+            var v = sichtbareIds();
+            var li = reihenfolgeListe.children[reihenfolgeZeilen.map(kartenId).indexOf(id)];
+            if (!li) { return; }
+            var g = li.querySelector('.fm-charts-reihenfolge-griff');
+            if (g) { g.focus(); }
+            if (li.scrollIntoView) { li.scrollIntoView({ block: 'nearest' }); }
+            if (reihenfolgeAnsage) {
+                var z = reihenfolgeZeilen.filter(function (r) { return kartenId(r) === id; })[0];
+                reihenfolgeAnsage.textContent = fmt(t('reihenfolge_position'), z ? z.label : '', v.indexOf(id) + 1, v.length);
+            }
+        }
 
         function zielZuruecksetzen() {
-            if (zielZeile) {
-                zielZeile.classList.remove('fm-charts-reihenfolge-ziel-oben', 'fm-charts-reihenfolge-ziel-unten');
+            if (zug && zug.ziel) {
+                zug.ziel.classList.remove('fm-charts-reihenfolge-ziel-oben', 'fm-charts-reihenfolge-ziel-unten');
             }
-            zielZeile = null;
+            if (zug) { zug.ziel = null; }
+        }
+
+        function zielSetzen() {
+            var r = reihenfolgeListe.getBoundingClientRect();
+            var y = Math.max(r.top + 1, Math.min(r.bottom - 1, zug.y));
+            var e = document.elementFromPoint(r.left + r.width / 2, y);
+            var li = e && e.closest ? e.closest('.fm-charts-reihenfolge-zeile') : null;
+            if (!li || !reihenfolgeListe.contains(li)) { return; }
+            var lr = li.getBoundingClientRect();
+            var nach = (y - lr.top) > lr.height / 2;
+            if (li !== zug.ziel) {
+                zielZuruecksetzen();
+                zug.ziel = li;
+            }
+            zug.nach = nach;
+            li.classList.toggle('fm-charts-reihenfolge-ziel-oben', !nach);
+            li.classList.toggle('fm-charts-reihenfolge-ziel-unten', nach);
+        }
+
+        // Steht Finger oder Maus am oberen/unteren Rand der Liste, scrollt sie
+        // weiter - auch ohne Bewegung, dann kommt kein pointermove.
+        function randScrollen() {
+            if (!zug) { return; }
+            var r = reihenfolgeListe.getBoundingClientRect();
+            var rand = 36, schritt = 0;
+            if (zug.y < r.top + rand) { schritt = -Math.ceil((r.top + rand - zug.y) / 4); }
+            else if (zug.y > r.bottom - rand) { schritt = Math.ceil((zug.y - (r.bottom - rand)) / 4); }
+            if (schritt) {
+                reihenfolgeListe.scrollTop += schritt;
+                zielSetzen();
+            }
+            window.requestAnimationFrame(randScrollen);
+        }
+
+        function zugEnde(ablegen) {
+            if (!zug) { return; }
+            var z = zug;
+            var ziel = z.ziel, nach = z.nach;
+            zielZuruecksetzen();
+            z.li.classList.remove('fm-charts-reihenfolge-ziehend');
+            zug = null;
+            if (ablegen && ziel && ziel.getAttribute('data-id') !== z.id) {
+                zeilenVerschieben(z.id, ziel.getAttribute('data-id'), nach);
+                griffFokussieren(z.id);
+            }
         }
 
         if (reihenfolgeListe) {
-            reihenfolgeListe.addEventListener('dragstart', function (ev) {
-                var li = ev.target.closest ? ev.target.closest('li') : null;
-                if (!li) { return; }
-                ev.dataTransfer.setData('text/plain', li.getAttribute('data-id'));
+            reihenfolgeListe.addEventListener('pointerdown', function (ev) {
+                if (ev.button !== 0 || zug) { return; }
+                var li = ev.target.closest ? ev.target.closest('.fm-charts-reihenfolge-zeile') : null;
+                var griff = ev.target.closest ? ev.target.closest('.fm-charts-reihenfolge-griff') : null;
+                if (!li || (!griff && ev.pointerType !== 'mouse')) { return; }
+                ev.preventDefault();
+                var fang = griff || li;
+                // Ohne Capture laufen pointermove/pointerup trotzdem ueber die
+                // Liste; ein Fehler hier (Zeiger schon weg) soll das Ziehen
+                // nicht verhindern.
+                try { fang.setPointerCapture(ev.pointerId); } catch (e) { /* weiter ohne Capture */ }
+                zug = { id: li.getAttribute('data-id'), li: li, y: ev.clientY, ziel: null, nach: false };
                 li.classList.add('fm-charts-reihenfolge-ziehend');
+                window.requestAnimationFrame(randScrollen);
             });
-            reihenfolgeListe.addEventListener('dragover', function (ev) {
+            reihenfolgeListe.addEventListener('pointermove', function (ev) {
+                if (!zug) { return; }
+                zug.y = ev.clientY;
+                zielSetzen();
+            });
+            reihenfolgeListe.addEventListener('pointerup', function () { zugEnde(true); });
+            reihenfolgeListe.addEventListener('pointercancel', function () { zugEnde(false); });
+            reihenfolgeListe.addEventListener('lostpointercapture', function () { zugEnde(false); });
+
+            // Tastatur am Griff: Pfeil hoch/runter um eine sichtbare Zeile,
+            // Pos1/Ende an den Anfang bzw. das Ende der sichtbaren Liste.
+            reihenfolgeListe.addEventListener('keydown', function (ev) {
+                var griff = ev.target.closest ? ev.target.closest('.fm-charts-reihenfolge-griff') : null;
+                if (!griff) { return; }
+                var id = griff.parentNode.getAttribute('data-id');
+                var v = sichtbareIds();
+                var i = v.indexOf(id), ref = null, dahinter = false;
+                if (ev.key === 'ArrowUp') { ref = v[i - 1]; }
+                else if (ev.key === 'ArrowDown') { ref = v[i + 1]; dahinter = true; }
+                else if (ev.key === 'Home') { ref = v[0]; }
+                else if (ev.key === 'End') { ref = v[v.length - 1]; dahinter = true; }
+                else { return; }
                 ev.preventDefault();
-                var li = ev.target.closest ? ev.target.closest('li') : null;
-                if (!li) { return; }
-                var rect = li.getBoundingClientRect();
-                var nach = (ev.clientY - rect.top) > rect.height / 2;
-                if (li !== zielZeile) {
-                    zielZuruecksetzen();
-                    zielZeile = li;
-                }
-                zielNach = nach;
-                li.classList.toggle('fm-charts-reihenfolge-ziel-oben', !nach);
-                li.classList.toggle('fm-charts-reihenfolge-ziel-unten', nach);
-            });
-            reihenfolgeListe.addEventListener('dragleave', function (ev) {
-                if (!reihenfolgeListe.contains(ev.relatedTarget)) {
-                    zielZuruecksetzen();
-                }
-            });
-            reihenfolgeListe.addEventListener('dragend', function (ev) {
-                var li = ev.target.closest ? ev.target.closest('li') : null;
-                if (li) { li.classList.remove('fm-charts-reihenfolge-ziehend'); }
-                zielZuruecksetzen();
-            });
-            reihenfolgeListe.addEventListener('drop', function (ev) {
-                ev.preventDefault();
-                var verschobenesId = ev.dataTransfer.getData('text/plain');
-                var li = ev.target.closest ? ev.target.closest('li') : null;
-                var nach = zielNach;
-                zielZuruecksetzen();
-                if (!li || !verschobenesId) { return; }
-                var zielId = li.getAttribute('data-id');
-                if (zielId === verschobenesId) { return; }
-                var idListe = reihenfolgeZeilen.map(kartenId);
-                var zielIndex = idListe.indexOf(zielId) + (nach ? 1 : 0);
-                var neueIdListe = naechsteReihenfolge(idListe, verschobenesId, zielIndex);
-                reihenfolgeZeilen = neueIdListe.map(function (id) {
-                    return reihenfolgeZeilen.filter(function (r) { return kartenId(r) === id; })[0];
-                });
-                reihenfolgeZeichnen();
+                if (!ref || ref === id) { return; }
+                zeilenVerschieben(id, ref, dahinter);
+                griffFokussieren(id);
             });
         }
 
@@ -564,7 +656,8 @@
 
     if (window.__FM_CHARTSVIEW_TEST__) {
         window.FMChartsViewIntern = {
-            naechsteReihenfolge: naechsteReihenfolge, kartenBloecke: kartenBloecke, wertText: wertText
+            naechsteReihenfolge: naechsteReihenfolge, reihenfolgeNeben: reihenfolgeNeben,
+            kartenBloecke: kartenBloecke, wertText: wertText
         };
     }
 })();

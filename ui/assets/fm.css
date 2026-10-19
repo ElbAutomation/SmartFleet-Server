@@ -380,6 +380,23 @@ th.fm-num {
   justify-content: center;
 }
 
+/* Hell/Dunkel-Button: Mond im hellen, Sonne im dunklen Modus (das Ziel des
+   Klicks). Beide Symbole stehen im Markup; body.fm-dark entscheidet. */
+#fm-theme-toggle span {
+  display: inline-flex;
+}
+#fm-theme-toggle svg {
+  width: 16px;
+  height: 16px;
+}
+#fm-theme-toggle .fm-theme-sonne,
+body.fm-dark #fm-theme-toggle .fm-theme-mond {
+  display: none;
+}
+body.fm-dark #fm-theme-toggle .fm-theme-sonne {
+  display: inline-flex;
+}
+
 /* Sprachumschalter: ein Kuerzel je unterstuetzter Sprache, die aktuelle nur
    Text (kein Link auf sich selbst). Dieselbe Kuerzel-Groesse fuer beide
    Zustaende, sonst springt die Kopfzeile beim Umschalten sichtbar. */
@@ -1070,12 +1087,39 @@ th.fm-num {
   border-bottom: none;
 }
 
-/* Griff links (drei horizontale Linien) - reine Anfass-Andeutung, das
-   Ziehen selbst funktioniert ueber die ganze Zeile. */
+/* Griff links (drei horizontale Linien) als Button: Finger und Stift ziehen
+   nur hier (die Maus an der ganzen Zeile), die Pfeiltasten verschieben die
+   Zeile, solange er den Fokus hat. touch-action: none, damit der Finger am
+   Griff nicht die Liste scrollt; der negative Rand vergroessert die
+   Trefferflaeche, ohne die Zeile hoeher zu machen. */
 .fm-charts-reihenfolge-griff {
   flex: 0 0 auto;
   display: flex;
+  border: 0;
+  background: none;
+  padding: 8px;
+  margin: -8px -4px -8px -8px;
+  border-radius: var(--fm-radius-sm);
   color: var(--fm-text-muted);
+  touch-action: none;
+}
+.fm-charts-reihenfolge-griff:hover {
+  color: var(--fm-text);
+}
+.fm-charts-reihenfolge-griff:focus-visible {
+  outline: 2px solid var(--fm-accent);
+  outline-offset: 0;
+  color: var(--fm-accent);
+}
+
+/* Ansage fuer Screenreader nach dem Verschieben ("an Position 3 von 12"). */
+.fm-charts-reihenfolge-ansage {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 .fm-charts-reihenfolge-griff svg {
   width: 18px;
@@ -3917,18 +3961,23 @@ code + .fm-btn-icon {
 
 /* Quittieren/Loeschen nebeneinander, senkrecht mittig zur Zeile - ohne das
    richtete sich der Text der Nachbarzellen an der Grundlinie aus, die
-   Knoepfe aber am oberen Rand ihrer Zelle. */
+   Knoepfe aber am oberen Rand ihrer Zelle. Die Zelle bleibt eine
+   Tabellenzelle (vertical-align statt display: flex): als Flex-Box war sie
+   nur so hoch wie die Knoepfe, und ihre Trennlinie sass hoeher als die der
+   Nachbarzellen (Fund bei den Handbuch-Aufnahmen 2026-10-18). */
 .fm-meldung-aktionen {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  vertical-align: middle;
   white-space: nowrap;
 }
 
 .fm-meldung-aktionen form {
   display: inline-flex;
-  flex-shrink: 0;
+  vertical-align: middle;
   margin: 0;
+}
+
+.fm-meldung-aktionen form + form {
+  margin-left: 6px;
 }
 
 /* ---------- Aktionen (Standort-Detail) ---------- */

@@ -17,7 +17,7 @@ final class ChartsView
     const TEXTE = array(
         'hilfe', 'keine_karten', 'zahnrad_titel', 'zahnrad_typ', 'zahnrad_typ_linie', 'zahnrad_typ_balken',
         'zahnrad_wert_modus', 'zahnrad_avg', 'zahnrad_max', 'zahnrad_speichern',
-        'reihenfolge_knopf', 'reihenfolge_titel', 'reihenfolge_speichern',
+        'reihenfolge_knopf', 'reihenfolge_titel', 'reihenfolge_speichern', 'reihenfolge_griff', 'reihenfolge_position',
         'mehr_laden', 'anzeige', 'vollansicht', 'fehler_lizenz', 'fehler_sitzung', 'fehler_csrf', 'fehler_methode',
         'fehler_antwort', 'fehler_ungueltig', 'fehler_berechtigung', 'fehler_unbekannt', 'gespeichert',
         'lizenz_begrenzt', 'lizenz_voll', 'lizenz_unbegrenzt',
@@ -90,7 +90,8 @@ final class ChartsView
 
         $inhalt = '<div class="fm-charts-reihenfolge-suche"><input type="search" data-cv="reihenfolge-suche" placeholder="'
             . $t('chartview.reihenfolge_suche') . '" aria-label="' . $t('chartview.reihenfolge_suche') . '"></div>' . "\n"
-            . '<ul class="fm-charts-reihenfolge-liste" data-cv="reihenfolge-liste"></ul>' . "\n";
+            . '<ul class="fm-charts-reihenfolge-liste" data-cv="reihenfolge-liste"></ul>'
+            . '<div class="fm-charts-reihenfolge-ansage" data-cv="reihenfolge-ansage" aria-live="polite"></div>' . "\n";
         $html .= Popup::karte('fm-charts-reihenfolge-modal', \FM\Lang::t('chartview.reihenfolge_titel'), $inhalt,
             Popup::fuss('<button type="button" class="fm-btn" data-cv="reihenfolge-speichern">' . $t('chartview.reihenfolge_speichern') . '</button>'),
             array('meldung' => Popup::meldung(' data-cv="reihenfolge-fehler"')));

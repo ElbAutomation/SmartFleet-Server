@@ -117,7 +117,6 @@
         var tbody = q('[data-al="tbody"]');
         // Meldung ueber der Reiterleiste (FMMeldungOben, Layout::head()).
         var meldung = (window.FMMeldungOben ? window.FMMeldungOben(q('[data-al="meldung"]') || document.querySelector('#fm-meldung-oben [data-al="meldung"]')) : q('[data-al="meldung"]'));
-        var keine = q('[data-al="keine"]');
         var neuKnopf = q('[data-al="neu"]');
         var grenzeHinweis = q('[data-al="grenze"]');
         var listeDaten = { anzahl: 0, max: null };
@@ -280,7 +279,15 @@
                 listeDaten.max = res.data.max;
                 tbody.innerHTML = '';
                 zeilen.forEach(function (z) { tbody.appendChild(zeileBauen(z)); });
-                if (keine) { keine.hidden = zeilen.length > 0; }
+                if (!zeilen.length) {
+                    var leer = doc.createElement('tr');
+                    var zelle = doc.createElement('td');
+                    var kopf = tbody.parentNode.querySelector('thead tr');
+                    zelle.colSpan = kopf ? kopf.children.length : 1;
+                    zelle.textContent = tbody.getAttribute('data-leer') || '';
+                    leer.appendChild(zelle);
+                    tbody.appendChild(leer);
+                }
                 var voll = listeDaten.max !== null && listeDaten.anzahl >= listeDaten.max;
                 if (neuKnopf) { neuKnopf.disabled = voll; }
                 if (grenzeHinweis) {

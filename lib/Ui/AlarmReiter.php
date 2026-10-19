@@ -132,7 +132,6 @@ final class AlarmReiter
         $html .= '</div>' . "\n";
         $html .= '</div>' . "\n";
 
-        $html .= '<p class="fm-charts-hinweis" data-al="keine" hidden>' . $t('alarm.keine') . '</p>' . "\n";
         $html .= '<div class="fm-tabelle-wrap"><table class="fm-table" id="alarme-tabelle"><thead><tr>';
         $html .= '<th data-sort-dir="asc">' . $t('alarm.spalte_titel') . '</th>';
         $html .= '<th>' . $t('alarm.spalte_geraet') . '</th>';
@@ -142,7 +141,8 @@ final class AlarmReiter
         $html .= '<th>' . $t('alarm.spalte_empfaenger') . '</th>';
         $html .= '<th>' . $t('alarm.spalte_aktiv') . '</th>';
         $html .= '<th data-nosort></th>';
-        $html .= '</tr></thead><tbody data-al="tbody"></tbody></table></div>' . "\n";
+
+        $html .= '</tr></thead><tbody data-al="tbody" data-leer="' . $t('alarm.keine') . '"></tbody></table></div>' . "\n";
 
         if ($darfAendern) {
             $html .= self::popups($t);

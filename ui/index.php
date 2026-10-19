@@ -166,7 +166,7 @@ if (!defined('FM_UI_TESTMODUS')) {
     $zustandFilter = isset($_GET['zustand']) ? (string)$_GET['zustand'] : '';
 
     $sortSpalte    = isset($_GET['sort']) ? (string)$_GET['sort'] : 'name';
-    $sortRichtung  = isset($_GET['dir']) ? ((string)$_GET['dir'] === 'desc' ? 'desc' : 'asc') : 'desc';
+    $sortRichtung  = isset($_GET['dir']) ? ((string)$_GET['dir'] === 'desc' ? 'desc' : 'asc') : 'asc';
 
     $zaehlung = array('ok' => 0, 'warn' => 0, 'error' => 0, 'info' => 0);
     foreach ($rows as $r) {

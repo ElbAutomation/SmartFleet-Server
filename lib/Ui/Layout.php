@@ -219,8 +219,12 @@ final class Layout
                 . self::esc(Lang::t('rolle.' . $rolleWert)) . '</span>' . "\n";
         }
         $html .= self::spracheSwitch($sprache);
-        $html .= '<button type="button" id="fm-theme-toggle" class="fm-btn-ghost" '
-            . 'aria-label="' . self::esc(Lang::t('kopf.hell_dunkel')) . '">&#9788;</button>' . "\n";
+
+        $html .= '<button type="button" id="fm-theme-toggle" class="fm-btn-ghost fm-icon-btn" '
+            . 'aria-label="' . self::esc(Lang::t('kopf.hell_dunkel')) . '" '
+            . 'title="' . self::esc(Lang::t('kopf.hell_dunkel')) . '">'
+            . '<span class="fm-theme-mond">' . self::iconMond() . '</span>'
+            . '<span class="fm-theme-sonne">' . self::iconSonne() . '</span></button>' . "\n";
 
         $html .= '<a class="fm-btn-ghost fm-icon-btn" id="fm-logout-btn" href="logout.php" '
             . 'aria-label="' . self::esc(Lang::t('kopf.abmelden')) . '" '
@@ -888,6 +892,20 @@ final class Layout
         return self::aktionIconSvg(
             '<path d="M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z"/>'
             . '<path d="M7 11V7a5 5 0 0 1 9.9-1"/>'
+        );
+    }
+
+    public static function iconMond(): string
+    {
+        return self::aktionIconSvg('<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/>');
+    }
+
+    public static function iconSonne(): string
+    {
+        return self::aktionIconSvg(
+            '<circle cx="12" cy="12" r="4"/>'
+            . '<path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2'
+            . 'M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>'
         );
     }
 
