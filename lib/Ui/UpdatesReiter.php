@@ -135,7 +135,7 @@ final class UpdatesReiter
 
         $h .= '<hr>' . "\n" . '<h3>' . $t('update.auto_titel') . '</h3>' . "\n";
         if (!$d['maintenance']) {
-            $h .= '<div class="fm-banner fm-banner-info">' . $t('update.auto_lizenz') . '</div>' . "\n";
+            $h .= '<div class="fm-banner fm-banner-info fm-banner-fest">' . $t('update.auto_lizenz') . '</div>' . "\n";
         } elseif ($d['upd'] === null) {
             $h .= '<p>' . $t('update.auto_upd_fehlt') . '</p>' . "\n";
         } else {
@@ -187,7 +187,7 @@ final class UpdatesReiter
         }
         if (isset($d['geraete']) && is_array($d['geraete']) && empty($d['geraete']['lizenz'])) {
 
-            $h .= '<div class="fm-banner fm-banner-info">' . $t('update.auto_lizenz') . '</div>' . "\n";
+            $h .= '<div class="fm-banner fm-banner-info fm-banner-fest">' . $t('update.auto_lizenz') . '</div>' . "\n";
         } elseif (isset($d['geraete']) && is_array($d['geraete'])) {
             $h .= '<form class="fm-update-auto" id="fm-geraete-update">' . "\n";
             $h .= '<div class="fm-form-row"><label class="fm-form-label"><span class="fm-form-label-text">' . $t('geraeteupdate.schalter')

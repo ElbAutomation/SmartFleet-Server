@@ -1648,7 +1648,10 @@
     function initDismissableBanners() {
         var banner = document.querySelectorAll('.fm-banner');
         Array.prototype.forEach.call(banner, function (b) {
-            if (b.querySelector('.fm-banner-close')) {
+            // fm-banner-fest: Lizenz- und Rollenhinweise beschreiben den
+            // Zustand eines Reiters statt etwas zu melden - ohne Kreuz, sonst
+            // bliebe nach dem Schliessen ein leerer Reiter.
+            if (b.querySelector('.fm-banner-close') || b.classList.contains('fm-banner-fest')) {
                 return;
             }
             var knopf = document.createElement('button');

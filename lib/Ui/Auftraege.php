@@ -39,6 +39,16 @@ final class Auftraege
         'nicht quittiert nach 3 Auslieferungsversuchen' => 'nicht_quittiert',
     );
 
+    const ALTE_CODES = array(
+        'Plugin-Daten nicht lesbar' => 'job_plugin_daten',
+        'keine release.cfg' => 'job_update_keine_releasecfg',
+        'aktuell' => 'job_update_aktuell',
+        'Archiv nicht ablegbar' => 'job_update_archiv_ablage',
+        'plugininstall.pl nicht gestartet' => 'job_update_nicht_gestartet',
+        'Zielversion ungueltig' => 'job_fw_version_ungueltig',
+        'angenommen' => 'job_fw_angenommen',
+    );
+
     public static function typText(string $typ): string
     {
         $k = 'auftrag.typ_' . $typ;
@@ -71,6 +81,21 @@ final class Auftraege
         }
         if (preg_match('/\ALaeufer meldete (-?[0-9]+)\z/', $roh, $m)) {
             return Lang::t('auftrag.rueck_backup_fehler', $m[1]);
+        }
+        $alt = null;
+        $werte = array();
+        if (isset(self::ALTE_CODES[$roh])) {
+            $alt = self::ALTE_CODES[$roh];
+        } elseif (preg_match('/\Agestartet \((.+)\)\z/', $roh, $m)) {
+            $alt = 'job_update_gestartet';
+            $werte = array($m[1]);
+        } elseif (preg_match('/\AArchiv nicht ladbar \(HTTP (.+)\)\z/', $roh, $m)) {
+            $alt = 'job_update_archiv_http';
+            $werte = array($m[1]);
+        }
+        if ($alt !== null) {
+            require_once __DIR__ . '/../Meldungstext.php';
+            return \FM\Meldungstext::text($alt, $werte, $roh);
         }
         return $roh;
     }

@@ -22,7 +22,10 @@
 # Sperre spaeter von aussen nach (Spec 6.5). Wer sich allein auf .htaccess
 # verlaesst, hat eine Sicherung, die er nie getestet hat.
 
-<FilesMatch "^(config(\.sample)?\.php|README\.md|LICENSE)$">
+# Dazu Temp- und Sicherungskopien aus dem Reiter Lizenz: heute
+# config.(bak|tmp)-<x>.php, bis 1.5.2 config.php.(bak|tmp)-<x> - die alten
+# Namen liegen auf bestehenden Installationen noch herum.
+<FilesMatch "^(config(\.sample)?\.php|config\.(bak|tmp)-[0-9a-f]+\.php|config\.php\.(bak|tmp)-[0-9a-f]+|README\.md|LICENSE)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

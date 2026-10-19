@@ -154,6 +154,20 @@ function settings_vorpruefung_eigenes_konto(
     return '';
 }
 
+function settings_standort_sperre(?array $ca, int $belegt, int $now): string
+{
+    if ($ca === null) {
+        return '';
+    }
+    if ((isset($ca['nbf']) && $now < (int)$ca['nbf']) || (isset($ca['exp']) && $now > (int)$ca['exp'])) {
+        return 'standort_lizenz_abgelaufen';
+    }
+    if (isset($ca['max_standorte']) && $belegt >= (int)$ca['max_standorte']) {
+        return 'standortgrenze';
+    }
+    return '';
+}
+
 function settings_standort_anlegen(
     PDO $pdo,
     array $chk,
@@ -207,6 +221,19 @@ function settings_standort_anlegen(
         $leer['fehlercode'] = 'kein_ca_cert';
         $leer['meldung']    = 'Weder ca_cert noch eine lesbare srv_chain in config.php - der Agent würde den Code ablehnen.';
         return $leer;
+    }
+
+    if (!$nameVergeben) {
+        try {
+            $caPayload = FM\Cert::decode($caCertAufgeloest);
+        } catch (\Throwable $e) {
+            $caPayload = null;
+        }
+        $sperre = settings_standort_sperre($caPayload, (int)$pdo->query('SELECT COUNT(*) FROM fm_site')->fetchColumn(), $now);
+        if ($sperre !== '') {
+            $leer['fehlercode'] = $sperre;
+            return $leer;
+        }
     }
 
     FM\Audit::log($pdo, $wer, 'standort_erstellen', '', $name, $now);
@@ -1646,7 +1673,8 @@ function settings_lizenz_aktivieren(
         $pruef['stufe'] !== '' ? ('neue Stufe: ' . $pruef['stufe']) : '', $now
     );
 
-    $tmpPfad = $configPfad . '.tmp-' . bin2hex(random_bytes(4));
+    $basisPfad = preg_replace('/\.php$/', '', $configPfad);
+    $tmpPfad   = $basisPfad . '.tmp-' . bin2hex(random_bytes(4)) . '.php';
     if (@file_put_contents($tmpPfad, $inhaltNeu) === false) {
         return array('ok' => false, 'fehlercode' => 'lizenz_nicht_schreibbar', 'manuell' => $manuellText);
     }
@@ -1657,7 +1685,7 @@ function settings_lizenz_aktivieren(
         return array('ok' => false, 'fehlercode' => 'lizenz_datei_ungueltig', 'manuell' => $manuellText);
     }
 
-    @copy($configPfad, $configPfad . '.bak-' . date('YmdHis'));
+    @copy($configPfad, $basisPfad . '.bak-' . date('YmdHis') . '.php');
     if (!@rename($tmpPfad, $configPfad)) {
         @unlink($tmpPfad);
         return array('ok' => false, 'fehlercode' => 'lizenz_nicht_schreibbar', 'manuell' => $manuellText);
@@ -1721,6 +1749,8 @@ function settings_msg_banner(string $code): array
         case 'standort':
         case 'gateway':
         case 'geraetegrenze':
+        case 'standortgrenze':
+        case 'standort_lizenz_abgelaufen':
         case 'mehrere_gateways':
         case 'berechtigung':
         case 'gesperrt':
@@ -1768,12 +1798,15 @@ function settings_nutzer_aktiviert_popup(string $passwort, string $email): strin
         array('offen' => true, 'meldung' => ''));
 }
 
-function settings_code_neu_popup(string $csrf, ?array $fehler, array $standorte = array(), array $gateways = array(), ?array $vorwahl = null): string
+function settings_code_neu_popup(string $csrf, ?array $fehler, array $standorte = array(), array $gateways = array(), ?array $vorwahl = null, string $sperre = ''): string
 {
     $esc = function (string $t): string { return FM\Ui\Layout::esc($t); };
     $t = function (string $k): string { return FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.' . $k)); };
     $quelle = $fehler !== null ? $fehler : ($vorwahl !== null ? $vorwahl : array());
     $weg = isset($quelle['weg']) && in_array($quelle['weg'], array('standort', 'hinzufuegen', 'ersetzen'), true) ? (string)$quelle['weg'] : 'standort';
+    if ($sperre !== '' && $weg === 'standort') {
+        $weg = 'hinzufuegen';
+    }
     $name = isset($quelle['name']) ? (string)$quelle['name'] : '';
     $zielSite = isset($quelle['ziel_site']) ? (string)$quelle['ziel_site'] : '';
     $zielGeraet = isset($quelle['ziel_geraet']) ? (string)$quelle['ziel_geraet'] : '';
@@ -1781,8 +1814,10 @@ function settings_code_neu_popup(string $csrf, ?array $fehler, array $standorte 
     $wege = '<div class="fm-code-wege" role="group" aria-label="' . $t('weg_label') . '">'
         . '<input type="hidden" id="fm-code-weg" name="weg" value="' . $esc($weg) . '">';
     foreach (array('standort' => 'neu', 'hinzufuegen' => 'hinzufuegen', 'ersetzen' => 'ersetzen') as $w => $k) {
-        $wege .= '<button type="button" data-pop-segment="fm-code-weg" data-wert="' . $w . '" aria-pressed="' . ($w === $weg ? 'true' : 'false') . '">'
-            . '<strong>' . $t('weg_' . $k) . '</strong><span>' . $t('weg_' . $k . '_hinweis') . '</span></button>';
+        $gesperrt = $w === 'standort' && $sperre !== '';
+        $wege .= '<button type="button" data-pop-segment="fm-code-weg" data-wert="' . $w . '" aria-pressed="' . ($w === $weg ? 'true' : 'false') . '"'
+            . ($gesperrt ? ' disabled' : '') . '>'
+            . '<strong>' . $t('weg_' . $k) . '</strong><span>' . ($gesperrt ? $esc($sperre) : $t('weg_' . $k . '_hinweis')) . '</span></button>';
     }
     $wege .= '</div>';
 
@@ -1821,7 +1856,7 @@ function settings_code_neu_popup(string $csrf, ?array $fehler, array $standorte 
     ));
 
     return str_replace('fm-pop-kleinform" role="dialog" aria-modal="true">',
-        'fm-pop-kleinform" role="dialog" aria-modal="true" style="height: 470px">', $karte);
+        'fm-pop-kleinform" role="dialog" aria-modal="true" style="height: 540px">', $karte);
 }
 
 function settings_code_ergebnis_popup(array $e): string
@@ -2227,11 +2262,21 @@ function settings_seite_rendern(
         echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.hinweis')) . '</p>' . "\n";
 
         $caStandort = settings_partner_ca_payload($partner);
+        $standortSperre = '';
         if ($caStandort !== null) {
             $belegtStandort = isset($partner['_standorte']) ? (int)$partner['_standorte'] : 0;
             $standorteText = isset($caStandort['max_standorte'])
                 ? FM\Lang::t('einstellungen.standort.lizenz_aktuell_begrenzt', $belegtStandort, (int)$caStandort['max_standorte'])
                 : FM\Lang::t('einstellungen.standort.lizenz_aktuell_unbegrenzt', $belegtStandort);
+
+            $sperreCode = settings_standort_sperre($caStandort, $belegtStandort, time());
+            if ($sperreCode === 'standortgrenze') {
+                $standorteText .= ' ' . FM\Lang::t('einstellungen.standort.lizenz_voll');
+                $standortSperre = FM\Lang::t('einstellungen.standort.weg_neu_voll', $belegtStandort, (int)$caStandort['max_standorte']);
+            } elseif ($sperreCode !== '') {
+                $standortSperre = FM\Lang::t('einstellungen.banner.standort_lizenz_abgelaufen');
+                $standorteText .= ' ' . $standortSperre;
+            }
             echo '<p class="fm-form-help">' . FM\Ui\Layout::esc($standorteText) . '</p>' . "\n";
         }
 
@@ -2253,7 +2298,7 @@ function settings_seite_rendern(
             }
         }
         echo settings_code_neu_popup($csrf, ($einmalig !== null && $einmalig['art'] === 'code_neu_fehler') ? $einmalig : null,
-            $codeStandorte, $codeGateways, ($einmalig !== null && $einmalig['art'] === 'code_vorwahl') ? $einmalig : null);
+            $codeStandorte, $codeGateways, ($einmalig !== null && $einmalig['art'] === 'code_vorwahl') ? $einmalig : null, $standortSperre);
 
         {
             echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.aktive_codes_titel')) . '</h3>' . "\n";
@@ -2446,6 +2491,10 @@ function settings_seite_rendern(
     if (!$istInhaber) {
         echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.berechtigung')) . '</p>' . "\n";
     } else {
+
+    if (count($rollenAuswahl) <= 2) {
+        echo FM\Ui\Layout::funktionHinweise(false, true, 'betrachter', 'einstellungen.nutzer.rollen_lizenz');
+    }
 
     echo '<div class="fm-charts-werkzeug">' . "\n" . '<div class="fm-charts-werkzeug-links">' . "\n";
     echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t(count($rollenAuswahl) > 2

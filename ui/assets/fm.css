@@ -6762,6 +6762,9 @@ code + .fm-btn-icon {
 .fm-code-wege button strong { font-size: 14px; }
 .fm-code-wege button span { font-size: 12.5px; color: var(--fm-text-muted); }
 .fm-code-wege button[aria-pressed="true"] { border-color: var(--fm-accent); background: var(--fm-accent-soft); }
+/* "Neuer Standort" bei voller oder abgelaufener Lizenz; der Hinweis darin
+   nennt den Grund. */
+.fm-code-wege button:disabled { opacity: 0.55; background: var(--fm-off-bg); }
 
 /* Mobil stehen die Beschriftungen ueber den Feldern, die Popups werden
    hoeher als ihre festen Desktop-Hoehen. Statt je Popup eine zweite Hoehe

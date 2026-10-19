@@ -270,7 +270,7 @@ if (!defined('FM_UI_TESTMODUS')) {
             array('label' => FM\Lang::t('nav.miniserver'), 'href' => 'miniserver.php'),
             array('label' => FM\Lang::t('ms.unbekannt')),
         ), false, FM\Ui\Layout::kontoFlashLesen($pdo), FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg));
-        echo '<div class="fm-card"><div class="fm-banner fm-banner-danger">' . FM\Ui\Layout::esc(FM\Lang::t('lizenz.nur_silver')) . '</div>'
+        echo '<div class="fm-card">' . FM\Ui\Layout::funktionHinweise(false, true, 'betrachter', 'lizenz.nur_silver')
             . '<p><a href="miniserver.php">' . FM\Ui\Layout::esc(FM\Lang::t('ms.zurueck_zur_uebersicht')) . '</a></p></div>' . "\n";
         echo FM\Ui\Layout::foot();
         exit;

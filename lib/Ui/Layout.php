@@ -43,10 +43,10 @@ final class Layout
     {
         $html = '';
         if (!$lizenzOk) {
-            $html .= '<div class="fm-banner fm-banner-info">' . self::esc(\FM\Lang::t($lizenzSchluessel)) . '</div>' . "\n";
+            $html .= '<div class="fm-banner fm-banner-info fm-banner-fest">' . self::esc(\FM\Lang::t($lizenzSchluessel)) . '</div>' . "\n";
         }
         if (!$rolleOk) {
-            $html .= '<div class="fm-banner fm-banner-info">'
+            $html .= '<div class="fm-banner fm-banner-info fm-banner-fest">'
                 . self::esc(\FM\Lang::t('lizenz.ab_rolle', \FM\Lang::t('rolle.' . $mindestRolle))) . '</div>' . "\n";
         }
         return $html;

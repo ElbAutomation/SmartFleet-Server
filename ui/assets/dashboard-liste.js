@@ -219,6 +219,11 @@
             }
             lizenz.textContent = satz;
             lizenz.hidden = satz === '';
+            // An der Grenze ist der Button gesperrt wie "Neue Regel" im
+            // Alarmmanagement; der Satz daneben sagt warum. Der Server lehnt
+            // trotzdem selbst ab.
+            var knopf = wurzel.querySelector('[data-dl="neu"]');
+            if (knopf) { knopf.disabled = d.max !== null && d.max !== undefined && d.anzahl >= d.max; }
         }
 
         function listeLaden() {
