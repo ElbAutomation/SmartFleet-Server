@@ -10,6 +10,10 @@ namespace FM;
 
 use PDO;
 
+require_once __DIR__ . '/B64.php';
+require_once __DIR__ . '/Chiffrat.php';
+require_once __DIR__ . '/Vault.php';
+
 final class Backup
 {
     const CHUNK      = 1048576;
@@ -293,11 +297,28 @@ final class Backup
                 'error' => 'bad_request', 'message' => 'Angaben unbrauchbar.'));
         }
 
-        $st = $pdo->prepare('SELECT list_fp, voll_at FROM fm_backup WHERE site_id = ? AND msno = ? ORDER BY ts DESC, id DESC LIMIT 1');
+        $siegel = null;
+        $kv = null;
+        if (isset($in['siegel'])) {
+            $siegel = self::feld($in, 'siegel', '/\A[A-Za-z0-9_-]{100,400}\z/');
+            $kv = isset($in['key_version']) && is_numeric($in['key_version']) ? (int)$in['key_version'] : 0;
+            $tresor = Vault::oeffentlich($pdo, $siteId);
+            if ($tresor === null) {
+                return array('status' => 409, 'data' => array(
+                    'error' => 'kein_tresor', 'message' => 'Kein Passwort Tresor eingerichtet.'));
+            }
+            if ($siegel === '' || $kv < 1 || $kv > (int)$tresor['key_version']) {
+                return array('status' => 400, 'data' => array(
+                    'error' => 'bad_request', 'message' => 'Angaben unbrauchbar.'));
+            }
+        }
+
+        $st = $pdo->prepare('SELECT list_fp, voll_at, schluessel_tresor FROM fm_backup WHERE site_id = ? AND msno = ? ORDER BY ts DESC, id DESC LIMIT 1');
         $st->execute(array($siteId, $msno));
         $g = $st->fetch(PDO::FETCH_ASSOC);
         if ($g && (string)$g['list_fp'] === $lfp && $g['voll_at'] !== null
-            && (int)$g['voll_at'] > $now - self::VOLL_TAGE * 86400) {
+            && (int)$g['voll_at'] > $now - self::VOLL_TAGE * 86400
+            && ($siegel === null || $g['schluessel_tresor'] !== null)) {
             return array('status' => 200, 'data' => array('upload' => '', 'next' => 0, 'known' => 1));
         }
 
@@ -324,10 +345,11 @@ final class Backup
 
         $st = $pdo->prepare(
             'INSERT INTO fm_backup_upload '
-            . '(id,site_id,msno,ts,scope,fingerprint,sha256,size,files,chunks,received,tmp_name,loxname,stream,list_fp,created_at,updated_at) '
-            . "VALUES (?,?,?,?,?,'','',?,0,?,0,?,?,1,?,?,?)");
+            . '(id,site_id,msno,ts,scope,fingerprint,sha256,size,files,chunks,received,tmp_name,loxname,stream,list_fp,'
+            . 'schluessel_tresor,key_version,created_at,updated_at) '
+            . "VALUES (?,?,?,?,?,'','',?,0,?,0,?,?,1,?,?,?,?,?)");
         $st->execute(array($id, $siteId, $msno, $ts, $scope, $max, (int)ceil($max / self::CHUNK), $tmp,
-                           ($loxname !== '' ? $loxname : null), $lfp, $now, $now));
+                           ($loxname !== '' ? $loxname : null), $lfp, $siegel, $kv, $now, $now));
         return array('status' => 200, 'data' => array(
             'upload' => $id, 'next' => 0, 'chunk' => self::CHUNK, 'known' => 0));
     }
@@ -342,6 +364,9 @@ final class Backup
             }
             $pdo->prepare('DELETE FROM fm_backup_upload WHERE id = ?')->execute(array($id));
         };
+        if (isset($u['schluessel_tresor']) && $u['schluessel_tresor'] !== null && $u['schluessel_tresor'] !== '') {
+            return self::completeVersiegelt($pdo, $bs, $siteId, $u, $in, $now, $config, $cfgFallback, $p, $weg);
+        }
         $head  = isset($in['head']) && is_string($in['head']) ? base64_decode($in['head'], true) : false;
         $size  = isset($in['size']) && is_numeric($in['size']) ? (int)$in['size'] : -1;
         $tail  = self::feld($in, 'sha256_tail', '/\A[a-f0-9]{64}\z/');
@@ -418,6 +443,152 @@ final class Backup
         $geraeumt = self::prune($pdo, $bs, $siteId, $msno, self::keepFor($pdo, $siteId));
         Storage::pruefeSchwellen($pdo, $bs, $siteId, $config, $cfgFallback, $now);
         return array('status' => 200, 'data' => array('ok' => 1, 'name' => $name, 'pruned' => $geraeumt));
+    }
+
+    public static function nachTresorEntfernt(PDO $pdo, BackupStore $bs, string $siteId): int
+    {
+        $n = 0;
+        $st = $pdo->prepare('SELECT id, name FROM fm_backup WHERE site_id = ? AND schluessel_tresor IS NOT NULL');
+        $st->execute(array($siteId));
+        $del = $pdo->prepare('DELETE FROM fm_backup WHERE id = ?');
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $bs->remove((string)$r['name']);
+            $del->execute(array((int)$r['id']));
+            $n++;
+        }
+        $st = $pdo->prepare('SELECT id, tmp_name FROM fm_backup_upload WHERE site_id = ? AND schluessel_tresor IS NOT NULL');
+        $st->execute(array($siteId));
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $p = $bs->path((string)$r['tmp_name']);
+            if ($p !== '') {
+                @unlink($p);
+            }
+            $pdo->prepare('DELETE FROM fm_backup_upload WHERE id = ?')->execute(array((string)$r['id']));
+        }
+        return $n;
+    }
+
+    const KOPF_AD = 'SFK1';
+
+    const KOPF_KLAR = 32;
+
+    private static function completeVersiegelt(PDO $pdo, BackupStore $bs, string $siteId, array $u, array $in, int $now,
+        array $config, array $cfgFallback, string $p, callable $weg): array
+    {
+        $size  = isset($in['size']) && is_numeric($in['size']) ? (int)$in['size'] : -1;
+        $sha   = self::feld($in, 'sha256', '/\A[a-f0-9]{64}\z/');
+        $fp    = self::feld($in, 'fingerprint', '/\A[a-f0-9]{64}\z/');
+        $kopf  = self::feld($in, 'kopf', '/\A[A-Za-z0-9_-]{96}\z/');
+        $files = isset($in['files']) && is_numeric($in['files']) ? (int)$in['files'] : 0;
+        $voll  = !isset($in['vollstaendig']) || !empty($in['vollstaendig']);
+        $lfp   = $voll ? (string)$u['list_fp'] : null;
+        $vat   = $voll ? $now : null;
+        if ($sha === '' || $fp === '' || $kopf === '' || $size <= Chiffrat::KOPF || $p === '') {
+            $weg();
+            return array('status' => 400, 'data' => array('error' => 'bad_request', 'message' => 'Angaben unbrauchbar.'));
+        }
+        clearstatcache(true, $p);
+        if ((int)@filesize($p) !== $size || $size > (int)$u['size'] || hash_file('sha256', $p) !== $sha) {
+            $weg();
+            return array('status' => 422, 'data' => array(
+                'error' => 'checksum', 'message' => 'Pruefsumme oder Groesse stimmt nicht.'));
+        }
+
+        $fh = @fopen($p, 'rb');
+        $k25 = $fh !== false ? (string)fread($fh, Chiffrat::KOPF) : '';
+        if ($fh !== false) {
+            fclose($fh);
+        }
+        $seg = strlen($k25) === Chiffrat::KOPF ? unpack('N', substr($k25, 21, 4))[1] : 0;
+        if (substr($k25, 0, strlen(Chiffrat::MAGIC)) !== Chiffrat::MAGIC || $seg < 1024 || $seg > Chiffrat::STUECK) {
+            $weg();
+            return array('status' => 422, 'data' => array('error' => 'format', 'message' => 'Kein SFX1-Container.'));
+        }
+        $msno = (int)$u['msno'];
+        $siegel = (string)$u['schluessel_tresor'];
+        $kv = (int)$u['key_version'];
+
+        $st = $pdo->prepare('SELECT id, name, schluessel_tresor FROM fm_backup WHERE site_id = ? AND msno = ? AND fingerprint = ?');
+        $st->execute(array($siteId, $msno, $fp));
+        $bekannt = $st->fetch(PDO::FETCH_ASSOC);
+
+        if ($bekannt && $bekannt['schluessel_tresor'] !== null && $bekannt['schluessel_tresor'] !== '') {
+            $weg();
+            if ($voll) {
+                $pdo->prepare('UPDATE fm_backup SET ts = ?, list_fp = ?, voll_at = ? WHERE id = ?')
+                    ->execute(array((int)$u['ts'], $lfp, $vat, (int)$bekannt['id']));
+            } else {
+                $pdo->prepare('UPDATE fm_backup SET ts = ? WHERE id = ?')->execute(array((int)$u['ts'], (int)$bekannt['id']));
+            }
+            return array('status' => 200, 'data' => array('ok' => 1, 'known' => 1));
+        }
+
+        $name = $bs->neuerPfad($siteId, $msno);
+        if (!@rename($p, $bs->path($name))) {
+            return array('status' => 500, 'data' => array('error' => 'store', 'message' => 'Ablage nicht nutzbar.'));
+        }
+        $loxname = (isset($u['loxname']) && $u['loxname'] !== null) ? (string)$u['loxname'] : null;
+        if ($bekannt) {
+
+            $pdo->prepare('UPDATE fm_backup SET ts = ?, sha256 = ?, size = ?, files = ?, name = ?, loxname = ?, list_fp = ?, voll_at = ?, '
+                . 'schluessel_tresor = ?, key_version = ?, kopf = ?, sha256_klar = NULL, created_at = ? WHERE id = ?')
+                ->execute(array((int)$u['ts'], $sha, $size, $files, $name, $loxname, $lfp, $vat, $siegel, $kv, $kopf, $now, (int)$bekannt['id']));
+            $bs->remove((string)$bekannt['name']);
+        } else {
+            $pdo->prepare(
+                'INSERT INTO fm_backup (site_id,msno,ts,scope,fingerprint,sha256,size,files,name,loxname,list_fp,voll_at,'
+                . 'schluessel_tresor,key_version,kopf,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+                ->execute(array($siteId, $msno, (int)$u['ts'], (string)$u['scope'], $fp, $sha, $size, $files, $name,
+                                $loxname, $lfp, $vat, $siegel, $kv, $kopf, $now));
+        }
+        $pdo->prepare('DELETE FROM fm_backup_upload WHERE id = ?')->execute(array((string)$u['id']));
+        $geraeumt = self::prune($pdo, $bs, $siteId, $msno, self::keepFor($pdo, $siteId));
+        Storage::pruefeSchwellen($pdo, $bs, $siteId, $config, $cfgFallback, $now);
+        return array('status' => 200, 'data' => array('ok' => 1, 'name' => $name, 'pruned' => $geraeumt));
+    }
+
+    public static function kopfOeffnen(string $kopfB64, string $pfad, string $k): ?string
+    {
+        try {
+            $roh = B64::decode($kopfB64);
+        } catch (\Throwable $e) {
+            return null;
+        }
+        $fh = @fopen($pfad, 'rb');
+        if ($fh === false || strlen($roh) !== Chiffrat::NONCE + self::KOPF_KLAR + Chiffrat::TAG || strlen($k) !== Chiffrat::SCHLUESSEL) {
+            if ($fh !== false) {
+                fclose($fh);
+            }
+            return null;
+        }
+        $sfx = (string)fread($fh, Chiffrat::KOPF);
+        fclose($fh);
+        $klar = sodium_crypto_aead_xchacha20poly1305_ietf_decrypt(substr($roh, Chiffrat::NONCE), self::KOPF_AD . $sfx,
+            substr($roh, 0, Chiffrat::NONCE), $k);
+        return ($klar === false || strlen($klar) !== self::KOPF_KLAR) ? null : $klar;
+    }
+
+    public static function klartextAusgeben(string $kopfKlar, string $pfad, string $k, bool $ausgeben): ?string
+    {
+        $h = hash_init('sha256');
+        hash_update($h, $kopfKlar);
+        if ($ausgeben) {
+            echo $kopfKlar;
+        }
+        try {
+            foreach (Chiffrat::segmente($pfad, $k) as $teil) {
+                hash_update($h, $teil);
+                if ($ausgeben) {
+                    echo $teil;
+                    if (function_exists('flush')) {
+                        flush();
+                    }
+                }
+            }
+        } catch (\RuntimeException $e) {
+            return null;
+        }
+        return hash_final($h);
     }
 
     public static function keepFor(PDO $pdo, string $siteId): int

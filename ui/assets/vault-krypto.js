@@ -136,11 +136,116 @@
       var enc = x[0], neu = { ident_priv: ring.ident_priv, keys: {} };
       Object.keys(ring.keys).forEach(function (k) { neu.keys[k] = ring.keys[k]; });
       neu.keys[String(version)] = enc.priv;
-      return Promise.all([signieren(ring.ident_priv, encNachricht(siteId, version, enc.pub)), umhuellen(x[1], neu)]).then(function (y) {
-        return { kdf_salt: salt, kdf_iter: alt.kdf_iter, ident_pub: alt.ident_pub, enc_pub: enc.pub, enc_sig: y[0],
-                 key_version: version, ring_wrap: y[1], ring: neu };
+      // Der Wiederherstellungscode bleibt gueltig: derselbe Zufallsschluessel
+      // wandert mit und huellt den erneuerten Bund ein (wh_ring).
+      if (ring.wh) { neu.wh = ring.wh; }
+      return Promise.all([signieren(ring.ident_priv, encNachricht(siteId, version, enc.pub)), umhuellen(x[1], neu), whRing(neu)]).then(function (y) {
+        var r = { kdf_salt: salt, kdf_iter: alt.kdf_iter, ident_pub: alt.ident_pub, enc_pub: enc.pub, enc_sig: y[0],
+                  key_version: version, ring_wrap: y[1], ring: neu };
+        if (y[2]) { r.wh_ring = y[2]; }
+        return r;
       });
     });
+  }
+
+  // ---------------------------------------------------- Wiederherstellungscode
+  // Spec 2026-10-21-backup-tresor, 6: 25 Zeichen Crockford-Base32 (125 Bit).
+  // Der Code leitet per PBKDF2 (wh_salt, kdf_iter) einen Schluessel ab, der
+  // einen Zufallsschluessel W verpackt (wh_schluessel); W verpackt den
+  // Schluesselbund ohne sich selbst (wh_ring). W steht auch im Bund (ring.wh),
+  // so kann der Browser nach einem neuen Masterpasswort den Bund fuer den
+  // Code neu einhuellen, ohne den Code zu kennen.
+  var ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+  var CODE_LAENGE = 25;
+
+  function codeErzeugen() {
+    var b = zufall(16), bits = 0, wert = 0, out = '', i = 0;
+    while (out.length < CODE_LAENGE) {
+      if (bits < 5) { wert = (wert << 8) | b[i++]; bits += 8; }
+      bits -= 5;
+      out += ALPHABET.charAt((wert >> bits) & 31);
+      wert &= (1 << bits) - 1;
+    }
+    return out;
+  }
+
+  // Grossschreibung, Trenner weg, O/I/L wie in Crockford gelesen. null, wenn
+  // es kein Code sein kann.
+  function codeNormalisieren(s) {
+    var c = String(s || '').toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+    if (c.length !== CODE_LAENGE) { return null; }
+    for (var i = 0; i < c.length; i++) { if (ALPHABET.indexOf(c.charAt(i)) < 0) { return null; } }
+    return c;
+  }
+
+  function codeAnzeige(c) { return String(c).match(/.{1,5}/g).join('-'); }
+
+  function ohneWh(ring) {
+    var r = {};
+    Object.keys(ring).forEach(function (k) { if (k !== 'wh') { r[k] = ring[k]; } });
+    return r;
+  }
+
+  function rohSchluessel(b64, nutzung) {
+    return subtle.importKey('raw', ub64(b64), { name: 'AES-GCM' }, false, nutzung);
+  }
+
+  // wh_ring zu einem Bund mit ring.wh, sonst null.
+  function whRing(ring) {
+    if (!ring || !ring.wh) { return Promise.resolve(null); }
+    return rohSchluessel(ring.wh, ['encrypt']).then(function (w) { return umhuellen(w, ohneWh(ring)); });
+  }
+
+  // Neuer Code fuer einen geoeffneten Bund: liefert den Code, den Bund mit
+  // dem neuen W und die drei Werte fuer den Server.
+  function whErzeugen(ring, iter) {
+    var code = codeErzeugen(), salt = b64u(zufall(16)), wRoh = zufall(32), iv = zufall(12);
+    var neu = ohneWh(ring);
+    neu.wh = b64u(wRoh);
+    return ableiten(code, salt, iter).then(function (kek) {
+      return Promise.all([subtle.encrypt({ name: 'AES-GCM', iv: iv }, kek, wRoh), whRing(neu)]);
+    }).then(function (x) {
+      return { code: code, ring: neu, wh: { wh_salt: salt, wh_schluessel: b64u(cat(iv, new Uint8Array(x[0]))), wh_ring: x[1] } };
+    });
+  }
+
+  // Bund ueber den Code oeffnen (w: wh_salt, wh_schluessel, wh_ring,
+  // kdf_iter). Wirft bei falschem Code.
+  function whOeffnen(code, w) {
+    var c = codeNormalisieren(code);
+    if (c === null) { return Promise.reject(new Error('code')); }
+    return ableiten(c, w.wh_salt, w.kdf_iter).then(function (kek) {
+      var raw = ub64(w.wh_schluessel);
+      return subtle.decrypt({ name: 'AES-GCM', iv: raw.slice(0, 12) }, kek, raw.slice(12));
+    }).then(function (wRoh) {
+      return subtle.importKey('raw', wRoh, { name: 'AES-GCM' }, false, ['decrypt']).then(function (k) {
+        return entpacken(k, w.wh_ring);
+      }).then(function (ring) { ring.wh = b64u(wRoh); return ring; });
+    });
+  }
+
+  // Bund mit einem (neuen) Masterpasswort einhuellen, neues Salz.
+  function umhuellenMitPasswort(ring, passwort, iter) {
+    var salt = b64u(zufall(16));
+    return ableiten(passwort, salt, iter).then(function (kek) { return umhuellen(kek, ring); }).then(function (w) {
+      return { kdf_salt: salt, kdf_iter: iter, ring_wrap: w };
+    });
+  }
+
+  // Neuer Tresor samt Wiederherstellungscode: tresor geht an den Server,
+  // code bleibt im Browser.
+  function neuerTresorMitCode(siteId, passwort, iter) {
+    var salt = b64u(zufall(16));
+    return Promise.all([paarErzeugen('Ed25519', ['sign', 'verify']), paarErzeugen('X25519', ['deriveBits']), ableiten(passwort, salt, iter)])
+      .then(function (x) {
+        var ident = x[0], enc = x[1], kek = x[2], ring = { ident_priv: ident.priv, keys: { '1': enc.priv } };
+        return whErzeugen(ring, iter).then(function (w) {
+          return Promise.all([signieren(ident.priv, encNachricht(siteId, 1, enc.pub)), umhuellen(kek, w.ring)]).then(function (y) {
+            return { code: w.code, tresor: { kdf_salt: salt, kdf_iter: iter, ident_pub: ident.pub, enc_pub: enc.pub, enc_sig: y[0],
+              key_version: 1, ring_wrap: y[1], wh_salt: w.wh.wh_salt, wh_schluessel: w.wh.wh_schluessel, wh_ring: w.wh.wh_ring } };
+          });
+        });
+      });
   }
 
   // Oeffentlicher Teil (raw, base64url) eines PKCS8-Privatschluessels ueber
@@ -175,5 +280,8 @@
   }
 
   g.FMVault = { b64u: b64u, ub64: ub64, encNachricht: encNachricht, ableiten: ableiten, neuerTresor: neuerTresor,
-                entsperren: entsperren, oeffnen: oeffnen, versiegeln: versiegeln, erneuern: erneuern, pruefen: pruefen };
+                entsperren: entsperren, oeffnen: oeffnen, versiegeln: versiegeln, erneuern: erneuern, pruefen: pruefen,
+                codeErzeugen: codeErzeugen, codeNormalisieren: codeNormalisieren, codeAnzeige: codeAnzeige,
+                whErzeugen: whErzeugen, whOeffnen: whOeffnen, whRing: whRing, umhuellenMitPasswort: umhuellenMitPasswort,
+                neuerTresorMitCode: neuerTresorMitCode };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

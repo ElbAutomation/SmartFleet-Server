@@ -62,9 +62,151 @@ final class Vault
         if (!self::signaturOk($siteId, 1, (string)($v['ident_pub'] ?? ''), (string)($v['enc_pub'] ?? ''), (string)($v['enc_sig'] ?? ''))) {
             return array('ok' => false, 'code' => 'signatur');
         }
-        $pdo->prepare('INSERT INTO fm_vault (site_id,kdf_salt,kdf_iter,ident_pub,enc_pub,enc_sig,key_version,ring_wrap,updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
-            ->execute(array($siteId, $v['kdf_salt'], $iter, $v['ident_pub'], $v['enc_pub'], $v['enc_sig'], 1, $ring, $now));
+
+        $wh = self::whFelder($v);
+        if ($wh === false) {
+            return array('ok' => false, 'code' => 'ungueltig');
+        }
+        $pdo->prepare('INSERT INTO fm_vault (site_id,kdf_salt,kdf_iter,ident_pub,enc_pub,enc_sig,key_version,ring_wrap,updated_at,'
+            . 'wh_salt,wh_schluessel,wh_ring,wh_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+            ->execute(array($siteId, $v['kdf_salt'], $iter, $v['ident_pub'], $v['enc_pub'], $v['enc_sig'], 1, $ring, $now,
+                $wh === null ? null : $wh['wh_salt'], $wh === null ? null : $wh['wh_schluessel'], $wh === null ? null : $wh['wh_ring'],
+                ($wh !== null && !empty($v['wh_bestaetigt'])) ? $now : null));
         return array('ok' => true, 'code' => '');
+    }
+
+    private static function whFelder(array $v)
+    {
+        if (!isset($v['wh_salt']) && !isset($v['wh_schluessel']) && !isset($v['wh_ring'])) {
+            return null;
+        }
+        $ring = isset($v['wh_ring']) && is_string($v['wh_ring']) ? $v['wh_ring'] : '';
+        if (self::feld($v['wh_salt'] ?? null, 16) === null || self::feld($v['wh_schluessel'] ?? null, 60) === null
+            || $ring === '' || strlen($ring) > self::MAX_RING) {
+            return false;
+        }
+        return array('wh_salt' => (string)$v['wh_salt'], 'wh_schluessel' => (string)$v['wh_schluessel'], 'wh_ring' => $ring);
+    }
+
+    public static function whLesen(PDO $pdo, string $siteId): ?array
+    {
+        $st = $pdo->prepare('SELECT kdf_iter, ident_pub, enc_pub, enc_sig, key_version, wh_salt, wh_schluessel, wh_ring FROM fm_vault WHERE site_id = ?');
+        $st->execute(array($siteId));
+        $r = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$r || $r['wh_salt'] === null || $r['wh_salt'] === '') {
+            return null;
+        }
+        $r['kdf_iter'] = (int)$r['kdf_iter'];
+        $r['key_version'] = (int)$r['key_version'];
+        return $r;
+    }
+
+    public static function whBestaetigt(PDO $pdo, string $siteId): ?bool
+    {
+        $st = $pdo->prepare('SELECT wh_at FROM fm_vault WHERE site_id = ?');
+        $st->execute(array($siteId));
+        $r = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$r) {
+            return null;
+        }
+        return $r['wh_at'] !== null;
+    }
+
+    public static function whSetzen(PDO $pdo, string $siteId, array $v, int $now): array
+    {
+        if (self::ganz($pdo, $siteId) === null) {
+            return array('ok' => false, 'code' => 'unbekannt');
+        }
+        $wh = self::whFelder($v);
+        $ring = isset($v['ring_wrap']) && is_string($v['ring_wrap']) ? $v['ring_wrap'] : '';
+        $iter = isset($v['kdf_iter']) ? (int)$v['kdf_iter'] : 0;
+        if (!is_array($wh) || $ring === '' || strlen($ring) > self::MAX_RING || self::feld($v['kdf_salt'] ?? null, 16) === null
+            || $iter < self::MIN_ITER || $iter > self::MAX_ITER) {
+            return array('ok' => false, 'code' => 'ungueltig');
+        }
+        $st = $pdo->prepare('UPDATE fm_vault SET kdf_salt = ?, kdf_iter = ?, ring_wrap = ?, wh_salt = ?, wh_schluessel = ?, wh_ring = ?, '
+            . 'wh_at = NULL, updated_at = ? WHERE site_id = ? AND key_version = ?');
+        $st->execute(array($v['kdf_salt'], $iter, $ring, $wh['wh_salt'], $wh['wh_schluessel'], $wh['wh_ring'], $now, $siteId,
+            isset($v['key_version']) ? (int)$v['key_version'] : 0));
+        return $st->rowCount() === 1 ? array('ok' => true, 'code' => '') : array('ok' => false, 'code' => 'konflikt');
+    }
+
+    public static function verwaisteEntfernen(PDO $pdo, int $now): int
+    {
+        $st = $pdo->prepare('SELECT v.site_id FROM fm_vault v LEFT JOIN fm_site s ON s.id = v.site_id WHERE s.id IS NULL');
+        $st->execute();
+        $offen = $pdo->prepare('SELECT 1 FROM fm_enroll_token WHERE site_id = ? AND used_at IS NULL AND expires_at > ? LIMIT 1');
+        $n = 0;
+        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $id) {
+            $offen->execute(array((string)$id, $now));
+            if ($offen->fetchColumn() === false) {
+                self::entfernen($pdo, (string)$id);
+                $n++;
+            }
+        }
+        return $n;
+    }
+
+    public static function kennungFrei(PDO $pdo, string $siteId): bool
+    {
+        if (preg_match('/\Asite:[0-9a-f]{16}\z/', $siteId) !== 1) {
+            return false;
+        }
+        foreach (array('SELECT 1 FROM fm_site WHERE id = ?', 'SELECT 1 FROM fm_device WHERE id = ?',
+                       'SELECT 1 FROM fm_vault WHERE site_id = ?', 'SELECT 1 FROM fm_enroll_token WHERE site_id = ?') as $sql) {
+            $st = $pdo->prepare($sql);
+            $st->execute(array($siteId));
+            if ($st->fetchColumn() !== false) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    const MELDUNG_SRC = 'vault';
+    const MELDUNGEN = array(
+        'tresor_fehlt' => array('error', 'Kein Passwort Tresor eingerichtet. Backups und Projektdateien werden nicht gespeichert.'),
+        'tresor_ohne_wiederherstellung' => array('warn', 'Für den Passwort Tresor gibt es keinen Wiederherstellungscode.'),
+    );
+
+    public static function meldungenImSync(PDO $pdo, string $siteId, int $now): void
+    {
+        require_once __DIR__ . '/Events.php';
+        $wh = self::whBestaetigt($pdo, $siteId);
+        $gilt = $wh === null ? 'tresor_fehlt' : ($wh ? '' : 'tresor_ohne_wiederherstellung');
+        foreach (self::MELDUNGEN as $code => $m) {
+            if ($code !== $gilt) {
+                self::meldungLoeschen($pdo, $siteId, $code);
+                continue;
+            }
+            $st = $pdo->prepare('SELECT MAX(last_ts) FROM fm_event WHERE site_id = ? AND sev = ? AND src = ? AND msno = ? AND msg = ?');
+            $st->execute(array($siteId, $m[0], self::MELDUNG_SRC, Events::MSNO_SERVER, $m[1]));
+            $zuletzt = $st->fetchColumn();
+            if ($zuletzt === null || $zuletzt === false || (int)$zuletzt <= $now - 86400) {
+                Events::note($pdo, $siteId, $m[0], self::MELDUNG_SRC, $m[1], $now, Events::MSNO_SERVER, $code);
+            }
+        }
+    }
+
+    public static function meldungLoeschen(PDO $pdo, string $siteId, string $code): void
+    {
+        if (!isset(self::MELDUNGEN[$code])) {
+            return;
+        }
+        require_once __DIR__ . '/Events.php';
+        $m = self::MELDUNGEN[$code];
+        $st = $pdo->prepare('SELECT 1 FROM fm_event WHERE site_id = ? AND sev = ? AND src = ? AND msno = ? AND msg = ? LIMIT 1');
+        $st->execute(array($siteId, $m[0], self::MELDUNG_SRC, Events::MSNO_SERVER, $m[1]));
+        if ($st->fetchColumn() !== false) {
+            Events::loeschen($pdo, $siteId, $m[0], self::MELDUNG_SRC, Events::MSNO_SERVER, $m[1]);
+        }
+    }
+
+    public static function whBestaetigen(PDO $pdo, string $siteId, int $now): bool
+    {
+        $st = $pdo->prepare('UPDATE fm_vault SET wh_at = ? WHERE site_id = ? AND wh_salt IS NOT NULL');
+        $st->execute(array($now, $siteId));
+        return $st->rowCount() === 1;
     }
 
     public static function oeffentlich(PDO $pdo, string $siteId): ?array
@@ -77,6 +219,15 @@ final class Vault
         }
         $r['key_version'] = (int)$r['key_version'];
         return $r;
+    }
+
+    public static function oeffentlichGeprueft(PDO $pdo, string $siteId): ?array
+    {
+        $t = self::oeffentlich($pdo, $siteId);
+        if ($t === null || !self::signaturOk($siteId, $t['key_version'], (string)$t['ident_pub'], (string)$t['enc_pub'], (string)$t['enc_sig'])) {
+            return null;
+        }
+        return $t;
     }
 
     public static function ganz(PDO $pdo, string $siteId): ?array
@@ -166,6 +317,11 @@ final class Vault
 
                 $pdo->rollBack();
                 return array('ok' => false, 'code' => 'konflikt');
+            }
+
+            $whRing = isset($neu['wh_ring']) && is_string($neu['wh_ring']) ? $neu['wh_ring'] : '';
+            if ($whRing !== '' && strlen($whRing) <= self::MAX_RING) {
+                $pdo->prepare('UPDATE fm_vault SET wh_ring = ? WHERE site_id = ? AND wh_salt IS NOT NULL')->execute(array($whRing, $siteId));
             }
             $u = $pdo->prepare('UPDATE fm_vault_entry SET key_version=?, cipher=?, rev=rev+1, updated_at=? WHERE site_id=? AND entry_key=? AND rev=?');
             foreach ($eintraege as $e) {

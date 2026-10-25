@@ -13,7 +13,7 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'Auth', 'Session', 'Store', 'Audit', 'Rollen', 'BackupStore', 'Storage') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'Store', 'Audit', 'Rollen', 'BackupStore', 'Storage', 'ProjektAblage') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -137,15 +137,34 @@ function projekt_custom_kopie_entscheiden(
     $original = $st->fetch(PDO::FETCH_ASSOC);
     if ($original === false) { return $nein('unbekannt'); }
 
-    $quellPfad = $bs->path((string)$original['dateiname']);
-    if ($quellPfad === '' || !is_file($quellPfad)) { return $nein('unbekannt'); }
+    $quelle = FM\ProjektAblage::lesepfad($bs, $siteId, $msno, $original);
+    if ($quelle['zustand'] === 'fehlt') { return $nein('unbekannt'); }
 
     FM\Audit::log($pdo, $wer, 'projekt_custom_kopie', $siteId, (string)$original['dateiname'], $now);
     if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) { return $nein('berechtigung'); }
 
+    if (!FM\ProjektAblage::tresorAktiv($pdo, $siteId)) { return $nein('kein_tresor'); }
+
     $neuerName = $bs->neuerProjektCustomName($siteId, $msno);
     $zielPfad = $bs->path($neuerName);
-    if ($zielPfad === '' || !copy($quellPfad, $zielPfad)) { return $nein('store'); }
+    if ($zielPfad === '') { return $nein('store'); }
+    $offen = FM\ProjektAblage::schluessel($original['schluessel_offen'] ?? null);
+    $versiegelt = isset($original['schluessel_tresor']) && $original['schluessel_tresor'] !== null && $original['schluessel_tresor'] !== '';
+    if ($quelle['zustand'] === 'klartext') {
+
+        $k = FM\Chiffrat::neuerSchluessel();
+        $siegel = FM\ProjektAblage::versiegeln($pdo, $siteId, $k);
+        if ($siegel === null || !FM\Chiffrat::ausKlartext($quelle['datei'], $zielPfad, $k)) { return $nein('store'); }
+    } elseif ($versiegelt) {
+
+        if (!copy($quelle['datei'], $zielPfad)) { return $nein('store'); }
+        $siegel = array((string)$original['schluessel_tresor'], (int)$original['key_version']);
+    } elseif ($offen !== null) {
+        $siegel = FM\ProjektAblage::versiegeln($pdo, $siteId, $offen);
+        if ($siegel === null || !copy($quelle['datei'], $zielPfad)) { return $nein('store'); }
+    } else {
+        return $nein('unbekannt');
+    }
 
     $tzMin = ($tzMin >= -840 && $tzMin <= 840) ? $tzMin : 0;
     $anzeigename = 'Kopie_' . gmdate('Ymd-His', $now + $tzMin * 60) . '.Loxone';
@@ -155,11 +174,11 @@ function projekt_custom_kopie_entscheiden(
     $pdo->prepare(
         'INSERT INTO fm_ms_projekt_custom '
         . '(id,site_id,msno,dateiname,anzeigename,size,sha256,config_version,creator,cust,config_ts,'
-        . 'herkunft,hochgeladen_von,hochgeladen_email,hochgeladen_at,aktualisiert_at) '
-        . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,\'kopie\',?,?,?,?)'
+        . 'herkunft,hochgeladen_von,hochgeladen_email,hochgeladen_at,aktualisiert_at,schluessel_tresor,key_version) '
+        . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,\'kopie\',?,?,?,?,?,?)'
     )->execute(array($id, $siteId, $msno, $neuerName, $anzeigename, (int)$original['size'], (string)$original['sha256'],
         $original['config_version'], $original['creator'], $original['cust'], null,
-        $userId, $email, $now, $now));
+        $userId, $email, $now, $now, $siegel[0], $siegel[1]));
 
     return array('ok' => true, 'code' => '');
 }

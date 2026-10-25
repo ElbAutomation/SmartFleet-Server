@@ -133,7 +133,7 @@ final class Site
     private static function backups(PDO $pdo, string $siteId): array
     {
         $st = $pdo->prepare(
-            'SELECT id, msno, ts, scope, sha256, size, files, name, created_at '
+            'SELECT id, msno, ts, scope, sha256, size, files, name, created_at, schluessel_tresor, sha256_klar '
             . 'FROM fm_backup WHERE site_id = ? ORDER BY ts DESC LIMIT ' . self::BACKUPS_LIMIT
         );
         $st->execute(array($siteId));
@@ -143,7 +143,7 @@ final class Site
     public static function backupsForMsno(PDO $pdo, string $siteId, int $msno): array
     {
         $st = $pdo->prepare(
-            'SELECT id, msno, ts, scope, sha256, size, files, name, created_at '
+            'SELECT id, msno, ts, scope, sha256, size, files, name, created_at, schluessel_tresor, sha256_klar '
             . 'FROM fm_backup WHERE site_id = ? AND msno = ? ORDER BY ts DESC LIMIT ' . self::BACKUPS_LIMIT
         );
         $st->execute(array($siteId, $msno));
@@ -153,7 +153,8 @@ final class Site
     public static function projektForMsno(PDO $pdo, string $siteId, int $msno): ?array
     {
         $st = $pdo->prepare(
-            'SELECT sha256, size, aktualisiert_at, config_version, creator, cust '
+            'SELECT sha256, size, aktualisiert_at, config_version, creator, cust, '
+            . 'dateiname, abgelegt, schluessel_tresor, schluessel_offen '
             . 'FROM fm_ms_projekt WHERE site_id = ? AND msno = ?'
         );
         $st->execute(array($siteId, $msno));
@@ -166,7 +167,7 @@ final class Site
         $st = $pdo->prepare(
             'SELECT id, anzeigename, bemerkung, size, sha256, config_version, creator, cust, herkunft, '
             . 'hochgeladen_email, hochgeladen_at, aktualisiert_at, '
-            . 'ausgecheckt_von, ausgecheckt_email, ausgecheckt_at '
+            . 'ausgecheckt_von, ausgecheckt_email, ausgecheckt_at, schluessel_tresor '
 
             . 'FROM fm_ms_projekt_custom WHERE site_id = ? AND msno = ? ORDER BY aktualisiert_at DESC'
         );

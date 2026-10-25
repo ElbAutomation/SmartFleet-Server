@@ -11,6 +11,7 @@ spl_autoload_register(function (string $klasse): void {
         'DASPRiD\\Enum\\' => __DIR__ . '/../vendor/dasprid/enum/src/',
         'PHPMailer\\PHPMailer\\' => __DIR__ . '/../vendor/phpmailer/phpmailer/src/',
         'Shuchkin\\' => __DIR__ . '/../vendor/shuchkin/simplexlsxgen/src/',
+        'phpseclib3\\' => __DIR__ . '/../vendor/phpseclib/phpseclib3/',
     );
     foreach ($karten as $praefix => $verzeichnis) {
         $len = strlen($praefix);

@@ -13,7 +13,7 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'Auth', 'Session', 'Totp', 'Mailer', 'MailConfig', 'SecurityConfig', 'Audit', 'Store', 'B64', 'Cert', 'Notzugang', 'Rollen', 'Roots', 'BackupStore', 'Lizenz', 'Chart', 'ChartKatalog', 'Version', 'ReleaseKey', 'UpdatePlaner', 'Geraet', 'Nummern') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'Totp', 'Mailer', 'MailConfig', 'SecurityConfig', 'Audit', 'Store', 'B64', 'Cert', 'Notzugang', 'Rollen', 'Roots', 'BackupStore', 'Lizenz', 'Chart', 'ChartKatalog', 'Version', 'ReleaseKey', 'UpdatePlaner', 'Geraet', 'Nummern', 'Ed', 'Vault') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/UpdatesReiter.php';
@@ -178,7 +178,9 @@ function settings_standort_anlegen(
     string $baseUrl,
     string $caCert,
     string $srvChain,
-    int $now
+    int $now,
+    string $tresorJson = '',
+    string $siteIdVorgabe = ''
 ): array {
     $leer = array('ok' => false, 'fehlercode' => '', 'meldung' => '', 'deploy_code' => '', 'expires' => 0, 'name_vergeben' => false);
 
@@ -238,8 +240,28 @@ function settings_standort_anlegen(
 
     FM\Audit::log($pdo, $wer, 'standort_erstellen', '', $name, $now);
 
-    $erg = settings_bereitstellungscode_erzeugen($pdo, $name, $baseUrlTrim, $caCertAufgeloest, $now);
+    $siteIdNeu = null;
+    if (!$nameVergeben && $tresorJson !== '') {
+        FM\Vault::verwaisteEntfernen($pdo, $now);
+        $tresor = json_decode($tresorJson, true);
+        if (!is_array($tresor) || !FM\Vault::kennungFrei($pdo, $siteIdVorgabe)) {
+            $leer['fehlercode'] = 'tresor_ungueltig';
+            return $leer;
+        }
+        FM\Audit::log($pdo, $wer, 'vault_einrichten', $siteIdVorgabe, $name, $now);
+        $rt = FM\Vault::einrichten($pdo, $siteIdVorgabe, $tresor, $now);
+        if (!$rt['ok']) {
+            $leer['fehlercode'] = 'tresor_ungueltig';
+            return $leer;
+        }
+        $siteIdNeu = $siteIdVorgabe;
+    }
+
+    $erg = settings_bereitstellungscode_erzeugen($pdo, $name, $baseUrlTrim, $caCertAufgeloest, $now, 'standort', null, null, $siteIdNeu);
     if ($erg['fehlercode'] !== '') {
+        if ($siteIdNeu !== null) {
+            FM\Vault::entfernen($pdo, $siteIdNeu);
+        }
         $leer['fehlercode'] = $erg['fehlercode'];
         $leer['meldung']    = $erg['meldung'];
         return $leer;
@@ -326,11 +348,11 @@ function settings_gateway_code(
 
 function settings_bereitstellungscode_erzeugen(
     PDO $pdo, string $name, string $baseUrlTrim, string $caCertAufgeloest, int $now,
-    string $modus = 'standort', ?string $zielSite = null, ?string $zielGeraet = null
+    string $modus = 'standort', ?string $zielSite = null, ?string $zielGeraet = null, ?string $siteId = null
 ): array {
 
     $gueltigBis = $now + 86400;
-    $erg = FM\Ui\Enroll::createCode($pdo, $name, $gueltigBis, $now, $modus, $zielSite, $zielGeraet);
+    $erg = FM\Ui\Enroll::createCode($pdo, $name, $gueltigBis, $now, $modus, $zielSite, $zielGeraet, $siteId);
 
     $deploy = settings_bereitstellungscode_bauen($baseUrlTrim, $caCertAufgeloest, $erg['code']);
     if ($deploy === '') {
@@ -1338,6 +1360,8 @@ function settings_bereitstellungscode_loeschen(
     $pdo->prepare('DELETE FROM fm_enroll_token WHERE token_hash = ? AND used_at IS NULL')
         ->execute(array($tokenHash));
 
+    FM\Vault::verwaisteEntfernen($pdo, $now);
+
     return array('ok' => true, 'fehlercode' => '');
 }
 
@@ -1737,6 +1761,7 @@ function settings_msg_banner(string $code): array
         case 'keine_base_url':
         case 'kein_ca_cert':
         case 'code_unvollstaendig':
+        case 'tresor_ungueltig':
         case 'email_vergeben':
         case 'passwort_zu_kurz':
         case 'aktuelles_passwort':
@@ -1798,7 +1823,8 @@ function settings_nutzer_aktiviert_popup(string $passwort, string $email): strin
         array('offen' => true, 'meldung' => ''));
 }
 
-function settings_code_neu_popup(string $csrf, ?array $fehler, array $standorte = array(), array $gateways = array(), ?array $vorwahl = null, string $sperre = ''): string
+function settings_code_neu_popup(string $csrf, ?array $fehler, array $standorte = array(), array $gateways = array(), ?array $vorwahl = null, string $sperre = '',
+    ?array $alleNamen = null): string
 {
     $esc = function (string $t): string { return FM\Ui\Layout::esc($t); };
     $t = function (string $k): string { return FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.' . $k)); };
@@ -1835,9 +1861,28 @@ function settings_code_neu_popup(string $csrf, ?array $fehler, array $standorte 
         $optGateways .= '</optgroup>';
     }
     $pflicht = ' ' . FM\Ui\Popup::pflicht();
+
+    $mitTresor = $alleNamen !== null;
+    $tresorTeil = '';
+    if ($mitTresor) {
+        $tv = function (string $k): string { return FM\Ui\Layout::esc(FM\Lang::t('einstellungen.vault_' . $k)); };
+        $tresorTeil = '<input type="hidden" name="tresor" value="" data-np-tresor>'
+            . '<input type="hidden" name="site_id" value="" data-np-site>'
+            . '<div data-np-schritt="pw" hidden><p class="fm-pop-untertitel"><strong data-np-name></strong></p>'
+            . '<div class="fm-banner fm-banner-info fm-pop-hinweis">' . $tv('weitergabe_kurz') . '</div>'
+            . '<div class="fm-form-row">'
+            . settings_vault_pw_feld(FM\Lang::t('einstellungen.vault_masterpasswort'), 'data-vault-pw', 'fm-np-pw', 'new-password',
+                array('pflicht' => true, 'wuerfel' => true, 'kopieren' => true))
+            . settings_vault_staerke()
+            . settings_vault_pw_feld(FM\Lang::t('einstellungen.vault_masterpasswort_wdh'), 'data-vault-pw2', 'fm-np-pw2', 'new-password',
+                array('pflicht' => true, 'platz' => 2, 'attr' => ' data-pop-sperre="fm-np-pw="'))
+            . '</div></div>'
+            . settings_vault_code_schritt('fm-np-wh');
+    }
     $inhalt = '<form class="fm-pop-felder" method="post" action="settings.php" id="fm-code-neu-form">'
         . '<input type="hidden" name="aktion" value="standort_anlegen">'
         . '<input type="hidden" name="csrf" value="' . $esc($csrf) . '">'
+        . '<div data-np-schritt="name">'
         . $wege
         . '<label class="fm-pop-feld-oben" data-pop-wenn="fm-code-weg=standort"><span>' . $t('name_label') . $pflicht . '</span>'
         . '<input type="text" name="name" maxlength="190" value="' . $esc($name) . '" data-pop-pflicht></label>'
@@ -1845,14 +1890,30 @@ function settings_code_neu_popup(string $csrf, ?array $fehler, array $standorte 
         . '<select name="ziel_site" data-pop-pflicht>' . $optStandorte . '</select></label>'
         . '<label class="fm-pop-feld-oben" data-pop-wenn="fm-code-weg=ersetzen"><span>' . $t('ziel_gateway_label') . $pflicht . '</span>'
         . '<select name="ziel_geraet" data-pop-pflicht>' . $optGateways . '</select></label>'
+        . '</div>' . $tresorTeil
         . '</form>' . "\n";
-    $fuss = FM\Ui\Popup::fuss('<button type="submit" form="fm-code-neu-form" class="fm-btn" data-pop-absenden>'
-        . $t('erzeugen_knopf') . '</button>');
+    $fuss = FM\Ui\Popup::fuss('<button type="submit" form="fm-code-neu-form" class="fm-btn" data-pop-absenden data-np-knopf>'
+        . $t('erzeugen_knopf') . '</button>'
+        . ($mitTresor ? '<button type="submit" form="fm-code-neu-form" class="fm-btn" data-np-fertig hidden disabled>' . $t('weiter_knopf') . '</button>' : ''));
+    $overlay = '';
+    if ($mitTresor) {
+        $namenJson = json_encode(array_values(array_map('strval', $alleNamen)), JSON_UNESCAPED_UNICODE);
+        $overlay = ' data-np-namen="' . $esc($namenJson === false ? '[]' : $namenJson) . '" data-csrf="' . $esc($csrf) . '"';
+        foreach (array('erzeugen' => 'einstellungen.standort.erzeugen_knopf', 'weiter' => 'einstellungen.standort.weiter_knopf',
+                       'ok' => 'einstellungen.vault_wh_ok_standort', 'arbeitet' => 'einstellungen.vault_arbeitet',
+                       'fehler' => 'einstellungen.banner.tresor_ungueltig',
+                       'pw-leer' => 'einstellungen.vault_pw_leer', 'pw-ungleich' => 'einstellungen.vault_pw_ungleich',
+                       'pw-schwach' => 'einstellungen.vault_pw_schwach', 'pw-pruefung-fehlt' => 'einstellungen.vault_pw_pruefung_fehlt',
+                       'staerke-stark' => 'einstellungen.vault_staerke_stark', 'staerke-schwach' => 'einstellungen.vault_staerke_schwach') as $a => $k) {
+            $overlay .= ' data-l-' . $a . '="' . $esc($a === 'ok' ? FM\Lang::t($k, '%s') : FM\Lang::t($k)) . '"';
+        }
+    }
     $karte = FM\Ui\Popup::karte('fm-code-neu-modal', FM\Lang::t('einstellungen.standort.neu_titel'), $inhalt, $fuss, array(
         'breite' => 'klein',
         'klasse' => 'fm-pop-kleinform',
         'meldung' => FM\Ui\Popup::meldung(' id="fm-code-neu-fehler"', 'danger', $fehler !== null ? (string)$fehler['fehler'] : ''),
         'offen' => $fehler !== null || $vorwahl !== null,
+        'overlayAttr' => $overlay,
     ));
 
     return str_replace('fm-pop-kleinform" role="dialog" aria-modal="true">',
@@ -2024,6 +2085,47 @@ function settings_vault_staerke(): string
         . '<span class="fm-staerke-spur"><i data-vault-staerke-balken></i></span><span data-vault-staerke-text></span></p>' . "\n";
 }
 
+function settings_vault_bibliotheken(): void
+{
+    foreach (array('vault-zxcvbn.js', 'vault-wortliste.js', 'vault-krypto.js', 'qrcode-generator-1.4.4.js', 'vault-wh.js') as $js) {
+        echo '<script src="assets/' . $js . '?v=' . FM\Ui\Layout::assetVersion($js) . '"></script>' . "\n";
+    }
+}
+
+function settings_vault_code_schritt(string $praefix): string
+{
+    $t = function (string $k): string {
+        return FM\Ui\Layout::esc(FM\Lang::t('einstellungen.vault_wh_' . $k));
+    };
+    return '<div data-wh-schritt hidden>'
+        . '<p class="fm-code-ergebnis-ok">' . FM\Ui\Layout::iconCheck() . '<span data-wh-ok></span></p>'
+        . '<p class="fm-pop-untertitel">' . $t('code_label') . '</p>'
+        . '<div class="fm-code-ergebnis"><pre class="fm-code" id="' . FM\Ui\Layout::esc($praefix) . '-code" data-wh-code></pre>'
+        . '<div class="fm-code-ergebnis-meta"><span>' . $t('meta') . '</span>' . settings_kopieren_knopf($praefix . '-code') . '</div></div>'
+        . '<div class="fm-form-row"><button type="button" class="fm-btn fm-btn-sekundaer" data-wh-drucken>' . $t('drucken') . '</button></div>'
+        . '<div class="fm-wh-haken"><label class="fm-switch"><input type="checkbox" data-wh-haken>'
+        . '<span class="fm-switch-track"></span></label><span class="fm-switch-label">' . $t('haken') . '</span></div>'
+        . '</div>' . "\n";
+}
+
+function settings_vault_notfallblatt(string $partnerName): string
+{
+    $t = function (string $k, ...$a): string {
+        return FM\Ui\Layout::esc(FM\Lang::t('einstellungen.vault_nb_' . $k, ...$a));
+    };
+    $weg = FM\Lang::t('nav.einstellungen') . ' → ' . FM\Lang::t('einstellungen.reiter.standort') . ' → '
+        . FM\Lang::t('einstellungen.vault_verwalten') . ' → ' . FM\Lang::t('einstellungen.vault_wh_vergessen');
+    return '<template id="fm-notfallblatt-vorlage" data-partner="' . FM\Ui\Layout::esc($partnerName) . '"'
+        . ' data-l-erstellt="' . $t('erstellt', '%s') . '">'
+        . '<div class="fm-notfallblatt"><div class="fm-nb-kopf"><strong>SmartFleet</strong><span>' . $t('titel') . '</span></div>'
+        . '<h3 data-nb-ort></h3><p class="fm-nb-meta" data-nb-meta></p>'
+        . '<div class="fm-nb-code"><div><p>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.vault_wh_code_label')) . '</p><pre data-nb-code></pre></div>'
+        . '<div class="fm-nb-qr" data-nb-qr></div></div>'
+        . '<p>' . $t('text') . '</p>'
+        . '<ul><li>' . $t('aufbewahren') . '</li><li>' . $t('einloesen', $weg) . '</li><li>' . $t('neu') . '</li></ul>'
+        . '<p class="fm-nb-fuss">' . $t('fuss') . '</p></div></template>' . "\n";
+}
+
 function settings_vault_pw_zeile(string $label, string $dataAttr, string $auto): string
 {
     return '<label class="fm-form-label"><span class="fm-form-label-text">' . $label . '</span>'
@@ -2033,7 +2135,7 @@ function settings_vault_pw_zeile(string $label, string $dataAttr, string $auto):
         . '</span></label>' . "\n";
 }
 
-function settings_tresor_einrichten_popup(string $csrf): void
+function settings_tresor_einrichten_popup(string $csrf, bool $voll = true): void
 {
     $t = function (string $k): string {
         return FM\Ui\Layout::esc(FM\Lang::t('einstellungen.vault_' . $k));
@@ -2042,11 +2144,13 @@ function settings_tresor_einrichten_popup(string $csrf): void
     foreach (array('pw-leer' => 'pw_leer', 'pw-ungleich' => 'pw_ungleich', 'pw-schwach' => 'pw_schwach',
                    'pw-pruefung-fehlt' => 'pw_pruefung_fehlt', 'arbeitet' => 'arbeitet',
                    'eingerichtet' => 'eingerichtet', 'fehlgeschlagen' => 'einrichten_fehlgeschlagen',
-                   'staerke-stark' => 'staerke_stark', 'staerke-schwach' => 'staerke_schwach') as $a => $k) {
+                   'staerke-stark' => 'staerke_stark', 'staerke-schwach' => 'staerke_schwach',
+                   'wh-ok' => 'wh_ok_eingerichtet', 'wh-fehler' => 'wh_fehler') as $a => $k) {
         $attr .= ' data-l-' . $a . '="' . $t($k) . '"';
     }
 
     $inhalt = '<p class="fm-pop-untertitel"><strong data-vault-standort-name></strong></p>' . "\n"
+        . '<div data-ve-eingabe>'
         . '<div class="fm-banner fm-banner-info fm-pop-hinweis">' . $t('weitergabe_kurz') . '</div>' . "\n"
         . '<form id="fm-ve-form" class="fm-form-row" autocomplete="off">' . "\n"
         . settings_vault_pw_feld(FM\Lang::t('einstellungen.vault_masterpasswort'), 'data-vault-pw', 'fm-ve-pw', 'new-password',
@@ -2054,21 +2158,21 @@ function settings_tresor_einrichten_popup(string $csrf): void
         . settings_vault_staerke()
         . settings_vault_pw_feld(FM\Lang::t('einstellungen.vault_masterpasswort_wdh'), 'data-vault-pw2', 'fm-ve-pw2', 'new-password',
             array('pflicht' => true, 'platz' => 2, 'attr' => ' data-pop-sperre="fm-ve-pw="'))
-        . '</form>' . "\n";
+        . '</form></div>' . "\n"
+        . settings_vault_code_schritt('fm-ve-wh');
     echo FM\Ui\Popup::karte('fm-vault-einrichten', FM\Lang::t('einstellungen.vault_einrichten'), $inhalt,
-        FM\Ui\Popup::fuss('<button type="submit" form="fm-ve-form" class="fm-btn" data-pop-absenden data-vault-senden>' . $t('einrichten') . '</button>'),
+        FM\Ui\Popup::fuss('<button type="submit" form="fm-ve-form" class="fm-btn" data-pop-absenden data-vault-senden>' . $t('einrichten') . '</button>'
+            . '<button type="button" class="fm-btn" data-wh-fertig hidden disabled>' . $t('wh_fertig') . '</button>'),
         array(
             'overlayAttr' => ' data-csrf="' . FM\Ui\Layout::esc($csrf) . '"' . $attr,
             'meldung' => FM\Ui\Popup::meldung(' data-vault-status', 'info'),
         ));
 
-    foreach (array('vault-zxcvbn.js', 'vault-wortliste.js', 'vault-krypto.js', 'vault-einrichten.js') as $js) {
-        echo '<script src="assets/' . $js . '?v=' . FM\Ui\Layout::assetVersion($js) . '"'
-            . ($js === 'vault-einrichten.js' ? ' data-fm-neu-binden' : '') . '></script>' . "\n";
-    }
+    settings_vault_bibliotheken();
+    echo '<script src="assets/vault-einrichten.js?v=' . FM\Ui\Layout::assetVersion('vault-einrichten.js') . '" data-fm-neu-binden></script>' . "\n";
 }
 
-function settings_tresor_verwalten_popup(string $csrf): void
+function settings_tresor_verwalten_popup(string $csrf, bool $voll = true): void
 {
     $t = function (string $k): string {
         return FM\Ui\Layout::esc(FM\Lang::t('einstellungen.vault_' . $k));
@@ -2098,8 +2202,11 @@ function settings_tresor_verwalten_popup(string $csrf): void
         . settings_vault_staerke()
         . settings_vault_pw_feld(FM\Lang::t('einstellungen.vault_pw_neu_wdh'), 'data-vault-pw2', 'fm-vv-pw2', 'new-password',
             array('pflicht' => true, 'platz' => 2, 'attr' => ' data-pop-sperre="fm-vv-pw="'))
-        . '</form>' . "\n";
-    $wartung = '<div class="fm-form-row">'
+        . '</form>' . "\n"
+
+        . '<p class="fm-form-help"><a href="#" role="button" class="fm-link-knopf" data-vault-vergessen>' . $t('wh_vergessen') . '</a></p>' . "\n";
+
+    $wartung = ($voll ? '<div class="fm-form-row">'
         . FM\Ui\Popup::zeile(FM\Lang::t('einstellungen.vault_stand'), FM\Ui\Popup::wertliste(array(
             array(FM\Lang::t('einstellungen.vault_stand_eintraege'), '<span data-vv-wert="eintraege"></span>'),
             array(FM\Lang::t('einstellungen.vault_stand_zuletzt'), '<span data-vv-wert="zuletzt"></span>'),
@@ -2108,6 +2215,10 @@ function settings_tresor_verwalten_popup(string $csrf): void
             '<button type="button" class="fm-btn fm-btn-sekundaer" data-vault-anfordern>' . FM\Ui\Popup::icon('sync')
             . $t('anfordern_kurz') . '</button>', array('tag' => 'div'))
         . '</div>' . "\n"
+        : '')
+        . '<div class="fm-form-row">' . FM\Ui\Popup::zeile(FM\Lang::t('einstellungen.vault_wh_code_label'),
+            '<button type="button" class="fm-btn fm-btn-sekundaer" data-vault-wh-neu>' . FM\Ui\Popup::icon('sync')
+            . $t('wh_neu_knopf') . '</button>', array('tag' => 'div')) . '</div>' . "\n"
         . FM\Ui\Popup::gefahrenzone(FM\Ui\Popup::zeile(FM\Lang::t('einstellungen.vault_passwort_tresor'),
             '<button type="button" class="fm-btn fm-btn-danger" data-vault-loeschen-frage>' . FM\Ui\Layout::iconTrash()
             . $t('loeschen_knopf') . '</button>', array('tag' => 'div')));
@@ -2124,12 +2235,59 @@ function settings_tresor_verwalten_popup(string $csrf): void
     echo FM\Ui\Popup::loeschabfrage('fm-vault-loeschen-modal', array(
         'titel' => FM\Lang::t('einstellungen.vault_loeschen_titel'),
         'frage' => FM\Lang::t('loeschen.frage_tresor'),
-        'folgen' => array('eintraege' => FM\Lang::t('loeschen.folge_eintraege')),
+        'folgen' => array('eintraege' => FM\Lang::t('loeschen.folge_eintraege'),
+                          'projekt' => FM\Lang::t('loeschen.folge_projekt_versiegelt'),
+                          'eigene' => FM\Lang::t('loeschen.folge_projekt_eigene'),
+                          'backups' => FM\Lang::t('loeschen.folge_backups_versiegelt')),
         'name' => true,
         'knopf' => FM\Lang::t('einstellungen.vault_loeschen_bestaetigen'),
         'knopfAttr' => ' data-vault-loeschen-ja',
     ));
+    settings_tresor_wh_popup($csrf);
     echo '<script src="assets/vault-verwalten.js?v=' . FM\Ui\Layout::assetVersion('vault-verwalten.js') . '" data-fm-neu-binden></script>' . "\n";
+}
+
+function settings_tresor_wh_popup(string $csrf): void
+{
+    $t = function (string $k): string {
+        return FM\Ui\Layout::esc(FM\Lang::t('einstellungen.vault_' . $k));
+    };
+    $attr = ' data-csrf="' . FM\Ui\Layout::esc($csrf) . '"';
+    foreach (array('titel-wiederherstellen' => 'wh_wiederherstellen_titel', 'titel-neu' => 'wh_neu_titel',
+                   'knopf-wiederherstellen' => 'wh_wiederherstellen_knopf', 'knopf-neu' => 'wh_erzeugen_knopf',
+                   'ok-wiederherstellen' => 'wh_ok_wiederhergestellt', 'ok-neu' => 'wh_ok_neu',
+                   'falsch' => 'wh_falsch', 'kein-code' => 'wh_kein_code', 'fehler' => 'wh_fehler',
+                   'pw-falsch' => 'pw_falsch', 'pw-leer' => 'pw_leer', 'pw-ungleich' => 'pw_ungleich', 'pw-schwach' => 'pw_schwach',
+                   'pw-pruefung-fehlt' => 'pw_pruefung_fehlt', 'manipuliert' => 'manipuliert', 'arbeitet' => 'verwalten_arbeitet',
+                   'staerke-stark' => 'staerke_stark', 'staerke-schwach' => 'staerke_schwach') as $a => $k) {
+        $attr .= ' data-l-' . $a . '="' . $t($k) . '"';
+    }
+    $auge = FM\Ui\Layout::esc(FM\Lang::t('site.vault_anzeigen'));
+    $inhalt = '<p class="fm-pop-untertitel"><strong data-vault-standort-name></strong></p>' . "\n"
+        . '<div data-vw-eingabe><form id="fm-vw-form" class="fm-form-row" autocomplete="off">' . "\n"
+        . FM\Ui\Popup::zeile(FM\Lang::t('einstellungen.vault_wh_code_label'),
+            '<input type="text" id="fm-vw-code" class="fm-wh-eingabe" autocomplete="off" autocapitalize="characters" spellcheck="false"'
+            . ' placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" data-vw-code data-pop-pflicht>',
+            array('pflicht' => true, 'attr' => ' data-vw-nur="wiederherstellen"'))
+        . FM\Ui\Popup::zeile(FM\Lang::t('einstellungen.vault_masterpasswort'), '<span class="fm-pop-kombi"><input type="password" id="fm-vw-alt" data-vw-alt'
+            . ' autocomplete="current-password" data-pop-pflicht>'
+            . '<button type="button" class="fm-btn-icon" data-pop-auge="fm-vw-alt" title="' . $auge . '" aria-label="' . $auge . '">'
+            . FM\Ui\Layout::iconEye() . '</button></span>', array('pflicht' => true, 'attr' => ' data-vw-nur="neu"'))
+        . settings_vault_pw_feld(FM\Lang::t('einstellungen.vault_pw_neu'), 'data-vault-pw', 'fm-vw-pw', 'new-password',
+            array('pflicht' => true, 'wuerfel' => true, 'kopieren' => true, 'attr' => ' data-vw-nur="wiederherstellen"'))
+        . str_replace('<p class="fm-form-help fm-pop-wert fm-staerke"', '<p data-vw-nur="wiederherstellen" class="fm-form-help fm-pop-wert fm-staerke"', settings_vault_staerke())
+        . settings_vault_pw_feld(FM\Lang::t('einstellungen.vault_pw_neu_wdh'), 'data-vault-pw2', 'fm-vw-pw2', 'new-password',
+            array('pflicht' => true, 'platz' => 2, 'attr' => ' data-vw-nur="wiederherstellen" data-pop-sperre="fm-vw-pw="'))
+        . '</form></div>' . "\n"
+        . settings_vault_code_schritt('fm-vw-wh');
+    echo FM\Ui\Popup::karte('fm-vault-wh', '', $inhalt,
+        FM\Ui\Popup::fuss('<button type="submit" form="fm-vw-form" class="fm-btn" data-pop-absenden data-vw-senden></button>'
+            . '<button type="button" class="fm-btn" data-wh-fertig hidden disabled>' . $t('wh_fertig') . '</button>'),
+        array(
+            'titelAttr' => ' data-vw-titel',
+            'overlayAttr' => $attr,
+            'meldung' => FM\Ui\Popup::meldung(' data-vw-status', 'info'),
+        ));
 }
 
 function settings_seite_rendern(
@@ -2157,7 +2315,9 @@ function settings_seite_rendern(
 
     string $elementBanner = '',
 
-    ?array $updatesAnzeige = null
+    ?array $updatesAnzeige = null,
+
+    bool $tresorVoll = true
 ): void {
     echo FM\Ui\Layout::head(
         FM\Lang::t('einstellungen.titel'), 'settings', $user, '', array(), false,
@@ -2297,8 +2457,21 @@ function settings_seite_rendern(
                 $codeGateways[(string)$sz['id']] = $sz['gateways'];
             }
         }
+
+        $alleNamen = null;
+        if ($tresorErlaubt) {
+            $alleNamen = array();
+            foreach ($standorteListe as $sz) {
+                $alleNamen[] = trim((string)$sz['name']);
+            }
+        }
         echo settings_code_neu_popup($csrf, ($einmalig !== null && $einmalig['art'] === 'code_neu_fehler') ? $einmalig : null,
-            $codeStandorte, $codeGateways, ($einmalig !== null && $einmalig['art'] === 'code_vorwahl') ? $einmalig : null, $standortSperre);
+            $codeStandorte, $codeGateways, ($einmalig !== null && $einmalig['art'] === 'code_vorwahl') ? $einmalig : null, $standortSperre,
+            $alleNamen);
+
+        if ($tresorErlaubt) {
+            echo settings_vault_notfallblatt(isset($partner['name']) ? (string)$partner['name'] : '');
+        }
 
         {
             echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.aktive_codes_titel')) . '</h3>' . "\n";
@@ -2386,7 +2559,11 @@ function settings_seite_rendern(
                 $sAktiv = ((string)$s['state'] === 'active');
 
                 echo '<tr class="' . ($sAktiv ? '' : 'fm-row-error') . '" data-status="' . FM\Ui\Layout::esc((string)$s['state']) . '">';
-                echo '<td>' . FM\Ui\Layout::esc((string)$s['name']) . '</td>';
+
+                echo '<td>' . FM\Ui\Layout::esc((string)$s['name'])
+                    . (($tresorErlaubt && empty($s['tresor_vorhanden']))
+                        ? ' <span class="fm-badge fm-badge-error">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.kein_tresor')) . '</span>' : '')
+                    . '</td>';
                 $sStatusWort = $sAktiv ? $aktivWortStandort : $deaktiviertWortStandort;
                 echo '<td class="fm-col-status"><span class="fm-status-punkt" data-status="' . ($sAktiv ? 'aktiv' : 'inaktiv') . '"'
                     . ' role="img" aria-label="' . FM\Ui\Layout::esc($sStatusWort) . '" title="' . FM\Ui\Layout::esc($sStatusWort) . '"></span></td>';
@@ -2398,7 +2575,11 @@ function settings_seite_rendern(
                     echo '<button type="button" class="fm-btn-icon-aktion ' . ($tresorDa ? 'fm-btn-erfolg' : 'fm-btn-sekundaer') . '" '
                         . ($tresorDa ? 'data-vault-verwalten' : 'data-vault-einrichten')
                         . ' data-standort-id="' . FM\Ui\Layout::esc((string)$s['id']) . '"'
-                        . ' data-pop-zahlen="' . FM\Ui\Layout::esc((string)json_encode(array('eintraege' => isset($s['folgen']['tresor']) ? $s['folgen']['tresor'] : 0))) . '"'
+                        . ' data-pop-zahlen="' . FM\Ui\Layout::esc((string)json_encode(array(
+                            'eintraege' => isset($s['folgen']['tresor']) ? $s['folgen']['tresor'] : 0,
+                            'projekt' => isset($s['folgen']['tresor_projekt']) ? $s['folgen']['tresor_projekt'] : 0,
+                            'eigene' => isset($s['folgen']['tresor_eigene']) ? $s['folgen']['tresor_eigene'] : 0,
+                            'backups' => isset($s['folgen']['tresor_backups']) ? $s['folgen']['tresor_backups'] : 0))) . '"'
                         . ' data-vault-zuletzt="' . (int)(isset($s['tresor_zuletzt']) ? $s['tresor_zuletzt'] : 0) . '"'
                         . ' data-standort-name="' . FM\Ui\Layout::esc((string)$s['name']) . '"'
                         . ' aria-label="' . ($tresorDa ? $tresorAriaVerwalten : $tresorAriaStandort) . '"'
@@ -2470,9 +2651,17 @@ function settings_seite_rendern(
             ));
 
             if ($tresorErlaubt) {
-                settings_tresor_einrichten_popup($csrf);
-                settings_tresor_verwalten_popup($csrf);
+                settings_tresor_einrichten_popup($csrf, $tresorVoll);
+                settings_tresor_verwalten_popup($csrf, $tresorVoll);
             }
+        }
+
+        if ($tresorErlaubt) {
+            if (empty($standorteListe)) {
+                settings_vault_bibliotheken();
+                echo '<script src="assets/vault-einrichten.js?v=' . FM\Ui\Layout::assetVersion('vault-einrichten.js') . '" data-fm-neu-binden></script>' . "\n";
+            }
+            echo '<script src="assets/vault-standort.js?v=' . FM\Ui\Layout::assetVersion('vault-standort.js') . '" data-fm-neu-binden></script>' . "\n";
         }
     }
     echo '</div>' . "\n";
@@ -3101,7 +3290,8 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
                     $weg = 'standort';
                     $r = settings_standort_anlegen(
                         $pdo, $chk, $csrf, $csrfIst, $wer, (string)($_POST['name'] ?? ''),
-                        $baseUrl, $caCert, $srvChain, $now
+                        $baseUrl, $caCert, $srvChain, $now,
+                        (string)($_POST['tresor'] ?? ''), (string)($_POST['site_id'] ?? '')
                     );
                 }
                 $tab = 'standort';
@@ -3601,7 +3791,8 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
         FM\Ui\VaultApi::einrichtenSichtbar($pdo, $user),
         $chartsAnzeige,
         FM\Ui\ElementBanner::html($pdo, $cfg, $user, $csrf),
-        $updatesAnzeige
+        $updatesAnzeige,
+        FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'tresor')
     );
     exit;
 }

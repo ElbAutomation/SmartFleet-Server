@@ -21,6 +21,8 @@ final class VaultApi
         'manuell_setzen' => 'administrator', 'manuell_loeschen' => 'administrator',
         'einrichten' => 'inhaber', 'erneuern' => 'inhaber', 'entfernen' => 'inhaber',
         'neu_anfordern' => 'inhaber',
+
+        'wh_lesen' => 'inhaber', 'wh_setzen' => 'inhaber', 'wh_bestaetigen' => 'inhaber',
     );
 
     public static function reiterSichtbar(
@@ -44,7 +46,7 @@ final class VaultApi
         }
         $tier = $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo);
         $pfad = $matrixPfad !== null ? $matrixPfad : Lizenz::STANDARD_PFAD;
-        return Lizenz::hat($tier, 'tresor', $pfad, $signerPub32);
+        return Lizenz::hat($tier, 'tresor', $pfad, $signerPub32) || Lizenz::hat($tier, 'projekt', $pfad, $signerPub32);
     }
 
     private static function auftragNeuAnfordern(PDO $pdo, string $siteId, bool $neu, string $identPub, int $now, array $wer): void
@@ -55,7 +57,8 @@ final class VaultApi
 
     public static function entscheiden(
         PDO $pdo, array $chk, array $wer, string $siteId, string $aktion, array $daten, int $now,
-        ?string $stufe = null, ?string $matrixPfad = null, ?string $signerPub32 = null
+        ?string $stufe = null, ?string $matrixPfad = null, ?string $signerPub32 = null,
+        ?\FM\BackupStore $ablage = null
     ): array {
         $fehl = function (string $code): array { return array('ok' => false, 'code' => $code, 'data' => array()); };
 
@@ -74,29 +77,55 @@ final class VaultApi
         }
         $tier = $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo);
         $pfad = $matrixPfad !== null ? $matrixPfad : Lizenz::STANDARD_PFAD;
-        if (!Lizenz::hat($tier, 'tresor', $pfad, $signerPub32)) {
+
+        $voll = Lizenz::hat($tier, 'tresor', $pfad, $signerPub32);
+        if (!$voll && (!Lizenz::hat($tier, 'projekt', $pfad, $signerPub32)
+                || in_array($aktion, array('manuell_setzen', 'manuell_loeschen', 'neu_anfordern'), true))) {
             return $fehl('lizenz');
         }
 
         switch ($aktion) {
             case 'status':
                 $o = Vault::oeffentlich($pdo, $siteId);
-                return array('ok' => true, 'code' => '', 'data' => array('vorhanden' => $o !== null));
+
+                return array('ok' => true, 'code' => '', 'data' => array('vorhanden' => $o !== null,
+                    'wh' => $o !== null && Vault::whLesen($pdo, $siteId) !== null));
             case 'lesen':
                 $t = Vault::ganz($pdo, $siteId);
                 if ($t === null) {
                     return $fehl('unbekannt');
                 }
                 Audit::log($pdo, $wer, 'vault_lesen', $siteId, '', $now);
-                return array('ok' => true, 'code' => '', 'data' => array('tresor' => $t, 'eintraege' => Vault::eintraege($pdo, $siteId)));
+                return array('ok' => true, 'code' => '', 'data' => array('tresor' => $t, 'eintraege' => $voll ? Vault::eintraege($pdo, $siteId) : array()));
             case 'einrichten':
                 Audit::log($pdo, $wer, 'vault_einrichten', $siteId, '', $now);
                 $r = Vault::einrichten($pdo, $siteId, $daten, $now);
                 if ($r['ok']) {
 
                     self::auftragNeuAnfordern($pdo, $siteId, true, isset($daten['ident_pub']) ? (string)$daten['ident_pub'] : '', $now, $wer);
+
+                    require_once __DIR__ . '/../ProjektAblage.php';
+                    \FM\ProjektAblage::nachTresorEinrichten($pdo, $siteId, $now);
+                    Vault::meldungLoeschen($pdo, $siteId, 'tresor_fehlt');
                 }
                 return array('ok' => $r['ok'], 'code' => $r['code'], 'data' => array());
+            case 'wh_lesen':
+                Audit::log($pdo, $wer, 'vault_wh_lesen', $siteId, '', $now);
+                $w = Vault::whLesen($pdo, $siteId);
+                return $w === null ? $fehl('kein_code') : array('ok' => true, 'code' => '', 'data' => array('wh' => $w));
+            case 'wh_setzen':
+
+                Audit::log($pdo, $wer, isset($daten['anlass']) && $daten['anlass'] === 'wiederherstellen'
+                    ? 'vault_wiederherstellen' : 'vault_wh_neu', $siteId, '', $now);
+                $r = Vault::whSetzen($pdo, $siteId, $daten, $now);
+                return array('ok' => $r['ok'], 'code' => $r['code'], 'data' => array());
+            case 'wh_bestaetigen':
+                Audit::log($pdo, $wer, 'vault_wh_bestaetigen', $siteId, '', $now);
+                $ok = Vault::whBestaetigen($pdo, $siteId, $now);
+                if ($ok) {
+                    Vault::meldungLoeschen($pdo, $siteId, 'tresor_ohne_wiederherstellung');
+                }
+                return array('ok' => $ok, 'code' => $ok ? '' : 'kein_code', 'data' => array());
             case 'neu_anfordern':
                 Audit::log($pdo, $wer, 'vault_neu_anfordern', $siteId, '', $now);
                 if (Vault::oeffentlich($pdo, $siteId) === null) {
@@ -120,7 +149,16 @@ final class VaultApi
             case 'entfernen':
                 Audit::log($pdo, $wer, 'vault_entfernen', $siteId, '', $now);
                 Vault::entfernen($pdo, $siteId);
-                return array('ok' => true, 'code' => '', 'data' => array());
+
+                $geloescht = array(0, 0);
+                $backups = 0;
+                if ($ablage !== null) {
+                    require_once __DIR__ . '/../ProjektAblage.php';
+                    require_once __DIR__ . '/../Backup.php';
+                    $geloescht = \FM\ProjektAblage::nachTresorEntfernt($pdo, $ablage, $siteId);
+                    $backups = \FM\Backup::nachTresorEntfernt($pdo, $ablage, $siteId);
+                }
+                return array('ok' => true, 'code' => '', 'data' => array('projekt' => $geloescht[0], 'eigene' => $geloescht[1], 'backups' => $backups));
         }
         return $fehl('ungueltig');
     }

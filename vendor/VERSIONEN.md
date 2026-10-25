@@ -48,3 +48,21 @@ shuchkin/simplexlsxgen 1.5.17  MIT  uebernommen 2026-09-17
   ist dagegen praktisch immer einkompiliert. Ueber Vendor.php geladen wie
   BaconQrCode/DASPRiD/PHPMailer (echter Namensraum Shuchkin\, anders als
   TCPDFs einzelne globale Klasse).
+
+phpseclib/phpseclib 3.0.43  MIT  uebernommen 2026-10-20
+  Rueckfall fuer AES-256-CTR beim Versiegeln von Projektdatei-Schluesseln
+  fuer den Tresor (FM\Siegel, Spec 2026-10-20-projektdatei-
+  verschluesselung-design.md, 4.2), wenn das PHP-Modul openssl fehlt -
+  sodium kann kein AES-CTR, und WebCrypto im Browser kein ChaCha.
+  Quelle: Debian-Paket php-phpseclib3 3.0.43-2+deb13u3 (trixie, per
+  apt-get download vom Debian-Spiegel, signiert), nicht GitHub. Uebernommen
+  sind nur die fuenf Dateien, die AES im CTR-Modus mit der PHP-Engine
+  tatsaechlich laedt (per get_included_files() unter PHP 7.4.33 ermittelt:
+  Crypt/AES, Crypt/Rijndael, Crypt/Common/BlockCipher,
+  Crypt/Common/SymmetricKey, Common/Functions/Strings), dazu die fuenf
+  Ausnahmeklassen, die diese Dateien werfen koennen. Die Abhaengigkeit
+  paragonie/constant_time_encoding wird auf diesem Weg nicht geladen
+  (Strings.php nutzt sie nur in den Base64/Hex-Funktionen) und fehlt
+  deshalb bewusst. Gemessen: Ergebnis byte-gleich mit openssl, auch beim
+  Ueberlauf des 128-Bit-Zaehlers (IV ff..ff). LICENSE liegt bei. Ueber
+  Vendor.php geladen (Namensraum phpseclib3\).

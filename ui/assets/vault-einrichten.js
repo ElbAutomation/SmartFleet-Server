@@ -73,7 +73,13 @@
     var f = a.fetch || global.fetch.bind(global);
     // Im Promise-Rumpf, damit auch ein synchroner Wurf (z. B. FMVault nicht
     // geladen) zur Fehlermeldung fuehrt und den Knopf wieder freigibt.
+    // Mit Wiederherstellungscode (Spec 2026-10-21-backup-tresor, 6), wenn
+    // FMVault ihn kann: der Code bleibt im Browser, er steht im Ergebnis.
+    var wh = '';
     return Promise.resolve().then(function () {
+      if (typeof V.neuerTresorMitCode === 'function') {
+        return V.neuerTresorMitCode(siteId, pw, KDF_RUNDEN).then(function (n) { wh = n.code; return n.tresor; });
+      }
       return V.neuerTresor(siteId, pw, KDF_RUNDEN);
     }).then(function (tresor) {
       return f('vault.php', {
@@ -82,7 +88,10 @@
         body: JSON.stringify({ site: siteId, aktion: 'einrichten', daten: tresor })
       });
     }).then(function (r) { return r.json(); }).then(function (j) {
-      return j && j.ok ? { ok: true, code: '' } : { ok: false, code: (j && j.code) || 'fehler' };
+      if (!(j && j.ok)) { return { ok: false, code: (j && j.code) || 'fehler' }; }
+      var e = { ok: true, code: '' };
+      if (wh) { e.wh = wh; }
+      return e;
     }).catch(function () { return { ok: false, code: 'fehler' }; });
   }
 
@@ -190,7 +199,10 @@
   var doc = global.document;
   if (!doc || !doc.getElementById) { return; }
   var modal = doc.getElementById('fm-vault-einrichten');
-  if (!modal) { return; }
+  // Gebunden wird einmal je Popup, auch wenn die Datei doppelt auf der
+  // Seite stuende.
+  if (!modal || modal.getAttribute('data-fm-gebunden')) { return; }
+  modal.setAttribute('data-fm-gebunden', '1');
 
   var csrf = modal.getAttribute('data-csrf') || '';
   var feld = modal.querySelector('[data-vault-pw]');
@@ -200,6 +212,11 @@
   var formular = modal.querySelector('form');
   var knopfSenden = modal.querySelector('[data-vault-senden]');
   var siteId = '', erledigt = false;
+  var eingabe = modal.querySelector('[data-ve-eingabe]');
+  var knopfFertig = modal.querySelector('[data-wh-fertig]');
+  var codeBereich = modal.querySelector('[data-wh-schritt]');
+  // Schritt "Wiederherstellungscode" nach dem Einrichten (vault-wh.js).
+  var codeSchritt = codeBereich && global.FMVaultWh ? global.FMVaultWh.schritt(codeBereich, { knopf: knopfFertig }) : null;
   var anzeige = pwAnzeige(feld, feld2, modal.querySelector('[data-vault-vorschlag]'), {
     kopierKnopf: modal.querySelector('[data-vault-kopieren]'),
     staerkeAnzeige: modal.querySelector('[data-vault-staerke]'),
@@ -210,10 +227,19 @@
   function meldung(text, fehler) {
     window.FMPopup.meldung(status, text, fehler ? 'danger' : 'info');
   }
+  function schrittSetzen(code) {
+    modal.setAttribute('data-schritt', code ? 'code' : 'eingabe');
+    if (eingabe) { eingabe.hidden = !!code; }
+    knopfSenden.hidden = !!code;
+    if (knopfFertig) { knopfFertig.hidden = !code; }
+    if (!codeSchritt) { return; }
+    if (code) { codeSchritt.zeigen(code, namensZeile.textContent, L('wh-ok')); } else { codeSchritt.leeren(); }
+  }
   function leeren() { anzeige.zuruecksetzen(); }
   function schliessen() {
     modal.setAttribute('hidden', 'hidden');
     leeren();
+    schrittSetzen('');
     // Tabelle und Knoepfe zeigen danach den Tresor - ohne Neuaufbau (fm.js).
     if (erledigt) { if (global.FMSeite) { global.FMSeite.aktualisieren(); } else { global.location.reload(); } }
   }
@@ -222,7 +248,7 @@
     k.addEventListener('click', function () {
       siteId = k.getAttribute('data-standort-id') || '';
       namensZeile.textContent = k.getAttribute('data-standort-name') || '';
-      leeren(); meldung('', false);
+      leeren(); meldung('', false); schrittSetzen('');
       modal.removeAttribute('hidden');
       meldungsplatz(modal.querySelector('.fm-modal-karte'));
       feld.focus();
@@ -232,6 +258,26 @@
     k.addEventListener('click', schliessen);
   });
   modal.addEventListener('click', function (ev) { if (ev.target === modal) { schliessen(); } });
+
+  // Haken gesetzt: bestaetigen (wh_at), dann schliessen. Scheitert das,
+  // bleibt die Warnung im Systemstatus, der Code ist trotzdem gueltig.
+  if (knopfFertig) {
+    knopfFertig.addEventListener('click', function () {
+      knopfFertig.disabled = true;
+      global.fetch('vault.php', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify({ site: siteId, aktion: 'wh_bestaetigen', daten: {} })
+      }).then(function (r) { return r.json(); }).then(function (j) {
+        if (j && j.ok) { schliessen(); return; }
+        knopfFertig.disabled = false;
+        meldung(L('wh-fehler'), true);
+      }, function () {
+        knopfFertig.disabled = false;
+        meldung(L('wh-fehler'), true);
+      });
+    });
+  }
 
   formular.addEventListener('submit', function (ev) {
     ev.preventDefault();
@@ -244,9 +290,12 @@
     einrichten(siteId, pw, csrf).then(function (r) {
       knopfSenden.disabled = false;
       if (r.ok) {
-        // Erfolg: Popup schliesst von selbst (schliessen() laedt die Seite neu, das Schloss ist danach geschlossen und gruen).
+        // Erfolg: mit Wiederherstellungscode erst dessen Schritt, sonst
+        // schliesst das Popup von selbst (schliessen() holt die Seite neu,
+        // das Schloss ist danach geschlossen und gruen).
         erledigt = true;
-        schliessen();
+        leeren();
+        if (r.wh && codeSchritt) { meldung('', false); schrittSetzen(r.wh); } else { schliessen(); }
       } else {
         meldung(L('fehlgeschlagen'), true);
       }

@@ -10,6 +10,7 @@ namespace FM\Ui;
 
 require_once __DIR__ . '/Layout.php';
 require_once __DIR__ . '/Meldungen.php';
+require_once __DIR__ . '/TresorSchluessel.php';
 require_once __DIR__ . '/../Lang.php';
 require_once __DIR__ . '/../Rollen.php';
 
@@ -17,6 +18,8 @@ final class Projekt
 {
 
     public static $hochgeladenName = '';
+
+    private static $tresor = array('aktiv' => false, 'lizenz' => true, 'ort' => '', 'geraet' => '');
 
     public static function bannerCustom(string $code): array
     {
@@ -37,6 +40,8 @@ final class Projekt
                 return array('klasse' => 'fm-banner-info', 'text' => \FM\Lang::t('ms.projekt_custom_msg_kopiert'));
             case 'gesperrt':
                 return array('klasse' => 'fm-banner-warn', 'text' => \FM\Lang::t('ms.projekt_custom_msg_gesperrt'));
+            case 'kein_tresor':
+                return array('klasse' => 'fm-banner-warn', 'text' => \FM\Lang::t('ms.projekt_custom_ohne_tresor'));
             case 'unbekannt':
                 return array('klasse' => 'fm-banner-danger', 'text' => \FM\Lang::t('ms.projekt_custom_msg_unbekannt'));
             default:
@@ -45,8 +50,10 @@ final class Projekt
     }
 
     public static function rendern(
-        ?array $projekt, string $siteId, int $msno, array $custom, string $rolle, string $csrf, int $eigeneNutzerId = 0, bool $eigeneErlaubt = true
+        ?array $projekt, string $siteId, int $msno, array $custom, string $rolle, string $csrf, int $eigeneNutzerId = 0, bool $eigeneErlaubt = true,
+        array $tresor = array()
     ): void {
+        self::$tresor = array_merge(array('aktiv' => false, 'lizenz' => true, 'ort' => '', 'geraet' => ''), $tresor);
         echo '<h3 class="fm-projekt-abschnitt">' . Layout::esc(\FM\Lang::t('ms.projekt_ueberschrift')) . '</h3>' . "\n";
         echo '<p class="fm-form-help">' . Layout::esc(\FM\Lang::t('ms.projekt_hinweis')) . '</p>' . "\n";
 
@@ -56,7 +63,7 @@ final class Projekt
         if ($projekt === null) {
             echo '<p>' . Layout::esc(\FM\Lang::t('ms.projekt_keiner')) . '</p>' . "\n";
         } else {
-            self::automatischeZeileRendern($projekt, $siteId, $msno, $istAdmin && $eigeneErlaubt, $csrf);
+            self::automatischeZeileRendern($projekt, $siteId, $msno, $istAdmin && $eigeneErlaubt, $csrf, $istInhaber);
         }
 
         if ($istAdmin) {
@@ -69,9 +76,43 @@ final class Projekt
         }
     }
 
-    private static function automatischeZeileRendern(array $projekt, string $siteId, int $msno, bool $istAdmin, string $csrf): void
+    private static function tresorVerweis(bool $istInhaber): string
+    {
+        return $istInhaber ? ' <a href="settings.php?tab=standort">' . Layout::esc(\FM\Lang::t('ms.projekt_tresor_einrichten')) . '</a>' : '';
+    }
+
+    private static function ablageBadge(string $ablage, string $titelAlt): string
+    {
+        if ($ablage === 'verschluesselt') {
+            return '<span class="fm-badge fm-badge-ok fm-badge-schloss">' . Layout::iconLock()
+                . Layout::esc(\FM\Lang::t('ms.projekt_ablage_verschluesselt')) . '</span>';
+        }
+        if ($ablage === 'altbestand') {
+            return '<span class="fm-badge fm-badge-warn" title="' . Layout::esc(\FM\Lang::t($titelAlt)) . '">'
+                . Layout::esc(\FM\Lang::t('ms.projekt_ablage_unverschluesselt')) . '</span>';
+        }
+        return '<span class="fm-badge fm-badge-off">' . Layout::esc(\FM\Lang::t('ms.projekt_ablage_keine')) . '</span>';
+    }
+
+    private static function automatischeZeileRendern(array $projekt, string $siteId, int $msno, bool $istAdmin, string $csrf, bool $istInhaber = false): void
     {
         $downloadHref = 'projekt-download.php?' . http_build_query(array('site' => $siteId, 'msno' => $msno));
+        $ablage = isset($projekt['ablage']) ? (string)$projekt['ablage'] : 'altbestand';
+        $siegel = isset($projekt['schluessel_tresor']) && $projekt['schluessel_tresor'] !== null ? (string)$projekt['schluessel_tresor'] : '';
+        if ($ablage === 'verschluesselt' && $siegel === '') {
+            $ablage = 'keine';
+        }
+
+        if ($ablage === 'keine') {
+            if (!self::$tresor['lizenz']) {
+                $text = Layout::esc(\FM\Lang::t('ms.projekt_tresor_lizenz'));
+            } elseif (self::$tresor['aktiv']) {
+                $text = Layout::esc(\FM\Lang::t('ms.projekt_tresor_neu'));
+            } else {
+                $text = Layout::esc(\FM\Lang::t('ms.projekt_ohne_tresor')) . self::tresorVerweis($istInhaber);
+            }
+            echo '<div class="fm-banner fm-banner-info fm-banner-fest">' . $text . '</div>' . "\n";
+        }
 
         $zusatz = array();
         if (isset($projekt['config_version']) && $projekt['config_version'] !== null && $projekt['config_version'] !== '') {
@@ -88,23 +129,38 @@ final class Projekt
             . '<th>' . Layout::esc(\FM\Lang::t('site.spalte_zeitpunkt')) . '</th>'
             . '<th class="fm-col-groesse">' . Layout::esc(\FM\Lang::t('site.spalte_groesse')) . '</th>';
         foreach (array_keys($zusatz) as $schluessel) {
-            echo '<th>' . Layout::esc(\FM\Lang::t($schluessel)) . '</th>';
+            echo '<th class="fm-col-zusatz">' . Layout::esc(\FM\Lang::t($schluessel)) . '</th>';
         }
+        echo '<th data-nosort>' . Layout::esc(\FM\Lang::t('ms.projekt_spalte_ablage')) . '</th>';
         echo '<th data-nosort>' . Layout::esc(\FM\Lang::t('site.spalte_aktionen')) . '</th></tr></thead><tbody>' . "\n";
         echo '<tr>';
         echo '<td>' . Layout::zeit((int)$projekt['aktualisiert_at']) . '</td>';
         echo '<td class="fm-col-groesse fm-num">' . Layout::esc(Layout::groesse((int)$projekt['size'])) . '</td>';
         foreach ($zusatz as $wert) {
-            echo '<td>' . Layout::esc($wert) . '</td>';
+            echo '<td class="fm-col-zusatz">' . Layout::esc($wert) . '</td>';
         }
+        echo '<td>' . self::ablageBadge($ablage, 'ms.projekt_ablage_unverschluesselt_titel') . '</td>';
         echo '<td>';
-        echo '<a class="fm-btn-icon-aktion fm-btn-sekundaer" href="' . Layout::esc($downloadHref) . '" '
-            . 'aria-label="' . Layout::esc(\FM\Lang::t('ms.projekt_herunterladen')) . '" '
-            . 'title="' . Layout::esc(\FM\Lang::t('ms.projekt_herunterladen')) . '">' . Layout::iconSave() . '</a> ';
+        if ($ablage === 'keine') {
+            echo "\xe2\x80\x93</td></tr>\n</tbody></table>\n";
+            return;
+        }
+        if ($ablage === 'verschluesselt') {
+            echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer"'
+                . TresorSchluessel::ausloeser('projekt-download.php', array('site' => $siteId, 'msno' => (string)$msno), $siegel, $siteId,
+                    'tresordl.titel_programm', 'tresordl.knopf_herunterladen', array(self::$tresor['ort'], self::$tresor['geraet']))
+                . ' aria-label="' . Layout::esc(\FM\Lang::t('ms.projekt_herunterladen')) . '" '
+                . 'title="' . Layout::esc(\FM\Lang::t('ms.projekt_herunterladen')) . '">' . Layout::iconSave() . '</button> ';
+        } else {
+            echo '<a class="fm-btn-icon-aktion fm-btn-sekundaer" href="' . Layout::esc($downloadHref) . '" '
+                . 'aria-label="' . Layout::esc(\FM\Lang::t('ms.projekt_herunterladen')) . '" '
+                . 'title="' . Layout::esc(\FM\Lang::t('ms.projekt_herunterladen')) . '">' . Layout::iconSave() . '</a> ';
+        }
         echo '<a class="fm-btn-icon-aktion fm-btn-sekundaer" href="' . Layout::esc($downloadHref . '&sha256=1') . '" '
             . 'aria-label="' . Layout::esc(\FM\Lang::t('ms.projekt_pruefsumme_herunterladen')) . '" '
             . 'title="' . Layout::esc(\FM\Lang::t('ms.projekt_pruefsumme_herunterladen')) . '">' . Layout::iconHash() . '</a>';
-        if ($istAdmin) {
+
+        if ($istAdmin && self::$tresor['aktiv']) {
             echo ' <form method="post" action="projekt-custom.php" style="display:inline">'
                 . '<input type="hidden" name="aktion" value="kopie">'
                 . '<input type="hidden" name="site" value="' . Layout::esc($siteId) . '">'
@@ -124,9 +180,18 @@ final class Projekt
     private static function customTabelleRendern(array $custom, string $siteId, int $msno, bool $istInhaber, string $csrf, int $eigeneNutzerId): void
     {
         echo '<h3 class="fm-projekt-abschnitt">' . Layout::esc(\FM\Lang::t('ms.projekt_custom_ueberschrift')) . '</h3>' . "\n";
-        echo '<button type="button" class="fm-btn fm-btn-sekundaer fm-projekt-hochladen-knopf" data-modal-oeffnen="fm-projekt-custom-upload-modal" '
-            . 'data-upload-site="' . Layout::esc($siteId) . '" data-upload-msno="' . (string)$msno . '" data-checkin-fuer="">'
-            . Layout::esc(\FM\Lang::t('ms.projekt_custom_hochladen')) . '</button>' . "\n";
+
+        if (!self::$tresor['aktiv']) {
+            echo '<div class="fm-banner fm-banner-info fm-banner-fest">' . Layout::esc(\FM\Lang::t('ms.projekt_custom_ohne_tresor'))
+                . self::tresorVerweis($istInhaber) . '</div>' . "\n";
+            if (empty($custom)) {
+                return;
+            }
+        } else {
+            echo '<button type="button" class="fm-btn fm-btn-sekundaer fm-projekt-hochladen-knopf" data-modal-oeffnen="fm-projekt-custom-upload-modal" '
+                . 'data-upload-site="' . Layout::esc($siteId) . '" data-upload-msno="' . (string)$msno . '" data-checkin-fuer="">'
+                . Layout::esc(\FM\Lang::t('ms.projekt_custom_hochladen')) . '</button>' . "\n";
+        }
 
         if (empty($custom)) {
             echo '<p>' . Layout::esc(\FM\Lang::t('ms.projekt_custom_keine')) . '</p>' . "\n";
@@ -165,6 +230,7 @@ final class Projekt
             . '<th class="fm-col-ersteller">' . Layout::esc(\FM\Lang::t('ms.projekt_creator')) . '</th>'
             . '<th class="fm-col-kunde">' . Layout::esc(\FM\Lang::t('ms.projekt_cust')) . '</th>'
             . '<th class="fm-col-bemerkung">' . Layout::esc(\FM\Lang::t('ms.projekt_custom_spalte_bemerkung')) . '</th>'
+            . '<th class="fm-col-ablage" data-nosort>' . Layout::esc(\FM\Lang::t('ms.projekt_spalte_ablage')) . '</th>'
             . '<th data-nosort>' . Layout::esc(\FM\Lang::t('site.spalte_aktionen')) . '</th></tr></thead><tbody>' . "\n";
 
         foreach ($custom as $zeile) {
@@ -194,12 +260,16 @@ final class Projekt
                 ? Layout::esc((string)$zeile['cust']) : '') . '</td>';
             echo '<td class="fm-col-bemerkung">' . (isset($zeile['bemerkung']) && $zeile['bemerkung'] !== null
                 ? Layout::esc((string)$zeile['bemerkung']) : '') . '</td>';
+            $siegel = isset($zeile['schluessel_tresor']) && $zeile['schluessel_tresor'] !== null ? (string)$zeile['schluessel_tresor'] : '';
+            echo '<td class="fm-col-ablage">' . self::ablageBadge($siegel !== '' ? 'verschluesselt' : 'altbestand',
+                'ms.projekt_custom_ablage_unverschluesselt_titel') . '</td>';
             echo '<td>';
             self::customAktionenRendern(
                 (string)$zeile['id'], $siteId, $msno, $gesperrt, $vonMirGesperrt, $istInhaber, $csrf,
                 (string)$zeile['anzeigename'], isset($zeile['bemerkung']) ? (string)$zeile['bemerkung'] : '',
                 isset($zeile['ausgecheckt_at']) ? (int)$zeile['ausgecheckt_at'] : 0,
-                isset($zeile['ausgecheckt_email']) ? (string)$zeile['ausgecheckt_email'] : ''
+                isset($zeile['ausgecheckt_email']) ? (string)$zeile['ausgecheckt_email'] : '',
+                $siegel
             );
             echo '</td>';
             echo '</tr>' . "\n";
@@ -209,8 +279,9 @@ final class Projekt
 
     private static function customAktionenRendern(
         string $id, string $siteId, int $msno, bool $gesperrt, bool $vonMirGesperrt, bool $istInhaber, string $csrf,
-        string $anzeigename, string $bemerkung, int $ausgechecktAt = 0, string $ausgechecktEmail = ''
+        string $anzeigename, string $bemerkung, int $ausgechecktAt = 0, string $ausgechecktEmail = '', string $siegel = ''
     ): void {
+        $untertitel = array(self::$tresor['ort'], $anzeigename);
         $verstecktFelder = '<input type="hidden" name="id" value="' . Layout::esc($id) . '">'
             . '<input type="hidden" name="site" value="' . Layout::esc($siteId) . '">'
             . '<input type="hidden" name="msno" value="' . (string)$msno . '">'
@@ -220,6 +291,7 @@ final class Projekt
             echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer fm-pc-frei fm-pc-auschecken-knopf" '
                 . 'data-projekt-custom-id="' . Layout::esc($id) . '" data-projekt-custom-site="' . Layout::esc($siteId) . '" '
                 . 'data-projekt-custom-msno="' . (string)$msno . '" data-projekt-custom-csrf="' . Layout::esc($csrf) . '" '
+                . ($siegel !== '' ? TresorSchluessel::siegelAttr($siegel, $siteId, 'tresordl.titel_auschecken', 'tresordl.knopf_auschecken', $untertitel) . ' ' : '')
                 . 'aria-label="' . Layout::esc(\FM\Lang::t('ms.projekt_custom_auschecken')) . '" '
                 . 'title="' . Layout::esc(\FM\Lang::t('ms.projekt_custom_auschecken')) . '">'
                 . Layout::iconDownload() . '</button> ';
@@ -237,9 +309,17 @@ final class Projekt
         }
 
         $downloadHref = 'projekt-custom-download.php?' . http_build_query(array('site' => $siteId, 'id' => $id));
-        echo '<a class="fm-btn-icon-aktion fm-btn-sekundaer" href="' . Layout::esc($downloadHref) . '" '
-            . 'aria-label="' . Layout::esc(\FM\Lang::t('ms.projekt_herunterladen')) . '" '
-            . 'title="' . Layout::esc(\FM\Lang::t('ms.projekt_herunterladen')) . '">' . Layout::iconSave() . '</a> ';
+        if ($siegel !== '') {
+            echo '<button type="button" class="fm-btn-icon-aktion fm-btn-sekundaer"'
+                . TresorSchluessel::ausloeser('projekt-custom-download.php', array('site' => $siteId, 'id' => $id), $siegel, $siteId,
+                    'tresordl.titel_datei', 'tresordl.knopf_herunterladen', $untertitel)
+                . ' aria-label="' . Layout::esc(\FM\Lang::t('ms.projekt_herunterladen')) . '" '
+                . 'title="' . Layout::esc(\FM\Lang::t('ms.projekt_herunterladen')) . '">' . Layout::iconSave() . '</button> ';
+        } else {
+            echo '<a class="fm-btn-icon-aktion fm-btn-sekundaer" href="' . Layout::esc($downloadHref) . '" '
+                . 'aria-label="' . Layout::esc(\FM\Lang::t('ms.projekt_herunterladen')) . '" '
+                . 'title="' . Layout::esc(\FM\Lang::t('ms.projekt_herunterladen')) . '">' . Layout::iconSave() . '</a> ';
+        }
         echo '<a class="fm-btn-icon-aktion fm-btn-sekundaer" href="' . Layout::esc($downloadHref . '&sha256=1') . '" '
             . 'aria-label="' . Layout::esc(\FM\Lang::t('ms.projekt_pruefsumme_herunterladen')) . '" '
             . 'title="' . Layout::esc(\FM\Lang::t('ms.projekt_pruefsumme_herunterladen')) . '">' . Layout::iconHash() . '</a> ';

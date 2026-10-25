@@ -830,7 +830,10 @@ function site_seite_rendern(
             }
             $backupKnopf = FM\Ui\Auftraege::backupErstellen($site['id'], $csrf, $backupGeraete);
         }
-        FM\Ui\Backups::rendern($daten['backups'], $geraeteNamen, $backupKnopf['knopf']);
+        FM\Ui\Backups::rendern($daten['backups'], $geraeteNamen, $backupKnopf['knopf'], array(
+            'site' => (string)$site['id'], 'ort' => (string)$site['name'],
+            'vorhanden' => !empty($daten['tresor_da']), 'inhaber' => FM\Rollen::darf($user, 'inhaber'),
+        ));
         echo $backupKnopf['popup'];
         echo '</div>' . "\n";
     }
@@ -1194,6 +1197,11 @@ function site_seite_rendern(
         FM\Ui\VaultPanel::skripte();
     }
 
+    if (isset($reiter['backups']) && FM\Rollen::darf($user, 'betrachter_backup')) {
+        echo FM\Ui\TresorSchluessel::popup($csrf);
+        echo FM\Ui\TresorSchluessel::skripte(!$tresorSichtbar);
+    }
+
     echo FM\Ui\Layout::foot();
 }
 
@@ -1258,6 +1266,8 @@ if (!defined('FM_UI_TESTMODUS')) {
     $daten['alarm_vorgaben'] = FM\AlarmRegel::vorgaben($pdo, $siteId);
 
     $daten['ms_folgen'] = FM\Ui\Loeschfolgen::miniserver($pdo, $siteId);
+
+    $daten['tresor_da'] = FM\Vault::oeffentlich($pdo, $siteId) !== null;
 
     $daten['gateways'] = FM\Ui\Gateways::zeilen($pdo, $siteId, $now);
     $daten['ms_zuordnung'] = FM\Nummern::miniserverZuordnung($pdo, $siteId);

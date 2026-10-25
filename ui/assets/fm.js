@@ -1248,11 +1248,15 @@
                     var kopf = tabelle.querySelector('thead tr');
                     zelle.colSpan = kopf ? kopf.children.length : 1;
                     zelle.appendChild(document.createTextNode(vorlage.getAttribute('data-text') + ' '));
-                    var knopf = document.createElement('button');
-                    knopf.type = 'button';
+                    // Ein echter Link: nur der bekommt vom Browser den Hand-Cursor
+                    // (eigene cursor-Regeln gibt es in dieser Oberflaeche nicht).
+                    var knopf = document.createElement('a');
+                    knopf.href = '#';
+                    knopf.setAttribute('role', 'button');
                     knopf.className = 'fm-link-knopf';
                     knopf.textContent = vorlage.getAttribute('data-reset');
-                    knopf.addEventListener('click', function () {
+                    knopf.addEventListener('click', function (ev) {
+                        ev.preventDefault();
                         Array.prototype.forEach.call(felder, function (feld) { feld.value = ''; });
                         anwenden();
                     });

@@ -14,6 +14,7 @@ require_once __DIR__ . '/Elementkatalog.php';
 require_once __DIR__ . '/ChartProjekt.php';
 require_once __DIR__ . '/Chart.php';
 require_once __DIR__ . '/BackupStore.php';
+require_once __DIR__ . '/ProjektAblage.php';
 
 final class ChartKatalog
 {
@@ -63,20 +64,26 @@ final class ChartKatalog
         if (!isset($cfg['storage_dir']) || !is_string($cfg['storage_dir']) || $cfg['storage_dir'] === '') {
             return null;
         }
-        $st = $pdo->prepare('SELECT dateiname, sha256, quelle_ts, aktualisiert_at FROM fm_ms_projekt WHERE site_id = ? AND msno = ?');
-        $st->execute(array($siteId, $msno));
-        $row = $st->fetch();
-        if (!$row) {
+        $row = self::projektZeile($pdo, $siteId, $msno);
+        if ($row === null) {
             return null;
         }
-        $bs   = new BackupStore($cfg['storage_dir']);
-        $name = isset($row['dateiname']) && $row['dateiname'] !== '' ? (string)$row['dateiname'] : $bs->pfadProjekt($siteId, $msno);
-        $pfad = $bs->path($name);
-        if ($pfad === '' || !is_file($pfad)) {
+
+        $l = ProjektAblage::lesepfad(new BackupStore($cfg['storage_dir']), $siteId, $msno, $row);
+        if ($l['pfad'] === '') {
             return null;
         }
-        return array('pfad' => $pfad, 'sha256' => (string)$row['sha256'], 'quelle_ts' => (string)$row['quelle_ts'],
+        return array('pfad' => $l['pfad'], 'sha256' => (string)$row['sha256'], 'quelle_ts' => (string)$row['quelle_ts'],
                      'aktualisiert_at' => (int)$row['aktualisiert_at']);
+    }
+
+    private static function projektZeile(PDO $pdo, string $siteId, int $msno): ?array
+    {
+        $st = $pdo->prepare('SELECT dateiname, sha256, quelle_ts, aktualisiert_at, schluessel_offen, schluessel_tresor, abgelegt '
+            . 'FROM fm_ms_projekt WHERE site_id = ? AND msno = ?');
+        $st->execute(array($siteId, $msno));
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        return $row ? $row : null;
     }
 
     public static function stand(PDO $pdo, string $siteId, int $msno): ?array
@@ -92,7 +99,7 @@ final class ChartKatalog
         Elementkatalog::konfiguriere($cfg);
         $p = self::projektDatei($pdo, $cfg, $siteId, $msno);
         if ($p === null) {
-            return 'kein_projekt';
+            return self::zustandOhneDatei($pdo, $cfg, $siteId, $msno);
         }
         $s = self::stand($pdo, $siteId, $msno);
         if ($s === null || $s['quelle_sha256'] !== $p['sha256'] || $s['elemente_sha'] !== self::baustand()
@@ -100,6 +107,27 @@ final class ChartKatalog
             return 'bauen';
         }
         return 'aktuell';
+    }
+
+    private static function zustandOhneDatei(PDO $pdo, array $cfg, string $siteId, int $msno): string
+    {
+        $row = self::projektZeile($pdo, $siteId, $msno);
+        if ($row === null || !isset($cfg['storage_dir']) || !is_string($cfg['storage_dir']) || $cfg['storage_dir'] === '') {
+            return 'kein_projekt';
+        }
+        $l = ProjektAblage::lesepfad(new BackupStore($cfg['storage_dir']), $siteId, $msno, $row);
+        if ($l['zustand'] !== 'versiegelt' && !((int)$row['abgelegt'] === 0)) {
+            return 'kein_projekt';
+        }
+        $s = self::stand($pdo, $siteId, $msno);
+        $passt = $s !== null && $s['quelle_sha256'] === (string)$row['sha256'];
+        if (!$passt || $s['elemente_sha'] !== self::baustand()) {
+            ProjektAblage::neuAnfordern($pdo, $siteId, $msno, $passt ? self::baustand() : 'katalog', time());
+        }
+        if (!$passt) {
+            return 'kein_projekt';
+        }
+        return $s['zuordnung'] === 'ok' ? 'aktuell' : 'zuordnung';
     }
 
     private static function schluessel($z): ?string

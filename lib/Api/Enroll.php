@@ -132,7 +132,11 @@ final class Enroll
         if ($name === '') {
             $name = mb_substr(trim((string)$in['name']), 0, 190);
         }
-        $siteId = $existingSiteId !== null ? $existingSiteId : $store->newSiteId();
+
+        $vorgabe = isset($tokenRow['site_id']) && is_string($tokenRow['site_id'])
+            && preg_match('/\Asite:[0-9a-f]{16}\z/', $tokenRow['site_id']) === 1
+            && empty($store->siteById($tokenRow['site_id'])) ? $tokenRow['site_id'] : null;
+        $siteId = $existingSiteId !== null ? $existingSiteId : ($vorgabe !== null ? $vorgabe : $store->newSiteId());
         if ($name === '') {
             $name = $siteId;
         }

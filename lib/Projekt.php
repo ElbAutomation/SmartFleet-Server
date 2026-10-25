@@ -10,6 +10,8 @@ namespace FM;
 
 use PDO;
 
+require_once __DIR__ . '/ProjektAblage.php';
+
 final class Projekt
 {
     const CHUNK           = 1048576;
@@ -85,10 +87,15 @@ final class Projekt
 
         self::loxapp3Speichern($bs, $siteId, $msno, $in);
 
-        $st = $pdo->prepare('SELECT sha256, dateiname FROM fm_ms_projekt WHERE site_id = ? AND msno = ?');
+        $st = $pdo->prepare('SELECT sha256, dateiname, abgelegt, neu_noetig FROM fm_ms_projekt WHERE site_id = ? AND msno = ?');
         $st->execute(array($siteId, $msno));
         $bekannteZeile = $st->fetch(PDO::FETCH_ASSOC);
-        if ($bekannteZeile !== false && (string)$bekannteZeile['sha256'] === $sha) {
+        if ($bekannteZeile !== false && (string)$bekannteZeile['sha256'] === $sha && (int)$bekannteZeile['neu_noetig'] === 0) {
+
+            if ((int)$bekannteZeile['abgelegt'] === 0) {
+                return array('status' => 200, 'data' => array(
+                    'upload' => '', 'next' => 0, 'known' => 1));
+            }
 
             $bekannterName = isset($bekannteZeile['dateiname']) && $bekannteZeile['dateiname'] !== null && $bekannteZeile['dateiname'] !== ''
                 ? (string)$bekannteZeile['dateiname'] : $bs->pfadProjekt($siteId, $msno);
@@ -101,10 +108,16 @@ final class Projekt
         }
 
         $st = $pdo->prepare(
-            'SELECT id, received, chunks FROM fm_ms_projekt_upload '
+            'SELECT id, received, chunks, schluessel, tmp_name FROM fm_ms_projekt_upload '
             . 'WHERE site_id = ? AND msno = ? AND quelle_ts = ?');
         $st->execute(array($siteId, $msno, $quelle_ts));
         $l = $st->fetch(PDO::FETCH_ASSOC);
+        if ($l && ProjektAblage::schluessel($l['schluessel']) === null) {
+
+            $bs->remove((string)$l['tmp_name']);
+            $pdo->prepare('DELETE FROM fm_ms_projekt_upload WHERE id = ?')->execute(array($l['id']));
+            $l = false;
+        }
         if ($l) {
             $pdo->prepare('UPDATE fm_ms_projekt_upload SET updated_at = ? WHERE id = ?')
                 ->execute(array($now, $l['id']));
@@ -129,10 +142,11 @@ final class Projekt
         $chunks = (int)ceil($size / self::CHUNK);
         $st = $pdo->prepare(
             'INSERT INTO fm_ms_projekt_upload '
-            . '(id,site_id,msno,quelle_ts,sha256,size,config_version,creator,cust,config_ts,chunks,received,tmp_name,created_at,updated_at) '
-            . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?,?)');
+            . '(id,site_id,msno,quelle_ts,sha256,size,config_version,creator,cust,config_ts,chunks,received,tmp_name,schluessel,created_at,updated_at) '
+            . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)');
         $st->execute(array($id, $siteId, $msno, $quelle_ts, $sha, $size,
-                           $configVersion, $creator, $cust, $configTs, $chunks, $tmp, $now, $now));
+                           $configVersion, $creator, $cust, $configTs, $chunks, $tmp,
+                           B64::encode(Chiffrat::neuerSchluessel()), $now, $now));
 
         return array('status' => 200, 'data' => array(
             'upload' => $id, 'next' => 0, 'chunk' => self::CHUNK, 'known' => 0));
@@ -171,30 +185,74 @@ final class Projekt
             return array('status' => 413, 'data' => array(
                 'error' => 'too_large', 'message' => 'Stueck zu gross.'));
         }
+        if ($roh === '') {
+            return array('status' => 400, 'data' => array(
+                'error' => 'bad_data', 'message' => 'Nutzdaten nicht lesbar.'));
+        }
+        $k = ProjektAblage::schluessel($u['schluessel'] ?? null);
+        if ($k === null) {
+
+            $bs->remove((string)$u['tmp_name']);
+            $pdo->prepare('DELETE FROM fm_ms_projekt_upload WHERE id = ?')->execute(array($id));
+            return array('status' => 404, 'data' => array(
+                'error' => 'unknown_upload', 'message' => 'Unbekannte Uebertragung.'));
+        }
 
         $p = $bs->path((string)$u['tmp_name']);
         if ($p === '') {
             return array('status' => 500, 'data' => array(
                 'error' => 'store', 'message' => 'Ablage nicht nutzbar.'));
         }
-        clearstatcache(true, $p);
-        if ((int)@filesize($p) + strlen($roh) > (int)$u['size']) {
-            return array('status' => 413, 'data' => array(
-                'error' => 'too_large', 'message' => 'Mehr Bytes als angekuendigt.'));
+        $r = self::segmentAnhaengen($p, $k, $received, (int)$u['size'], $roh);
+        if ($r !== null) {
+            return $r;
         }
-
-        $fh = @fopen($p, 'ab');
-        if ($fh === false) {
-            return array('status' => 500, 'data' => array(
-                'error' => 'store', 'message' => 'Ablage nicht beschreibbar.'));
-        }
-        fwrite($fh, $roh);
-        fclose($fh);
 
         $pdo->prepare('UPDATE fm_ms_projekt_upload SET received = received + 1, updated_at = ? WHERE id = ?')
             ->execute(array(time(), $id));
 
         return array('status' => 200, 'data' => array('next' => $received + 1));
+    }
+
+    public static function segmentAnhaengen(string $p, string $k, int $nr, int $size, string $roh): ?array
+    {
+        clearstatcache(true, $p);
+        $vorher = (int)@filesize($p);
+        $bisher = Chiffrat::klartextBisher($vorher, $nr);
+        if ($bisher < 0 || $bisher + strlen($roh) > $size) {
+            return array('status' => 413, 'data' => array(
+                'error' => 'too_large', 'message' => 'Mehr Bytes als angekuendigt.'));
+        }
+        if ($vorher === 0) {
+            $kopf = Chiffrat::kopf(self::CHUNK);
+            $neu = $kopf;
+        } else {
+            $kopf = (string)@file_get_contents($p, false, null, 0, Chiffrat::KOPF);
+            $neu = '';
+        }
+        if (strlen($kopf) !== Chiffrat::KOPF) {
+            return array('status' => 500, 'data' => array(
+                'error' => 'store', 'message' => 'Ablage nicht nutzbar.'));
+        }
+        $neu .= Chiffrat::segment($k, $kopf, $nr, $bisher + strlen($roh) === $size, $roh);
+        $fh = @fopen($p, 'ab');
+        if ($fh === false) {
+            return array('status' => 500, 'data' => array(
+                'error' => 'store', 'message' => 'Ablage nicht beschreibbar.'));
+        }
+        $ok = fwrite($fh, $neu) === strlen($neu);
+        fclose($fh);
+        if (!$ok) {
+
+            $fh = @fopen($p, 'r+b');
+            if ($fh !== false) {
+                ftruncate($fh, $vorher);
+                fclose($fh);
+            }
+            return array('status' => 500, 'data' => array(
+                'error' => 'store', 'message' => 'Ablage nicht beschreibbar.'));
+        }
+        return null;
     }
 
     public static function complete(PDO $pdo, BackupStore $bs, string $siteId, array $in, int $now, array $config = array(), array $cfgFallback = array()): array
@@ -217,9 +275,10 @@ final class Projekt
         if ($p !== '') {
             clearstatcache(true, $p);
         }
-        $ist = $p === '' ? -1 : (int)@filesize($p);
+        $k = ProjektAblage::schluessel($u['schluessel'] ?? null);
+        $ist = $p === '' ? -1 : Chiffrat::klartextBisher((int)@filesize($p), (int)$u['received']);
 
-        if ($ist !== (int)$u['size'] || hash_file('sha256', $p) !== (string)$u['sha256']) {
+        if ($k === null || $ist !== (int)$u['size'] || Chiffrat::sha256($p, $k) !== (string)$u['sha256']) {
             @unlink($p);
             $pdo->prepare('DELETE FROM fm_ms_projekt_upload WHERE id = ?')->execute(array($id));
             return array('status' => 422, 'data' => array(
@@ -254,16 +313,22 @@ final class Projekt
             }
         }
 
+        $siegel = ProjektAblage::versiegeln($pdo, $siteId, $k);
         $st = $pdo->prepare(
-            'INSERT INTO fm_ms_projekt (site_id,msno,quelle_ts,sha256,dateiname,size,config_version,creator,cust,aktualisiert_at) '
-            . 'VALUES (?,?,?,?,?,?,?,?,?,?) '
+            'INSERT INTO fm_ms_projekt (site_id,msno,quelle_ts,sha256,dateiname,size,config_version,creator,cust,aktualisiert_at,'
+            . 'schluessel_offen,schluessel_tresor,key_version,auswertung,auswertung_seit,auswertung_fehler,neu_noetig,abgelegt) '
+            . "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'offen',?,NULL,0,1) "
             . 'ON DUPLICATE KEY UPDATE quelle_ts=VALUES(quelle_ts), sha256=VALUES(sha256), '
             . 'dateiname=VALUES(dateiname), size=VALUES(size), config_version=VALUES(config_version), '
-            . 'creator=VALUES(creator), cust=VALUES(cust), aktualisiert_at=VALUES(aktualisiert_at)');
+            . 'creator=VALUES(creator), cust=VALUES(cust), aktualisiert_at=VALUES(aktualisiert_at), '
+            . 'schluessel_offen=VALUES(schluessel_offen), schluessel_tresor=VALUES(schluessel_tresor), '
+            . 'key_version=VALUES(key_version), auswertung=VALUES(auswertung), auswertung_seit=VALUES(auswertung_seit), '
+            . 'auswertung_fehler=NULL, neu_noetig=0, abgelegt=1');
         $st->execute(array($siteId, (int)$u['msno'], (string)$u['quelle_ts'],
                            (string)$u['sha256'], $name, (int)$u['size'],
                            $u['config_version'] ?? null, $u['creator'] ?? null, $u['cust'] ?? null,
-                           $programm_ts));
+                           $programm_ts, B64::encode($k),
+                           $siegel !== null ? $siegel[0] : null, $siegel !== null ? $siegel[1] : null, $now));
 
         if ($alterName !== null && $alterName !== $name) {
             $bs->remove($alterName);
@@ -285,6 +350,8 @@ final class Projekt
             $bs->remove((string)$a['tmp_name']);
             $pdo->prepare('DELETE FROM fm_ms_projekt_upload WHERE id = ?')->execute(array($a['id']));
         }
+
+        ProjektAblage::aufraeumen($pdo, $bs, $now);
         return count($alt);
     }
 }

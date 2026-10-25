@@ -13,7 +13,7 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'Auth', 'Session', 'Audit', 'BackupStore', 'Rollen') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'Audit', 'BackupStore', 'Rollen', 'Backup') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -53,9 +53,10 @@ function download_dateiname_ascii(string $name): string
     return $t;
 }
 
-function download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $wer, int $id, int $now, bool $pruefsumme = false): array
+function download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $wer, int $id, int $now, bool $pruefsumme = false, ?string $k = null): array
 {
-    $leer = array('ok' => false, 'code' => '', 'site_id' => '', 'backup_name' => '', 'dateiname' => '', 'pfad' => '', 'sha256' => '');
+    $leer = array('ok' => false, 'code' => '', 'site_id' => '', 'backup_name' => '', 'dateiname' => '', 'pfad' => '', 'sha256' => '',
+                  'versiegelt' => false, 'k' => '', 'kopf_klar' => '', 'sha256_klar' => '');
 
     if (!FM\Ui\Layout::sessionOk($chk)) {
         $leer['code'] = 'sitzung';
@@ -64,7 +65,8 @@ function download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $w
 
     $st = $pdo->prepare(
         'SELECT b.site_id AS site_id, b.name AS backup_name, b.ts AS ts, b.sha256 AS sha256, '
-        . 'b.loxname AS loxname, s.name AS site_name '
+        . 'b.loxname AS loxname, b.schluessel_tresor AS schluessel_tresor, b.kopf AS kopf, b.sha256_klar AS sha256_klar, '
+        . 's.name AS site_name '
         . 'FROM fm_backup b LEFT JOIN fm_site s ON s.id = b.site_id '
         . 'WHERE b.id = ?'
     );
@@ -103,6 +105,21 @@ function download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $w
     }
     $dateiname = ($loxname !== '') ? ($loxname . '.' . $endung) : download_dateiname($siteName, (int)$row['ts'], $endung);
 
+    $versiegelt = isset($row['schluessel_tresor']) && $row['schluessel_tresor'] !== null && $row['schluessel_tresor'] !== '';
+    $klarSha = $versiegelt && isset($row['sha256_klar']) && is_string($row['sha256_klar']) ? $row['sha256_klar'] : '';
+    $kopfKlar = '';
+    if ($versiegelt && !($pruefsumme && $klarSha !== '')) {
+        if ($k === null) {
+            $leer['code'] = 'schluessel';
+            return $leer;
+        }
+        $kopfKlar = FM\Backup::kopfOeffnen((string)$row['kopf'], $pfad, $k);
+        if ($kopfKlar === null || !FM\Chiffrat::schluesselPasst($pfad, $k)) {
+            $leer['code'] = 'schluessel_falsch';
+            return $leer;
+        }
+    }
+
     return array(
         'ok'          => true,
         'code'        => '',
@@ -110,7 +127,12 @@ function download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $w
         'backup_name' => $backupName,
         'dateiname'   => $dateiname,
         'pfad'        => $pfad,
-        'sha256'      => (string)$row['sha256'],
+        'sha256'      => $versiegelt ? $klarSha : (string)$row['sha256'],
+        'versiegelt'  => $versiegelt,
+        'k'           => $versiegelt && $k !== null ? $k : '',
+        'kopf_klar'   => (string)$kopfKlar,
+        'sha256_klar' => $klarSha,
+        'id'          => $id,
     );
 }
 
@@ -132,9 +154,25 @@ if (!defined('FM_DOWNLOAD_TESTMODUS')) {
         exit;
     }
 
-    $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+    $post = isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST';
+    $ein = $post ? $_POST : $_GET;
+    $k = null;
+    if ($post) {
+        $csrf = isset($_POST['csrf']) ? (string)$_POST['csrf'] : '';
+        if ($csrf === '' || !hash_equals(FM\Ui\Layout::csrfToken($sid), $csrf)) {
+            http_response_code(403);
+            exit;
+        }
+        try {
+            $kRoh = FM\B64::decode(isset($_POST['k']) ? (string)$_POST['k'] : '');
+        } catch (\Throwable $e) {
+            $kRoh = '';
+        }
+        $k = strlen($kRoh) === FM\Chiffrat::SCHLUESSEL ? $kRoh : '';
+    }
+    $id = isset($ein['id']) ? (int)$ein['id'] : 0;
 
-    $pruefsumme = isset($_GET['sha256']) && $_GET['sha256'] === '1';
+    $pruefsumme = isset($ein['sha256']) && $ein['sha256'] === '1';
 
     $user = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$chk['user_id']), $pdo);
     $herkunft = isset($_SERVER['REMOTE_ADDR']) ? substr((string)$_SERVER['REMOTE_ADDR'], 0, 64) : '';
@@ -152,7 +190,7 @@ if (!defined('FM_DOWNLOAD_TESTMODUS')) {
     }
     $bs = new FM\BackupStore($cfg['storage_dir']);
 
-    $ergebnis = download_entscheiden($pdo, $bs, $chk, $wer, $id, $now, $pruefsumme);
+    $ergebnis = download_entscheiden($pdo, $bs, $chk, $wer, $id, $now, $pruefsumme, $k);
     if (!$ergebnis['ok']) {
 
         $code = 404;
@@ -160,12 +198,26 @@ if (!defined('FM_DOWNLOAD_TESTMODUS')) {
             $code = 401;
         } elseif ($ergebnis['code'] === 'berechtigung') {
             $code = 403;
+        } elseif ($ergebnis['code'] === 'schluessel' || $ergebnis['code'] === 'schluessel_falsch') {
+
+            $code = 409;
         }
         http_response_code($code);
         exit;
     }
 
     if ($pruefsumme) {
+
+        if ($ergebnis['versiegelt'] && $ergebnis['sha256'] === '') {
+            @set_time_limit(0);
+            $h = FM\Backup::klartextAusgeben($ergebnis['kopf_klar'], $ergebnis['pfad'], $ergebnis['k'], false);
+            if ($h === null) {
+                http_response_code(409);
+                exit;
+            }
+            $pdo->prepare('UPDATE fm_backup SET sha256_klar = ? WHERE id = ?')->execute(array($h, (int)$ergebnis['id']));
+            $ergebnis['sha256'] = $h;
+        }
         $inhalt = download_pruefsummeDatei($ergebnis['sha256'], $ergebnis['dateiname']);
         header('Content-Type: text/plain; charset=UTF-8');
         header('Content-Length: ' . (string)strlen($inhalt));
@@ -187,7 +239,12 @@ if (!defined('FM_DOWNLOAD_TESTMODUS')) {
 
     header('Content-Type: application/zip');
 
-    $groesse = @filesize($ergebnis['pfad']);
+    $groesse = $ergebnis['versiegelt']
+        ? FM\Backup::KOPF_KLAR + FM\Chiffrat::klartextGroesse($ergebnis['pfad'])
+        : @filesize($ergebnis['pfad']);
+    if ($groesse !== false && $groesse < FM\Backup::KOPF_KLAR) {
+        $groesse = false;
+    }
     if ($groesse !== false) {
         header('Content-Length: ' . (string)$groesse);
     }
@@ -198,6 +255,15 @@ if (!defined('FM_DOWNLOAD_TESTMODUS')) {
     header('Cache-Control: no-store');
     header('X-Content-Type-Options: nosniff');
 
+    if ($ergebnis['versiegelt']) {
+
+        @set_time_limit(0);
+        $h = FM\Backup::klartextAusgeben($ergebnis['kopf_klar'], $ergebnis['pfad'], $ergebnis['k'], true);
+        if ($h !== null && $ergebnis['sha256_klar'] === '') {
+            $pdo->prepare('UPDATE fm_backup SET sha256_klar = ? WHERE id = ?')->execute(array($h, (int)$ergebnis['id']));
+        }
+        exit;
+    }
     $bs->stream($ergebnis['backup_name']);
     exit;
 }

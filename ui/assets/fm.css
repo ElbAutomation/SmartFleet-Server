@@ -1724,7 +1724,9 @@ body.fm-dark #fm-theme-toggle .fm-theme-sonne {
   padding: 14px 10px;
 }
 .fm-table tbody tr.fm-filter-leer:hover { background: none; }
-/* Button, der wie ein Link aussieht (im Fliesstext einer Zeile). */
+/* Aktion, die wie ein Link aussieht (im Fliesstext einer Zeile). Immer als
+   <a href="#" role="button">, nie als <button>: nur ein Link bekommt vom
+   Browser den Hand-Cursor, eine eigene cursor-Regel gibt es hier nicht. */
 .fm-link-knopf {
   background: none;
   border: 0;
@@ -2568,7 +2570,8 @@ tr:hover .fm-meldung-link {
   #projekt-custom-tabelle .fm-col-firmware,
   #projekt-custom-tabelle .fm-col-ersteller,
   #projekt-custom-tabelle .fm-col-kunde,
-  #projekt-custom-tabelle .fm-col-bemerkung {
+  #projekt-custom-tabelle .fm-col-bemerkung,
+  #projekt-custom-tabelle .fm-col-ablage {
     display: none;
   }
 }
@@ -2643,7 +2646,16 @@ tr:hover .fm-meldung-link {
   #backups-tabelle .fm-col-msno,
   #backups-tabelle .fm-col-groesse,
   #backups-tabelle .fm-col-dateien,
-  #backups-tabelle .fm-col-check {
+  #backups-tabelle .fm-col-check,
+  #backups-tabelle .fm-col-ablage {
+    display: none;
+  }
+  /* Aktuelles Programm (Reiter "Projekt"): mit der Spalte "Ablage" lief die
+     Zeile bei 390 px um 110 px ueber, die Buttons verschwanden. Groesse und
+     Firmware/Ersteller/Kunde fallen weg, Zeitpunkt, Ablage und Aktionen
+     bleiben. */
+  #projekt-tabelle .fm-col-groesse,
+  #projekt-tabelle .fm-col-zusatz {
     display: none;
   }
   /* Flottentabelle (index.php): sechs Spalten, Zustand/Standort/Meldungen
@@ -3359,6 +3371,9 @@ tr:hover .fm-meldung-link {
 .fm-badge-off::before {
   background: var(--fm-text-muted);
 }
+
+/* Spalte "Ablage" (Projektdateien, Backups): Abzeichen mit Schloss. */
+.fm-badge-schloss svg { width: 13px; height: 13px; flex: none; }
 
 /* Lizenzstufen-Abzeichen (Reiter "Lizenz") - eigene Farben statt der
    Zustandsfarben oben: eine Stufe ist kein Ist-Zustand ("ok"/"warn"/...),
@@ -4210,6 +4225,9 @@ code + .fm-btn-icon {
   margin-top: 12px;
   margin-bottom: 12px;
 }
+/* Schloss vor der Beschriftung: der Download fragt nach dem Masterpasswort. */
+.fm-btn-schloss { display: inline-flex; margin-right: 6px; vertical-align: -2px; }
+.fm-btn-schloss svg { width: 13px; height: 13px; }
 /* Fehlerbox im Reiter Dokumentation, wenn die Projektdatei nicht lesbar ist
    (Variante A, 2026-10-13): Kurztext, darunter die technischen Angaben als
    Block - sichtbar, damit ein Screenshot fuer eine Fehlermeldung reicht. */
@@ -6429,9 +6447,49 @@ code + .fm-btn-icon {
 .fm-staerke[data-stufe="mittel"] .fm-staerke-spur i { background: var(--fm-warn-solid); }
 .fm-staerke[data-stufe="stark"] .fm-staerke-spur i { background: var(--fm-accent); }
 .fm-staerke > span:last-child { white-space: nowrap; }
+.fm-staerke[hidden] { display: none; }
 .fm-pop-hinweis { margin-bottom: 12px; text-align: left; }
 #fm-vault-einrichten .fm-modal-karte { height: 420px; }
+/* Tresor nur fuer Projektdateien: eine Hinweiszeile mehr. */
 #fm-vault-verwalten .fm-modal-karte { height: 470px; }
+/* Wiederherstellungscode (Spec 2026-10-21-backup-tresor, 6): der Schritt mit
+   dem Code ist hoeher als die Eingabe davor. */
+#fm-vault-wh[data-modus="wiederherstellen"] .fm-modal-karte { height: 470px; }
+#fm-vault-wh[data-modus="neu"] .fm-modal-karte { height: 300px; }
+#fm-vault-einrichten[data-schritt="code"] .fm-modal-karte,
+#fm-vault-wh[data-schritt="code"] .fm-modal-karte { height: 470px; }
+[data-wh-schritt] .fm-code-ergebnis .fm-code { font-size: clamp(14px, 4vw, 17px); letter-spacing: .06em; text-align: center; word-break: normal; }
+/* Neuer Standort, Schritt Masterpasswort: im kleinen Formular wie Vorlage C,
+   Beschriftung ueber dem Feld, Feld in voller Breite. */
+#fm-code-neu-modal [data-np-schritt="pw"] .fm-form-label { flex-direction: column; align-items: stretch; gap: 4px; }
+#fm-code-neu-modal [data-np-schritt="pw"] .fm-form-label-text { flex: none; font-weight: 600; padding-top: 0; }
+#fm-code-neu-modal [data-np-schritt="pw"] .fm-form-control { flex: none; width: 100%; }
+#fm-code-neu-modal [data-np-schritt="pw"] .fm-form-label + .fm-form-help { margin-left: 0; }
+#fm-code-neu-modal .fm-pop-untertitel { text-align: center; }
+#fm-code-neu-modal [data-np-schritt="pw"] .fm-pop-kombi,
+#fm-code-neu-modal [data-np-schritt="pw"] .fm-staerke { max-width: none; }
+#fm-code-neu-modal [data-np-schritt="pw"] .fm-eingabe-mit-status { flex: 1 1 0; min-width: 0; }
+#fm-code-neu-modal [data-np-schritt="pw"] .fm-eingabe-mit-status input { width: 100%; max-width: none; }
+#fm-vault-wh[data-modus="wiederherstellen"]:not([data-schritt="code"]) .fm-modal-karte { height: 400px; }
+.fm-wh-haken { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.fm-wh-eingabe { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .04em; text-transform: uppercase; }
+/* Notfallblatt: nur im Druck sichtbar, immer hell wie Papier. */
+.fm-notfallblatt { display: none; }
+.fm-notfallblatt { background: #fff; color: #1b1f24; max-width: 640px; margin: 0 auto; padding: 32px 36px; font-size: 14px; line-height: 1.5; }
+.fm-notfallblatt h3 { margin: 18px 0 2px; font-size: 22px; }
+.fm-nb-kopf { display: flex; justify-content: space-between; border-bottom: 2px solid #1b1f24; padding-bottom: 8px; font-size: 13px; }
+.fm-nb-meta { color: #57606a; margin: 0 0 18px; font-size: 13px; }
+.fm-nb-code { display: flex; gap: 24px; align-items: center; justify-content: space-between; flex-wrap: wrap; border: 2px dashed #8c959f; border-radius: 6px; padding: 16px 20px; margin-bottom: 18px; }
+.fm-nb-code p { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #57606a; }
+.fm-nb-code pre { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: .08em; white-space: pre-wrap; word-break: break-all; }
+.fm-nb-qr, .fm-nb-qr svg { width: 132px; height: 132px; flex: none; display: block; }
+.fm-notfallblatt ul { padding-left: 18px; }
+.fm-nb-fuss { border-top: 1px solid #d0d7de; padding-top: 10px; margin-top: 18px; font-weight: 600; }
+@media print {
+  html.fm-druck-notfall body > *:not(.fm-notfallblatt) { display: none !important; }
+  html.fm-druck-notfall body { background: #fff; }
+  html.fm-druck-notfall .fm-notfallblatt { display: block; }
+}
 .fm-pop .fm-form-control .fm-btn { display: inline-flex; align-items: center; gap: 6px; }
 .fm-pop .fm-form-control .fm-btn svg { width: 16px; height: 16px; }
 /* In der Gefahrenzone ruecken die Felder sonst um deren Innenabstand nach
@@ -6624,9 +6682,10 @@ code + .fm-btn-icon {
 .fm-btn.fm-fw-knopf.fm-fw-knopf-aktiv:hover { background: var(--fm-danger); border-color: var(--fm-danger); color: #fff; opacity: 1; }
 @keyframes fm-fw-puls { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 
-/* 460 statt 430: das Feld fuer das Masterpasswort (auf einer frisch
-   geladenen Seite der uebliche Weg) liess die Karte sonst scrollen. */
-#fm-fernwartung-modal .fm-modal-karte { height: 460px; }
+/* 500 statt 430: das Feld fuer das Masterpasswort (auf einer frisch
+   geladenen Seite der uebliche Weg) liess die Karte sonst scrollen; beim
+   Gateway ist der Hinweis eine Zeile laenger (gemessen 499 px, 2026-10-24). */
+#fm-fernwartung-modal .fm-modal-karte { height: 500px; }
 .fm-fw { display: flex; flex-direction: column; gap: 12px; text-align: left; }
 .fm-fw-teil { display: flex; flex-direction: column; gap: 12px; }
 .fm-fw-teil[hidden], .fm-fw-fehler[hidden], .fm-fw-master[hidden], .fm-fw .fm-banner[hidden] { display: none; }

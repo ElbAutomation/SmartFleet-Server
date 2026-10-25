@@ -161,6 +161,30 @@
      * einfache Fehlermeldung, ohne die Seite zu verlassen.
      */
     function auschecken(knopf) {
+        // Verschluesselte Datei: erst das Masterpasswort-Popup
+        // (fm-tresor-schluessel.js), das den Dateischluessel k freigibt.
+        // Fehler erscheinen dann im Popup statt als alert().
+        if (knopf.hasAttribute('data-tresordl-siegel') && window.FMTresorDownload) {
+            window.FMTresorDownload.anfordern(window.FMTresorDownload.angaben(knopf, function (k) {
+                knopf.disabled = true;
+                return auscheckenAusfuehren(knopf, k).then(function () {
+                    knopf.disabled = false;
+                }, function (e) {
+                    knopf.disabled = false;
+                    throw e;
+                });
+            }));
+            return;
+        }
+        knopf.disabled = true;
+        auscheckenAusfuehren(knopf, '').catch(function (e) {
+            window.alert(e.message || 'Auschecken fehlgeschlagen.');
+        }).finally(function () {
+            knopf.disabled = false;
+        });
+    }
+
+    function auscheckenAusfuehren(knopf, k) {
         var id = knopf.getAttribute('data-projekt-custom-id');
         var site = knopf.getAttribute('data-projekt-custom-site');
         var msno = knopf.getAttribute('data-projekt-custom-msno');
@@ -172,9 +196,9 @@
         body.set('site', site);
         body.set('msno', msno);
         body.set('csrf', csrf);
+        if (k) { body.set('k', k); }
 
-        knopf.disabled = true;
-        fetch('projekt-custom-checkout.php', {
+        return fetch('projekt-custom-checkout.php', {
             method: 'POST',
             credentials: 'same-origin',
             body: body
@@ -182,7 +206,9 @@
             var contentType = resp.headers.get('Content-Type') || '';
             if (!resp.ok || contentType.indexOf('application/json') !== -1) {
                 return resp.json().then(function (data) {
-                    throw new Error((data && data.error) || 'auschecken fehlgeschlagen');
+                    var e = new Error((data && data.error) || 'auschecken fehlgeschlagen');
+                    e.status = resp.status;
+                    throw e;
                 });
             }
             var dateiname = dateinameAusHeader(resp.headers.get('Content-Disposition'), 'projekt.loxone');
@@ -202,10 +228,6 @@
                     if (gesperrtGruppe) { gesperrtGruppe.hidden = false; }
                 }
             });
-        }).catch(function (e) {
-            window.alert(e.message || 'Auschecken fehlgeschlagen.');
-        }).finally(function () {
-            knopf.disabled = false;
         });
     }
 

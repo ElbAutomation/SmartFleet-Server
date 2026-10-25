@@ -153,8 +153,9 @@
   });
 
   // Passwoerter beim Client erneut anfordern (Auftrag vault_resend), nur Inhaber.
+  // Fehlt beim Tresor nur fuer Projektdateien (Lizenz ohne 'tresor').
   var anfordern = modal.querySelector('[data-vault-anfordern]');
-  anfordern.addEventListener('click', function () {
+  if (anfordern) anfordern.addEventListener('click', function () {
     anfordern.disabled = true;
     meldung(L('arbeitet'), false);
     api('neu_anfordern').then(function (r) {
@@ -170,6 +171,156 @@
     if (global.FMPopup) { global.FMPopup.loeschabfrageFuellen(loeschenModal, { name: namensZeile.textContent, zahlen: zahlen }); }
     loeschenModal.removeAttribute('hidden');
   });
+  // ---------------------------------------------------- Wiederherstellungscode
+  // Spec 2026-10-21-backup-tresor, 6. Popup #fm-vault-wh in zwei Arten:
+  // 'wiederherstellen' (Code + neues Masterpasswort, aus "Masterpasswort
+  // vergessen?") und 'neu' (Masterpasswort, Reiter Wartung). Beide enden mit
+  // einem neuen Code; der alte gilt danach nicht mehr. Code, Passwoerter und
+  // Schluesselbund bleiben im Browser.
+  var wm = doc.getElementById('fm-vault-wh');
+  if (wm) {
+    var wmStatus = wm.querySelector('[data-vw-status]');
+    var wmEingabe = wm.querySelector('[data-vw-eingabe]');
+    var wmForm = wm.querySelector('#fm-vw-form');
+    var wmCode = wm.querySelector('[data-vw-code]');
+    var wmAlt = wm.querySelector('[data-vw-alt]');
+    var wmPw = wm.querySelector('[data-vault-pw]');
+    var wmPw2 = wm.querySelector('[data-vault-pw2]');
+    var wmSenden = wm.querySelector('[data-vw-senden]');
+    var wmFertig = wm.querySelector('[data-wh-fertig]');
+    var wmName = wm.querySelector('[data-vault-standort-name]');
+    var wmModus = 'neu', wmErledigt = false;
+    var WL = function (n) { return wm.getAttribute('data-l-' + n) || n; };
+    var wmMeldung = function (text, fehler) { global.FMPopup.meldung(wmStatus, text, fehler ? 'danger' : 'info'); };
+    var wmAnzeige = global.FMVaultEinrichten.pwAnzeige(wmPw, wmPw2, wm.querySelector('[data-vault-vorschlag]'), {
+      kopierKnopf: wm.querySelector('[data-vault-kopieren]'),
+      staerkeAnzeige: wm.querySelector('[data-vault-staerke]'),
+      staerkeTexte: { stark: WL('staerke-stark'), schwach: WL('staerke-schwach') }
+    });
+    var wmSchritt = global.FMVaultWh.schritt(wm.querySelector('[data-wh-schritt]'), { knopf: wmFertig });
+
+    var wmLeeren = function () {
+      wmCode.value = ''; wmAlt.value = ''; wmAlt.type = 'password'; wmAnzeige.zuruecksetzen();
+    };
+    var wmSchrittSetzen = function (code) {
+      wm.setAttribute('data-schritt', code ? 'code' : 'eingabe');
+      wmEingabe.hidden = !!code;
+      wmSenden.hidden = !!code;
+      wmFertig.hidden = !code;
+      if (code) { wmSchritt.zeigen(code, wmName.textContent, WL('ok-' + wmModus)); } else { wmSchritt.leeren(); }
+    };
+    var wmOeffnen = function (modus) {
+      wmModus = modus;
+      wmErledigt = false;
+      wm.setAttribute('data-modus', modus);
+      wm.querySelector('[data-vw-titel]').textContent = WL('titel-' + modus);
+      wmSenden.textContent = WL('knopf-' + modus);
+      Array.prototype.forEach.call(wm.querySelectorAll('[data-vw-nur]'), function (z) {
+        z.hidden = z.getAttribute('data-vw-nur') !== modus;
+      });
+      wmName.textContent = namensZeile.textContent;
+      wmLeeren(); wmMeldung('', false); wmSchrittSetzen('');
+      wm.removeAttribute('hidden');
+      if (global.FMPopup) { global.FMPopup.auswerten(wm.querySelector('.fm-modal-karte')); }
+      (modus === 'neu' ? wmAlt : wmCode).focus();
+    };
+    var wmSchliessen = function () {
+      wm.setAttribute('hidden', 'hidden');
+      wmLeeren(); wmSchrittSetzen('');
+      // Masterpasswort neu oder Warnung im Systemstatus weg: Seite ohne Neuaufbau holen.
+      if (wmErledigt) { if (global.FMSeite) { global.FMSeite.aktualisieren(); } else { global.location.reload(); } }
+    };
+    var wmFehlerText = function (err) {
+      var m = err && err.message;
+      if (m === 'code') { return WL('falsch'); }
+      if (m === 'passwort') { return WL('pw-falsch'); }
+      if (m === 'manipuliert') { return WL('manipuliert'); }
+      if (m === 'kein_code') { return WL('kein-code'); }
+      return WL('fehler');
+    };
+
+    // Bund oeffnen (Code oder Masterpasswort), pruefen, neuen Code erzeugen,
+    // neu umhuellen und ablegen. Liefert den neuen Code.
+    var wmAusfuehren = function () {
+      var V = global.FMVault, quelle = null;
+      var oeffnen = wmModus === 'wiederherstellen'
+        ? api('wh_lesen').then(function (r) {
+            if (!r.ok) { throw new Error(r.code || 'fehler'); }
+            quelle = r.data.wh;
+            return V.whOeffnen(wmCode.value, quelle).then(null, function () { throw new Error('code'); });
+          })
+        : api('lesen').then(function (r) {
+            if (!r.ok) { throw new Error(r.code || 'fehler'); }
+            quelle = r.data.tresor;
+            return V.entsperren(wmAlt.value, quelle).then(null, function () { throw new Error('passwort'); });
+          });
+      var pw = wmModus === 'wiederherstellen' ? wmPw.value : wmAlt.value;
+      var neu = null;
+      return oeffnen.then(function (ring) {
+        return V.pruefen(ring, quelle, siteId).then(function (ok) {
+          if (!ok) { throw new Error('manipuliert'); }
+          return V.whErzeugen(ring, quelle.kdf_iter);
+        });
+      }).then(function (w) {
+        neu = w;
+        return V.umhuellenMitPasswort(w.ring, pw, quelle.kdf_iter);
+      }).then(function (u) {
+        return api('wh_setzen', { anlass: wmModus, key_version: quelle.key_version, kdf_salt: u.kdf_salt, kdf_iter: u.kdf_iter,
+          ring_wrap: u.ring_wrap, wh_salt: neu.wh.wh_salt, wh_schluessel: neu.wh.wh_schluessel, wh_ring: neu.wh.wh_ring });
+      }).then(function (r) {
+        if (!r.ok) { throw new Error(r.code || 'fehler'); }
+        return neu.code;
+      });
+    };
+
+    wmForm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (wmModus === 'wiederherstellen') {
+        if (global.FMVault.codeNormalisieren(wmCode.value) === null) { wmMeldung(WL('falsch'), true); return; }
+        var p = global.FMVaultEinrichten.pruefen(wmPw.value, wmPw2.value);
+        if (!p.ok) { wmMeldung(WL('pw-' + p.code.replace('_', '-')), true); return; }
+      } else if (!wmAlt.value) {
+        wmMeldung(WL('pw-leer'), true); return;
+      }
+      wmSenden.disabled = true;
+      wmMeldung(WL('arbeitet'), false);
+      wmAusfuehren().then(function (code) {
+        wmErledigt = true;
+        wmLeeren();
+        wmMeldung('', false);
+        wmSchrittSetzen(code);
+      }).catch(function (err) {
+        wmMeldung(wmFehlerText(err), true);
+      }).then(function () { wmSenden.disabled = false; if (global.FMPopup) { global.FMPopup.auswerten(wm.querySelector('.fm-modal-karte')); } });
+    });
+    wmFertig.addEventListener('click', function () {
+      wmFertig.disabled = true;
+      api('wh_bestaetigen').then(function (r) {
+        if (!r.ok) { throw new Error(r.code || 'fehler'); }
+        wmSchliessen();
+      }).catch(function () {
+        wmFertig.disabled = false;
+        wmMeldung(WL('fehler'), true);
+      });
+    });
+    Array.prototype.forEach.call(wm.querySelectorAll('[data-modal-schliessen]'), function (k) {
+      k.addEventListener('click', wmSchliessen);
+    });
+    wm.addEventListener('click', function (ev) { if (ev.target === wm) { wmSchliessen(); } });
+
+    var vergessen = modal.querySelector('[data-vault-vergessen]');
+    if (vergessen) { vergessen.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        // Ohne Code (Tresor von vor dem Wiederherstellungscode) erst gar kein Formular.
+        api('status').then(function (r) {
+          if (r.ok && r.data && r.data.wh === false) { meldung(WL('kein-code'), true); return; }
+          schliessen(); wmOeffnen('wiederherstellen');
+        }, function () { schliessen(); wmOeffnen('wiederherstellen'); });
+      }); }
+    var whNeu = modal.querySelector('[data-vault-wh-neu]');
+    if (whNeu) { whNeu.addEventListener('click', function () { schliessen(); wmOeffnen('neu'); }); }
+  }
+
   loeschenModal.querySelector('[data-vault-loeschen-ja]').addEventListener('click', function () {
     var ja = this;
     ja.disabled = true;

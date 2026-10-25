@@ -234,8 +234,14 @@ final class ChartsApi
             case 'aktualisieren':
                 Audit::log($pdo, $wer, 'chart_projekt_neu', $siteId, 'ms' . $msno, $now);
                 ChartKatalog::bauVermerken($pdo, $cfg, $siteId, $msno, 'aufgehoben', $now);
-                $idem = substr(hash('sha256', $siteId . '|projekt_neu|' . $msno . '|' . intdiv($now, 60)), 0, 32);
-                $store->addJob($siteId, 'projekt_neu', array('msno' => $msno), $idem, $now, Store::nutzerId($wer));
+                if (ChartKatalog::projektDatei($pdo, $cfg, $siteId, $msno) === null
+                    && \FM\ProjektAblage::zeile($pdo, $siteId, $msno) !== null) {
+
+                    \FM\ProjektAblage::neuAnfordern($pdo, $siteId, $msno, 'nutzer', $now, true, Store::nutzerId($wer));
+                } else {
+                    $idem = substr(hash('sha256', $siteId . '|projekt_neu|' . $msno . '|' . intdiv($now, 60)), 0, 32);
+                    $store->addJob($siteId, 'projekt_neu', array('msno' => $msno), $idem, $now, Store::nutzerId($wer));
+                }
                 return array('ok' => true, 'code' => '', 'data' => array());
         }
         return $fehl('ungueltig');

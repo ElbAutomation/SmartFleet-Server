@@ -13,7 +13,7 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen', 'Events', 'Metrics', 'BackupStore', 'B64', 'Ed', 'Lizenz', 'Audit', 'Vault', 'Chart', 'ChartKatalog', 'ChartFreigabe', 'Dashboard', 'Schema', 'Systemmetriken', 'Nummern') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen', 'Events', 'Metrics', 'BackupStore', 'B64', 'Ed', 'Lizenz', 'Audit', 'Vault', 'Chart', 'ChartKatalog', 'ChartFreigabe', 'Dashboard', 'Schema', 'Systemmetriken', 'Nummern', 'ProjektAblage') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -1201,16 +1201,26 @@ function ms_geraet_seite_rendern(
                 $backupKnopf = FM\Ui\Auftraege::backupErstellen((string)$geraet['site_id'], $csrf,
                     array($gMsno => $gMsno === 0 ? $gName : FM\Lang::t('auftrag.ziel_ms', $gName, $gMsno)), $gMsno);
             }
-            FM\Ui\Backups::rendern($backups, $geraeteNamen, $backupKnopf['knopf']);
+            $tAblage = isset($geraet['tresor_ablage']) && is_array($geraet['tresor_ablage']) ? $geraet['tresor_ablage'] : array();
+            FM\Ui\Backups::rendern($backups, $geraeteNamen, $backupKnopf['knopf'], array(
+                'site' => (string)$geraet['site_id'], 'ort' => isset($tAblage['ort']) ? (string)$tAblage['ort'] : '',
+                'vorhanden' => !empty($tAblage['aktiv']), 'inhaber' => FM\Rollen::darf($user, 'inhaber'),
+            ));
             echo $backupKnopf['popup'];
         } elseif ($key === 'projekt') {
             FM\Ui\Projekt::rendern($projekt, $geraet['site_id'], $geraet['msno'], $projektCustom, $user['rolle'], $csrf,
-                isset($user['id']) && is_numeric($user['id']) ? (int)$user['id'] : 0, $projektEigeneErlaubt);
+                isset($user['id']) && is_numeric($user['id']) ? (int)$user['id'] : 0, $projektEigeneErlaubt,
+                isset($geraet['tresor_ablage']) ? $geraet['tresor_ablage'] : array());
             if (FM\Rollen::darf($user, 'administrator') && $projektEigeneErlaubt) {
                 ms_projekt_custom_popups_rendern($geraet['site_id'], $geraet['msno'], $csrf);
             }
         } elseif ($key === 'dokumentation') {
-            FM\Ui\Dokumentation::rendern($projekt, $dokuModell, $dokuPartnerName, $geraet['site_id'], $geraet['msno'], $dokuFehler);
+            FM\Ui\Dokumentation::rendern($projekt, $dokuModell, $dokuPartnerName, $geraet['site_id'], $geraet['msno'], $dokuFehler,
+                array_merge(isset($geraet['tresor_ablage']) ? $geraet['tresor_ablage'] : array(), array(
+                    'zustand' => isset($projekt['ablage']) ? (string)$projekt['ablage'] : 'altbestand',
+                    'siegel'  => isset($projekt['schluessel_tresor']) ? (string)$projekt['schluessel_tresor'] : '',
+                    'inhaber' => FM\Rollen::darf($user, 'inhaber'),
+                )));
         } elseif ($key === 'systemwerte' && $chartsErlaubt) {
             echo FM\Ui\ChartsAuswahl::rendern(
                 (string)$geraet['site_id'], (int)$geraet['msno'], $csrf, FM\Rollen::darf($user, 'administrator'),
@@ -1261,6 +1271,11 @@ function ms_geraet_seite_rendern(
     }
     if ($tresorSichtbar && FM\Rollen::darf($user, 'betrachter_backup')) {
         FM\Ui\VaultPanel::skripte();
+    }
+
+    if ($projektErlaubt && FM\Rollen::darf($user, 'betrachter_backup')) {
+        echo FM\Ui\TresorSchluessel::popup($csrf);
+        echo FM\Ui\TresorSchluessel::skripte(!$tresorSichtbar);
     }
     if (!empty($geraet['geraete_update']['popup'])) {
         echo $geraet['geraete_update']['popup'];
@@ -1403,6 +1418,20 @@ if (!defined('FM_UI_TESTMODUS')) {
             ? FM\Ui\GeraeteUpdateUi::fuerSeite($pdo, $user,
                 (new FM\Store($pdo))->siteById((string)$geraet['site_id'], (string)$geraet['geraet_id']), $csrf, (int)$geraet['msno'])
             : null;
+
+        if ($projekt !== null) {
+            $projekt['ablage'] = isset($cfg['storage_dir']) && is_string($cfg['storage_dir']) && $cfg['storage_dir'] !== ''
+                ? FM\ProjektAblage::ablage(new FM\BackupStore($cfg['storage_dir']), (string)$geraet['site_id'], (int)$geraet['msno'], $projekt)
+                : 'keine';
+        }
+        $geraet['tresor_ablage'] = array(
+            'aktiv'  => FM\ProjektAblage::tresorAktiv($pdo, (string)$geraet['site_id']),
+
+            'lizenz' => FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'tresor')
+                || FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'projekt'),
+            'ort'    => (string)$geraet['site_name'],
+            'geraet' => (string)$geraet['name'],
+        );
         $geraet['fernwartung'] = $geraet['ist_loxberry']
             ? FM\Ui\FernwartungPopup::fuerSeite($pdo, $user, (string)$geraet['site_id'], $csrf, $jetzt, (int)$geraet['msno']) : null;
         ms_geraet_seite_rendern(

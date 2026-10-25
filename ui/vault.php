@@ -13,7 +13,7 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'B64', 'Ed', 'Auth', 'Session', 'Store', 'Rollen', 'Lizenz', 'Audit', 'Vault') as $m) {
+foreach (array('Config', 'Db', 'B64', 'Ed', 'Auth', 'Session', 'Store', 'Rollen', 'Lizenz', 'Audit', 'Vault', 'BackupStore', 'ProjektAblage') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -85,9 +85,12 @@ if (!defined('FM_VAULT_TESTMODUS')) {
         vault_senden(400, $leer);
     }
 
+    $ablage = isset($cfg['storage_dir']) && is_string($cfg['storage_dir']) && $cfg['storage_dir'] !== ''
+        ? new FM\BackupStore($cfg['storage_dir']) : null;
     $erg = FM\Ui\VaultApi::entscheiden(
         $pdo, $chk, $wer, $req['site'], $req['aktion'],
-        isset($req['daten']) ? $req['daten'] : array(), $now
+        isset($req['daten']) ? $req['daten'] : array(), $now,
+        null, null, null, $ablage
     );
 
     $status = 200;

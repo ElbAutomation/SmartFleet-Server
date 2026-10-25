@@ -13,7 +13,7 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'Auth', 'Session', 'Audit', 'BackupStore', 'Rollen') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'Audit', 'BackupStore', 'Rollen', 'ProjektAblage') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -34,9 +34,11 @@ function projekt_custom_download_pruefsummeDatei(string $sha256, string $dateina
 }
 
 function projekt_custom_download_entscheiden(
-    PDO $pdo, FM\BackupStore $bs, array $chk, array $wer, string $siteId, string $id, int $now, bool $pruefsumme = false
+    PDO $pdo, FM\BackupStore $bs, array $chk, array $wer, string $siteId, string $id, int $now, bool $pruefsumme = false,
+    ?string $k = null
 ): array {
-    $leer = array('ok' => false, 'code' => '', 'pfad' => '', 'relativ' => '', 'dateiname' => '', 'sha256' => '');
+    $leer = array('ok' => false, 'code' => '', 'pfad' => '', 'relativ' => '', 'dateiname' => '', 'sha256' => '',
+                  'verschluesselt' => false, 'k' => '', 'size' => 0);
 
     if (!FM\Ui\Layout::sessionOk($chk)) {
         $leer['code'] = 'sitzung';
@@ -66,8 +68,21 @@ function projekt_custom_download_entscheiden(
     FM\Audit::log($pdo, $wer, $pruefsumme ? 'download_projekt_custom_pruefsumme' : 'download_projekt_custom',
         $siteId, (string)$row['anzeigename'], $now);
 
+    $verschluesselt = isset($row['schluessel_tresor']) && $row['schluessel_tresor'] !== null && $row['schluessel_tresor'] !== '';
+    if ($verschluesselt && !$pruefsumme) {
+        if ($k === null) {
+            $leer['code'] = 'schluessel';
+            return $leer;
+        }
+        if (!FM\Chiffrat::schluesselPasst($pfad, $k)) {
+            $leer['code'] = 'schluessel_falsch';
+            return $leer;
+        }
+    }
+
     return array('ok' => true, 'code' => '', 'pfad' => $pfad, 'relativ' => $relativ,
-                 'dateiname' => (string)$row['anzeigename'], 'sha256' => (string)$row['sha256']);
+                 'dateiname' => (string)$row['anzeigename'], 'sha256' => (string)$row['sha256'],
+                 'verschluesselt' => $verschluesselt, 'k' => $verschluesselt && $k !== null ? $k : '', 'size' => (int)$row['size']);
 }
 
 if (!defined('FM_PROJEKT_CUSTOM_DOWNLOAD_TESTMODUS')) {
@@ -88,9 +103,20 @@ if (!defined('FM_PROJEKT_CUSTOM_DOWNLOAD_TESTMODUS')) {
         exit;
     }
 
-    $siteId = isset($_GET['site']) ? (string)$_GET['site'] : '';
-    $id     = isset($_GET['id']) ? (string)$_GET['id'] : '';
-    $pruefsumme = isset($_GET['sha256']) && $_GET['sha256'] === '1';
+    $post = isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST';
+    $ein = $post ? $_POST : $_GET;
+    $k = null;
+    if ($post) {
+        $csrf = isset($_POST['csrf']) ? (string)$_POST['csrf'] : '';
+        if ($csrf === '' || !hash_equals(FM\Ui\Layout::csrfToken($sid), $csrf)) {
+            http_response_code(403);
+            exit;
+        }
+        $k = FM\ProjektAblage::schluessel(isset($_POST['k']) ? (string)$_POST['k'] : '');
+    }
+    $siteId = isset($ein['site']) ? (string)$ein['site'] : '';
+    $id     = isset($ein['id']) ? (string)$ein['id'] : '';
+    $pruefsumme = isset($ein['sha256']) && $ein['sha256'] === '1';
 
     $user = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$chk['user_id']), $pdo);
     $herkunft = isset($_SERVER['REMOTE_ADDR']) ? substr((string)$_SERVER['REMOTE_ADDR'], 0, 64) : '';
@@ -106,13 +132,15 @@ if (!defined('FM_PROJEKT_CUSTOM_DOWNLOAD_TESTMODUS')) {
     }
     $bs = new FM\BackupStore($cfg['storage_dir']);
 
-    $ergebnis = projekt_custom_download_entscheiden($pdo, $bs, $chk, $wer, $siteId, $id, $now, $pruefsumme);
+    $ergebnis = projekt_custom_download_entscheiden($pdo, $bs, $chk, $wer, $siteId, $id, $now, $pruefsumme, $k);
     if (!$ergebnis['ok']) {
         $code = 404;
         if ($ergebnis['code'] === 'sitzung') {
             $code = 401;
         } elseif ($ergebnis['code'] === 'berechtigung') {
             $code = 403;
+        } elseif ($ergebnis['code'] === 'schluessel' || $ergebnis['code'] === 'schluessel_falsch') {
+            $code = 409;
         }
         http_response_code($code);
         exit;
@@ -139,7 +167,7 @@ if (!defined('FM_PROJEKT_CUSTOM_DOWNLOAD_TESTMODUS')) {
     }
 
     header('Content-Type: application/octet-stream');
-    $groesse = @filesize($ergebnis['pfad']);
+    $groesse = $ergebnis['verschluesselt'] ? $ergebnis['size'] : @filesize($ergebnis['pfad']);
     if ($groesse !== false) {
         header('Content-Length: ' . (string)$groesse);
     }
@@ -149,6 +177,10 @@ if (!defined('FM_PROJEKT_CUSTOM_DOWNLOAD_TESTMODUS')) {
     header('Cache-Control: no-store');
     header('X-Content-Type-Options: nosniff');
 
+    if ($ergebnis['verschluesselt']) {
+        FM\Chiffrat::ausgeben($ergebnis['pfad'], $ergebnis['k']);
+        exit;
+    }
     $bs->stream($ergebnis['relativ']);
     exit;
 }

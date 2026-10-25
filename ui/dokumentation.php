@@ -13,7 +13,7 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'Auth', 'Session', 'Audit', 'BackupStore', 'Rollen', 'Projektmodell') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'Audit', 'BackupStore', 'Rollen', 'XmlQuelle', 'Projektmodell', 'ProjektAblage') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -53,7 +53,7 @@ function dokumentation_dateiname_ascii(string $name): string
     return $t !== '' ? $t : 'dokumentation';
 }
 
-function dokumentation_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $wer, string $siteId, int $msno): array
+function dokumentation_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $wer, string $siteId, int $msno, ?string $k = null): array
 {
     $leer = array('ok' => false, 'code' => '', 'pfad' => '', 'name' => '', 'sha256' => '', 'site_name' => '', 'ms_name' => '');
     if (!FM\Ui\Layout::sessionOk($chk)) {
@@ -62,7 +62,8 @@ function dokumentation_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, arr
     }
 
     $st = $pdo->prepare(
-        'SELECT p.dateiname AS dateiname, p.sha256 AS sha256, s.name AS site_name, m.name AS ms_name '
+        'SELECT p.dateiname AS dateiname, p.sha256 AS sha256, p.abgelegt AS abgelegt, p.schluessel_offen AS schluessel_offen, '
+        . 'p.schluessel_tresor AS schluessel_tresor, s.name AS site_name, m.name AS ms_name '
         . 'FROM fm_ms_projekt p '
         . 'LEFT JOIN fm_site s ON s.id = p.site_id '
         . 'LEFT JOIN fm_miniserver m ON m.site_id = p.site_id AND m.msno = p.msno '
@@ -77,8 +78,11 @@ function dokumentation_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, arr
 
     $name = isset($row['dateiname']) && $row['dateiname'] !== null && $row['dateiname'] !== ''
         ? (string)$row['dateiname'] : $bs->pfadProjekt($siteId, $msno);
-    $pfad = $bs->path($name);
-    if ($pfad === '' || !is_file($pfad)) {
+
+    $l = FM\ProjektAblage::lesepfad($bs, $siteId, $msno, $row);
+    $verschluesselt = $l['zustand'] === 'offen' || $l['zustand'] === 'versiegelt';
+    $versiegelt = isset($row['schluessel_tresor']) && $row['schluessel_tresor'] !== null && $row['schluessel_tresor'] !== '';
+    if ($l['zustand'] === 'fehlt' || ($verschluesselt && !$versiegelt)) {
         $leer['code'] = 'unbekannt';
         return $leer;
     }
@@ -86,6 +90,19 @@ function dokumentation_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, arr
     if (!FM\Rollen::darfAmStandort($wer, $siteId, 'betrachter_backup', $pdo)) {
         $leer['code'] = 'berechtigung';
         return $leer;
+    }
+
+    $pfad = $l['datei'];
+    if ($verschluesselt) {
+        if ($k === null) {
+            $leer['code'] = 'schluessel';
+            return $leer;
+        }
+        if (!FM\Chiffrat::schluesselPasst($pfad, $k)) {
+            $leer['code'] = 'schluessel_falsch';
+            return $leer;
+        }
+        $pfad = FM\ChiffratStrom::uri($pfad, $k);
     }
 
     return array(
@@ -118,9 +135,20 @@ if (!defined('FM_DOKUMENTATION_TESTMODUS')) {
         exit;
     }
 
-    $siteId = isset($_GET['site']) ? (string)$_GET['site'] : '';
-    $msno   = isset($_GET['msno']) && is_numeric($_GET['msno']) ? (int)$_GET['msno'] : -1;
-    $format = isset($_GET['format']) ? (string)$_GET['format'] : 'html';
+    $post = isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST';
+    $ein = $post ? $_POST : $_GET;
+    $k = null;
+    if ($post) {
+        $csrf = isset($_POST['csrf']) ? (string)$_POST['csrf'] : '';
+        if ($csrf === '' || !hash_equals(FM\Ui\Layout::csrfToken($sid), $csrf)) {
+            http_response_code(403);
+            exit;
+        }
+        $k = FM\ProjektAblage::schluessel(isset($_POST['k']) ? (string)$_POST['k'] : '');
+    }
+    $siteId = isset($ein['site']) ? (string)$ein['site'] : '';
+    $msno   = isset($ein['msno']) && is_numeric($ein['msno']) ? (int)$ein['msno'] : -1;
+    $format = isset($ein['format']) ? (string)$ein['format'] : 'html';
     if ($format !== 'md' && $format !== 'html' && $format !== 'pdf' && $format !== 'xlsx') {
         $format = 'html';
     }
@@ -139,24 +167,27 @@ if (!defined('FM_DOKUMENTATION_TESTMODUS')) {
     }
     $bs = new FM\BackupStore($cfg['storage_dir']);
 
-    $ergebnis = dokumentation_entscheiden($pdo, $bs, $chk, $wer, $siteId, $msno);
+    $ergebnis = dokumentation_entscheiden($pdo, $bs, $chk, $wer, $siteId, $msno, $k);
     if (!$ergebnis['ok']) {
         $code = 404;
         if ($ergebnis['code'] === 'sitzung') {
             $code = 401;
         } elseif ($ergebnis['code'] === 'berechtigung') {
             $code = 403;
+        } elseif ($ergebnis['code'] === 'schluessel' || $ergebnis['code'] === 'schluessel_falsch') {
+            $code = 409;
         }
         http_response_code($code);
         exit;
     }
 
     $firmwareJeSerial = FM\Ui\Dokumentation::firmwareJeSerial($pdo, $siteId);
-    $cachePfad = $bs->path($bs->pfadDokumentationCache($siteId, $msno));
     $lesefehler = null;
-    $modell = $cachePfad !== ''
-        ? FM\Projektmodell::ausDateiGecacht($ergebnis['pfad'], $cachePfad, $ergebnis['sha256'], $firmwareJeSerial, $lesefehler)
-        : FM\Projektmodell::ausDatei($ergebnis['pfad'], $firmwareJeSerial, $lesefehler);
+    $modell = FM\Projektmodell::ausDatei($ergebnis['pfad'], $firmwareJeSerial, $lesefehler);
+    if ($modell === null && is_array($lesefehler)) {
+
+        $lesefehler['auszug'] = FM\ChiffratStrom::ist($ergebnis['pfad']) ? '' : ($lesefehler['auszug'] ?? '');
+    }
     if ($modell === null) {
 
         http_response_code(422);

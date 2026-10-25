@@ -16,6 +16,7 @@ require_once __DIR__ . '/../AlarmStandard.php';
 require_once __DIR__ . '/../Chart.php';
 require_once __DIR__ . '/../ElementkatalogUpdate.php';
 require_once __DIR__ . '/../ElementAnalyse.php';
+require_once __DIR__ . '/../ProjektAblage.php';
 require_once __DIR__ . '/../UpdatePlaner.php';
 require_once __DIR__ . '/../Version.php';
 require_once __DIR__ . '/../Geraet.php';
@@ -42,6 +43,7 @@ use FM\Events;
 use FM\Lizenz;
 use FM\UpdatePlaner;
 use FM\Metrics;
+use FM\ProjektAblage;
 use FM\Request;
 use FM\Session;
 use FM\Sig;
@@ -61,6 +63,8 @@ final class Sync
 {
 
     const JOB_LIMIT = 20;
+
+    public static $tresorVoll = null;
 
     const NONCE_TTL = 900;
 
@@ -131,7 +135,10 @@ final class Sync
         $vaultOk = array();
         $vaultWiderruf = false;
         $vaultInfo = null;
+        $tresorVoll = false;
         try {
+
+            $tresorVoll = self::$tresorVoll !== null ? (bool)self::$tresorVoll : Lizenz::hat(Lizenz::stufeDesPartners($pdo), 'tresor');
             if (!empty($in['vault_widerruf'])) {
 
                 if (count($store->geraete($siteId)) <= 1) {
@@ -145,10 +152,13 @@ final class Sync
                     Vault::eintraegeLoeschenFuer($pdo, $siteId, $schl);
                 }
                 $vaultWiderruf = true;
-            } elseif (isset($in['vault']) && is_array($in['vault'])) {
+            } elseif ($tresorVoll && isset($in['vault']) && is_array($in['vault'])) {
                 $vaultOk = Vault::annehmen($pdo, $siteId, $in['vault'], 'agent', $now);
             }
-            $vaultInfo = Vault::oeffentlich($pdo, $siteId);
+
+            $siegelt = !empty($in['backup_siegel']);
+            $vaultInfo = ($tresorVoll || $siegelt) ? Vault::oeffentlich($pdo, $siteId) : null;
+            Vault::meldungenImSync($pdo, $siteId, $now);
         } catch (\Throwable $e) {
             error_log('FM Sync: Tresor uebersprungen: ' . $e->getMessage());
             $vaultOk = array();
@@ -358,6 +368,14 @@ final class Sync
             $elementPruefung = null;
         }
 
+        try {
+            if (microtime(true) - $pollStart < self::ELEMENTE_START_BIS) {
+                ProjektAblage::imPoll($pdo, $cfg, $siteId, $now);
+            }
+        } catch (Throwable $e) {
+            error_log('fm sync: Projektauswertung uebersprungen: ' . $e->getMessage());
+        }
+
         $desired = $store->desired($siteId);
         $selftestUrl = '';
         if (isset($cfg['base_url']) && is_string($cfg['base_url']) && $cfg['base_url'] !== ''
@@ -393,7 +411,14 @@ final class Sync
         if ($elementPruefung !== null) {
             $antwort['element_pruefung'] = $elementPruefung;
         }
-        if ($vaultInfo !== null) {
+
+        if (!empty($in['backup_siegel'])) {
+            $antwort['backup_siegel'] = 1;
+        }
+        if ($vaultInfo !== null && !$tresorVoll) {
+            $antwort['vault'] = $vaultInfo;
+            $antwort['vault_eintraege'] = 0;
+        } elseif ($vaultInfo !== null) {
             $antwort['vault'] = $vaultInfo;
 
             try {

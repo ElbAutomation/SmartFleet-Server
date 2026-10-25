@@ -10,6 +10,9 @@ namespace FM;
 
 use PDO;
 
+require_once __DIR__ . '/Projekt.php';
+require_once __DIR__ . '/ProjektAblage.php';
+
 final class ProjektCustom
 {
     const CHUNK    = 1048576;
@@ -42,6 +45,10 @@ final class ProjektCustom
         if (!$g['ok']) {
             return array('status' => 409, 'data' => array(
                 'error' => 'guard_unconfirmed', 'message' => 'Der Schutz der Ablage ist nicht bestaetigt.'));
+        }
+        if (!ProjektAblage::tresorAktiv($pdo, $siteId)) {
+            return array('status' => 409, 'data' => array(
+                'error' => 'kein_tresor', 'message' => 'Ohne Passwort-Tresor werden keine Projektdateien gespeichert.'));
         }
 
         $anzeigename = self::anzeigename($in);
@@ -85,10 +92,11 @@ final class ProjektCustom
         $st = $pdo->prepare(
             'INSERT INTO fm_ms_projekt_custom_upload '
             . '(id,site_id,msno,anzeigename,size,sha256,chunks,received,tmp_name,checkin_fuer,'
-            . 'hochgeladen_von,hochgeladen_email,created_at,updated_at) '
-            . 'VALUES (?,?,?,?,?,?,?,0,?,?,?,?,?,?)');
+            . 'hochgeladen_von,hochgeladen_email,schluessel,created_at,updated_at) '
+            . 'VALUES (?,?,?,?,?,?,?,0,?,?,?,?,?,?,?)');
         $st->execute(array($id, $siteId, $msno, $anzeigename, $size, $sha, $chunks, $tmp,
-            $checkinFuer !== '' ? $checkinFuer : null, $userId, $email, $now, $now));
+            $checkinFuer !== '' ? $checkinFuer : null, $userId, $email,
+            B64::encode(Chiffrat::neuerSchluessel()), $now, $now));
 
         return array('status' => 200, 'data' => array('upload' => $id, 'next' => 0, 'chunk' => self::CHUNK));
     }
@@ -120,22 +128,24 @@ final class ProjektCustom
         if (strlen($roh) > self::CHUNK) {
             return array('status' => 413, 'data' => array('error' => 'too_large', 'message' => 'Stueck zu gross.'));
         }
+        if ($roh === '') {
+            return array('status' => 400, 'data' => array('error' => 'bad_data', 'message' => 'Nutzdaten nicht lesbar.'));
+        }
+        $k = ProjektAblage::schluessel($u['schluessel'] ?? null);
+        if ($k === null) {
+            $bs->remove((string)$u['tmp_name']);
+            $pdo->prepare('DELETE FROM fm_ms_projekt_custom_upload WHERE id = ?')->execute(array($id));
+            return array('status' => 404, 'data' => array('error' => 'unknown_upload', 'message' => 'Unbekannte Uebertragung.'));
+        }
 
         $p = $bs->path((string)$u['tmp_name']);
         if ($p === '') {
             return array('status' => 500, 'data' => array('error' => 'store', 'message' => 'Ablage nicht nutzbar.'));
         }
-        clearstatcache(true, $p);
-        if ((int)@filesize($p) + strlen($roh) > (int)$u['size']) {
-            return array('status' => 413, 'data' => array('error' => 'too_large', 'message' => 'Mehr Bytes als angekuendigt.'));
+        $r = Projekt::segmentAnhaengen($p, $k, $received, (int)$u['size'], $roh);
+        if ($r !== null) {
+            return $r;
         }
-
-        $fh = @fopen($p, 'ab');
-        if ($fh === false) {
-            return array('status' => 500, 'data' => array('error' => 'store', 'message' => 'Ablage nicht beschreibbar.'));
-        }
-        fwrite($fh, $roh);
-        fclose($fh);
 
         $pdo->prepare('UPDATE fm_ms_projekt_custom_upload SET received = received + 1, updated_at = ? WHERE id = ?')
             ->execute(array(time(), $id));
@@ -161,19 +171,30 @@ final class ProjektCustom
         if ($p !== '') {
             clearstatcache(true, $p);
         }
-        $ist = $p === '' ? -1 : (int)@filesize($p);
+        $k = ProjektAblage::schluessel($u['schluessel'] ?? null);
+        $ist = $p === '' ? -1 : Chiffrat::klartextBisher((int)@filesize($p), (int)$u['received']);
 
-        if ($ist !== (int)$u['size'] || hash_file('sha256', $p) !== (string)$u['sha256']) {
+        if ($k === null || $ist !== (int)$u['size'] || Chiffrat::sha256($p, $k) !== (string)$u['sha256']) {
             @unlink($p);
             $pdo->prepare('DELETE FROM fm_ms_projekt_custom_upload WHERE id = ?')->execute(array($id));
             return array('status' => 422, 'data' => array('error' => 'checksum', 'message' => 'Pruefsumme oder Groesse stimmt nicht.'));
         }
 
-        $meta = LoxoneDatei::metadaten($p);
+        $uri = ChiffratStrom::uri($p, $k);
+        $meta = LoxoneDatei::metadaten($uri);
+        ChiffratStrom::entfernen($uri);
         if ($meta === null) {
             @unlink($p);
             $pdo->prepare('DELETE FROM fm_ms_projekt_custom_upload WHERE id = ?')->execute(array($id));
             return array('status' => 422, 'data' => array('error' => 'kein_loxone_kopf', 'message' => 'Kein gueltiger .Loxone-Dateikopf.'));
+        }
+
+        $siegel = ProjektAblage::versiegeln($pdo, $siteId, $k);
+        if ($siegel === null) {
+            @unlink($p);
+            $pdo->prepare('DELETE FROM fm_ms_projekt_custom_upload WHERE id = ?')->execute(array($id));
+            return array('status' => 409, 'data' => array(
+                'error' => 'kein_tresor', 'message' => 'Ohne Passwort-Tresor werden keine Projektdateien gespeichert.'));
         }
 
         $msno = (int)$u['msno'];
@@ -195,10 +216,12 @@ final class ProjektCustom
             $pdo->prepare(
                 'UPDATE fm_ms_projekt_custom SET dateiname = ?, size = ?, sha256 = ?, '
                 . 'config_version = ?, creator = ?, cust = ?, config_ts = ?, aktualisiert_at = ?, '
+                . 'schluessel_tresor = ?, key_version = ?, '
                 . 'ausgecheckt_von = NULL, ausgecheckt_email = NULL, ausgecheckt_at = NULL '
                 . 'WHERE id = ?'
             )->execute(array($name, (int)$u['size'], (string)$u['sha256'],
-                $meta['config_version'], $meta['creator'], $meta['cust'], $meta['config_ts'], $anzeigeZeit, $checkinFuer));
+                $meta['config_version'], $meta['creator'], $meta['cust'], $meta['config_ts'], $anzeigeZeit,
+                $siegel[0], $siegel[1], $checkinFuer));
 
             if ($alterName !== null && $alterName !== $name) {
                 $bs->remove($alterName);
@@ -211,11 +234,11 @@ final class ProjektCustom
             $pdo->prepare(
                 'INSERT INTO fm_ms_projekt_custom '
                 . '(id,site_id,msno,dateiname,anzeigename,size,sha256,config_version,creator,cust,config_ts,'
-                . 'herkunft,hochgeladen_von,hochgeladen_email,hochgeladen_at,aktualisiert_at) '
-                . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,\'upload\',?,?,?,?)'
+                . 'herkunft,hochgeladen_von,hochgeladen_email,hochgeladen_at,aktualisiert_at,schluessel_tresor,key_version) '
+                . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,\'upload\',?,?,?,?,?,?)'
             )->execute(array($neueId, $siteId, $msno, $name, (string)$u['anzeigename'], (int)$u['size'], (string)$u['sha256'],
                 $meta['config_version'], $meta['creator'], $meta['cust'], $meta['config_ts'],
-                $userId, $email, $now, $anzeigeZeit));
+                $userId, $email, $now, $anzeigeZeit, $siegel[0], $siegel[1]));
         }
 
         $pdo->prepare('DELETE FROM fm_ms_projekt_custom_upload WHERE id = ?')->execute(array($id));

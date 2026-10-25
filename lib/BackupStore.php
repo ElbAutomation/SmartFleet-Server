@@ -152,6 +152,11 @@ final class BackupStore
         return self::segment($siteId) . '/ms' . $msno . '/dokumentation/modell.json';
     }
 
+    public function pfadDokumentationVorschau(string $siteId, int $msno): string
+    {
+        return self::segment($siteId) . '/ms' . $msno . '/dokumentation/vorschau.json';
+    }
+
     public function pfadBeschreibungenCache(string $siteId, int $msno): string
     {
         return self::segment($siteId) . '/ms' . $msno . '/dokumentation/beschreibungen.json';

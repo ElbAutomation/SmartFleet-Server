@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace FM\Ui;
 
 require_once __DIR__ . '/Layout.php';
+require_once __DIR__ . '/TresorSchluessel.php';
 require_once __DIR__ . '/../Lang.php';
 require_once __DIR__ . '/../Rollen.php';
 require_once __DIR__ . '/../BackupStore.php';
@@ -412,6 +413,69 @@ final class Dokumentation
         return self::HARDWARE_BILD[$hw['typ']] ?? null;
     }
 
+    public static function vorschauAus(array $modell): array
+    {
+        $kopf = array();
+        foreach (array('titel', 'ersteller', 'kunde', 'firmware_ziel', 'datum', 'ort') as $f) {
+            $kopf[$f] = isset($modell['kopf'][$f]) && is_string($modell['kopf'][$f]) ? $modell['kopf'][$f] : null;
+        }
+        $ms = array();
+        foreach (($modell['miniserver'] ?? array()) as $m) {
+            $ms[] = array(
+                'name'     => (string)($m['name'] ?? ''),
+                'modell'   => (string)($m['modell'] ?? ''),
+                'serial'   => isset($m['serial']) ? (string)$m['serial'] : null,
+                'hardware' => self::vorschauHardware($m['hardware'] ?? array()),
+            );
+        }
+        return array(
+            'kopf'                 => $kopf,
+            'hardware_anlagenweit' => self::vorschauHardware($modell['hardware_anlagenweit'] ?? array()),
+            'miniserver'           => $ms,
+        );
+    }
+
+    private static function vorschauHardware(array $liste): array
+    {
+        $text = function ($v): ?string {
+            return is_string($v) || is_int($v) ? (string)$v : null;
+        };
+        $aus = array();
+        foreach ($liste as $hw) {
+            if (!is_array($hw) || !isset($hw['typ']) || self::hardwareBildDatei($hw) === null) {
+                continue;
+            }
+            $e = array('details' => array());
+            foreach (array('typ', 'miniserver_modell', 'protokoll', 'tid', 'subtyp', 'serial', 'titel', 'hwversion',
+                           'adresse', 'schaltschrank') as $f) {
+                $e[$f] = $text($hw[$f] ?? null);
+            }
+            $e['titel'] = (string)$e['titel'];
+            $e['eingebaut'] = !empty($hw['eingebaut']);
+            $e['schaltschrank_reihe'] = isset($hw['schaltschrank_reihe']) && is_int($hw['schaltschrank_reihe']) ? $hw['schaltschrank_reihe'] : null;
+            $e['schaltschrank_position'] = isset($hw['schaltschrank_position']) && is_int($hw['schaltschrank_position']) ? $hw['schaltschrank_position'] : null;
+            $e['anschluesse'] = array();
+            foreach (($hw['anschluesse'] ?? array()) as $a) {
+                $e['anschluesse'][] = array('iname' => (string)($a['iname'] ?? ''), 'art' => (string)($a['art'] ?? ''),
+                    'titel' => (string)($a['titel'] ?? ''), 'beschreibung' => $text($a['beschreibung'] ?? null),
+                    'raum' => $text($a['raum'] ?? null), 'kategorie' => $text($a['kategorie'] ?? null));
+            }
+            $e['geraete'] = array();
+            foreach (($hw['geraete'] ?? array()) as $g) {
+                $e['geraete'][] = array('titel' => (string)($g['titel'] ?? ''), 'seriennummer' => $text($g['seriennummer'] ?? null),
+                    'raum' => $text($g['raum'] ?? null), 'kategorie' => $text($g['kategorie'] ?? null));
+            }
+            $e['gruppenadressen'] = array();
+            foreach (($hw['gruppenadressen'] ?? array()) as $g) {
+                $e['gruppenadressen'][] = array('adresse' => (string)($g['adresse'] ?? ''), 'titel' => (string)($g['titel'] ?? ''),
+                    'richtung' => (string)($g['richtung'] ?? ''), 'eib_typ' => $text($g['eib_typ'] ?? null),
+                    'raum' => $text($g['raum'] ?? null), 'kategorie' => $text($g['kategorie'] ?? null));
+            }
+            $aus[] = $e;
+        }
+        return $aus;
+    }
+
     private static function bildHtml(?string $datei): string
     {
         if ($datei === null) {
@@ -678,43 +742,133 @@ final class Dokumentation
 
     public static function modellFuerAnsicht(\PDO $pdo, \FM\BackupStore $bs, array $user, string $siteId, int $msno, ?array &$fehler = null): ?array
     {
+
+        require_once __DIR__ . '/../ProjektAblage.php';
         $fehler = null;
         if (!\FM\Rollen::darf($user, 'betrachter_backup')) {
             return null;
         }
-        $st = $pdo->prepare('SELECT dateiname, sha256 FROM fm_ms_projekt WHERE site_id = ? AND msno = ?');
-        $st->execute(array($siteId, $msno));
-        $row = $st->fetch();
-        if (!$row) {
+        $row = \FM\ProjektAblage::zeile($pdo, $siteId, $msno);
+        if ($row === null) {
             return null;
         }
-        $name = (isset($row['dateiname']) && $row['dateiname'] !== null && $row['dateiname'] !== '')
-            ? (string)$row['dateiname'] : $bs->pfadProjekt($siteId, $msno);
-        $pfad = $bs->path($name);
-        if ($pfad === '' || !is_file($pfad)) {
 
-            \FM\Projektmodell::ausDatei($pfad, array(), $fehler);
+        $alt = $bs->path($bs->pfadDokumentationCache($siteId, $msno));
+        if ($alt !== '' && is_file($alt)) {
+            @unlink($alt);
+        }
+        $sha = (string)$row['sha256'];
+        $j = \FM\ProjektAblage::vorschauLaden($bs, $siteId, $msno, $sha);
+        if ($j === null) {
+            $l = \FM\ProjektAblage::lesepfad($bs, $siteId, $msno, $row);
+            if ($l['zustand'] === 'klartext' || $l['zustand'] === 'offen') {
+                $j = \FM\ProjektAblage::vorschauBauen($bs, $siteId, $msno, $sha, $l['pfad']);
+            } elseif ($l['zustand'] === 'versiegelt') {
+
+                \FM\ProjektAblage::neuAnfordern($pdo, $siteId, $msno, 'vorschau:' . \FM\ProjektAblage::VORSCHAU_VERSION, time());
+            } elseif (!isset($row['abgelegt']) || (int)$row['abgelegt'] === 1) {
+
+                \FM\Projektmodell::ausDatei($l['datei'], array(), $fehler);
+            }
+        }
+        if ($j === null) {
             return null;
         }
-        $firmwareJeSerial = self::firmwareJeSerial($pdo, $siteId);
-        $cachePfad = $bs->path($bs->pfadDokumentationCache($siteId, $msno));
-        return $cachePfad !== ''
-            ? \FM\Projektmodell::ausDateiGecacht($pfad, $cachePfad, (string)$row['sha256'], $firmwareJeSerial, $fehler)
-            : \FM\Projektmodell::ausDatei($pfad, $firmwareJeSerial, $fehler);
+        if (isset($j['fehler']) && is_array($j['fehler'])) {
+            $fehler = $j['fehler'];
+            return null;
+        }
+        return isset($j['vorschau']) && is_array($j['vorschau'])
+            ? self::vorschauFirmware($j['vorschau'], self::firmwareJeSerial($pdo, $siteId)) : null;
     }
 
-    public static function rendern(?array $projekt, ?array $modell, string $partnerName, string $siteId, int $msno, ?array $fehler = null): void
+    private static function vorschauFirmware(array $v, array $fw): array
     {
+        $setze = function (array $liste) use ($fw): array {
+            foreach ($liste as $i => $hw) {
+                $s = isset($hw['serial']) ? $hw['serial'] : null;
+                $liste[$i]['firmware'] = ($s !== null && isset($fw[$s])) ? $fw[$s] : null;
+            }
+            return $liste;
+        };
+        $v['hardware_anlagenweit'] = $setze(isset($v['hardware_anlagenweit']) ? $v['hardware_anlagenweit'] : array());
+        foreach ((isset($v['miniserver']) ? $v['miniserver'] : array()) as $i => $ms) {
+            $v['miniserver'][$i]['hardware'] = $setze(isset($ms['hardware']) ? $ms['hardware'] : array());
+        }
+        return $v;
+    }
+
+    public static function vorschauAlsHtml(array $v, string $partnerName): string
+    {
+        $k = $v['kopf'];
+        $titel = (isset($k['titel']) && $k['titel'] !== null && $k['titel'] !== '') ? $k['titel'] : \FM\Lang::t('doku.titel_fallback');
+        $dokuTitel = trim($partnerName . ' ' . \FM\Lang::t('doku.anlagendokumentation'));
+        $h = '<div class="dk-doc"><h1>' . Layout::esc($titel) . " \xe2\x80\x93 " . Layout::esc($dokuTitel) . ' '
+            . Layout::esc(\FM\Lang::t('ms.dokumentation_vorschau')) . '</h1><p>';
+        foreach (array('ersteller' => 'doku.feld_ersteller', 'kunde' => 'doku.feld_kunde', 'firmware_ziel' => 'doku.feld_firmware',
+                       'datum' => 'doku.feld_programmdatum', 'ort' => 'doku.feld_ort') as $f => $label) {
+            if (isset($k[$f]) && $k[$f] !== null) {
+                $h .= Layout::esc(\FM\Lang::t($label)) . ': ' . Layout::esc($k[$f]) . '<br>';
+            }
+        }
+        $h .= '</p>';
+        if (!empty($v['hardware_anlagenweit'])) {
+            $h .= '<h2>' . Layout::esc(\FM\Lang::t('doku.uebersicht_hardware_anlagenweit')) . '</h2>'
+                . self::hardwareEintraegeAlsHtml($v['hardware_anlagenweit'], 'h3');
+        }
+        foreach ((isset($v['miniserver']) ? $v['miniserver'] : array()) as $ms) {
+            $h .= '<h2>' . Layout::esc($ms['name']) . ' (' . Layout::esc($ms['modell']) . ')</h2>';
+            if (isset($ms['serial']) && $ms['serial'] !== null) {
+                $h .= '<p>' . Layout::esc(\FM\Lang::t('doku.feld_seriennummer')) . ': ' . Layout::esc($ms['serial']) . '</p>';
+            }
+            if (!empty($ms['hardware'])) {
+                $h .= '<h3>' . Layout::esc(\FM\Lang::t('doku.ueberschrift_hardware')) . '</h3>' . self::hardwareEintraegeAlsHtml($ms['hardware'], 'h4');
+            }
+        }
+        return $h . '</div>';
+    }
+
+    public static function rendern(?array $projekt, ?array $modell, string $partnerName, string $siteId, int $msno, ?array $fehler = null,
+        array $ablage = array()): void
+    {
+        $ablage = array_merge(array('zustand' => 'altbestand', 'siegel' => '', 'lizenz' => true, 'aktiv' => false,
+                                    'inhaber' => false, 'ort' => '', 'geraet' => ''), $ablage);
 
         if ($projekt !== null && $modell === null && $fehler !== null) {
             echo self::fehlerHtml($fehler);
-            echo '<p class="fm-form-help">' . Layout::esc(\FM\Lang::t('ms.dokumentation_hinweis')) . '</p>' . "\n";
             return;
         }
-        echo '<p class="fm-form-help">' . Layout::esc(\FM\Lang::t('ms.dokumentation_hinweis')) . '</p>' . "\n";
 
         if ($projekt === null) {
             echo '<p>' . Layout::esc(\FM\Lang::t('ms.dokumentation_keiner')) . '</p>' . "\n";
+            return;
+        }
+
+        $zustand = $ablage['zustand'] === 'verschluesselt' && $ablage['siegel'] === '' ? 'keine' : $ablage['zustand'];
+        if ($zustand !== 'altbestand') {
+
+            if ($zustand === 'keine') {
+                if (!$ablage['lizenz']) {
+                    $text = Layout::esc(\FM\Lang::t('ms.dokumentation_tresor_lizenz'));
+                } elseif ($ablage['aktiv']) {
+                    $text = Layout::esc(\FM\Lang::t('ms.dokumentation_tresor_neu'));
+                } else {
+                    $text = Layout::esc(\FM\Lang::t('ms.dokumentation_ohne_ablage'))
+                        . ($ablage['inhaber'] ? ' <a href="settings.php?tab=standort">' . Layout::esc(\FM\Lang::t('ms.projekt_tresor_einrichten')) . '</a>' : '');
+                }
+                echo '<div class="fm-banner fm-banner-info fm-banner-fest">' . $text . '</div>' . "\n";
+            }
+            echo '<div class="fm-form-row fm-dokumentation-knopfe">' . "\n";
+            foreach (array('md' => 'markdown', 'html' => 'html', 'pdf' => 'pdf', 'xlsx' => 'excel') as $format => $k) {
+                echo '<button type="button" class="fm-btn fm-btn-sekundaer"'
+                    . ($zustand === 'keine' ? ' disabled' : TresorSchluessel::ausloeser('dokumentation.php',
+                        array('site' => $siteId, 'msno' => (string)$msno, 'format' => $format), (string)$ablage['siegel'], $siteId,
+                        'tresordl.titel_dokumentation', 'tresordl.knopf_herunterladen', array($ablage['ort'], $ablage['geraet'])))
+                    . '>' . ($zustand === 'verschluesselt' ? '<span class="fm-btn-schloss">' . Layout::iconLock() . '</span>' : '')
+                    . Layout::esc(\FM\Lang::t('ms.dokumentation_als_' . $k)) . '</button>' . "\n";
+            }
+            echo '</div>' . "\n";
+            self::vorschauRendern($modell, $partnerName);
             return;
         }
 
@@ -730,7 +884,11 @@ final class Dokumentation
         echo '<button type="submit" name="format" value="xlsx" formtarget="_self" class="fm-btn fm-btn-sekundaer">'
             . Layout::esc(\FM\Lang::t('ms.dokumentation_als_excel')) . '</button>' . "\n";
         echo '</form>' . "\n";
+        self::vorschauRendern($modell, $partnerName);
+    }
 
+    private static function vorschauRendern(?array $modell, string $partnerName): void
+    {
         if ($modell === null) {
             return;
         }
@@ -743,7 +901,7 @@ final class Dokumentation
         echo '<button type="button" class="fm-btn fm-btn-sekundaer" data-dk-alle-zu>'
             . Layout::esc(\FM\Lang::t('ms.dokumentation_alles_einklappen')) . '</button>' . "\n";
         echo '</div>' . "\n";
-        echo self::alsHtml($modell, array('hardware' => true, 'uuid' => false), $partnerName);
+        echo self::vorschauAlsHtml($modell, $partnerName);
         echo '</div>' . "\n";
     }
 

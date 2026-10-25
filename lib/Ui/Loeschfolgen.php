@@ -19,6 +19,13 @@ final class Loeschfolgen
         'schemas' => 'fm_schema',
     );
 
+    private const TRESOR_DATEIEN = array(
+        'tresor_projekt' => 'SELECT site_id, COUNT(*) AS n FROM fm_ms_projekt WHERE abgelegt = 1 AND schluessel_tresor IS NOT NULL GROUP BY site_id',
+        'tresor_eigene' => 'SELECT site_id, COUNT(*) AS n FROM fm_ms_projekt_custom WHERE schluessel_tresor IS NOT NULL GROUP BY site_id',
+
+        'tresor_backups' => 'SELECT site_id, COUNT(*) AS n FROM fm_backup WHERE schluessel_tresor IS NOT NULL GROUP BY site_id',
+    );
+
     public static function standorte(PDO $pdo, ?array $siteIds = null): array
     {
         $roh = array();
@@ -27,10 +34,15 @@ final class Loeschfolgen
                 $roh[(string)$r['site_id']][$k] = (int)$r['n'];
             }
         }
+        foreach (self::TRESOR_DATEIEN as $k => $sql) {
+            foreach ($pdo->query($sql)->fetchAll() as $r) {
+                $roh[(string)$r['site_id']][$k] = (int)$r['n'];
+            }
+        }
         $ids = $siteIds === null ? array_keys($roh) : $siteIds;
         $out = array();
         foreach ($ids as $id) {
-            foreach (array_keys(self::STANDORT) as $k) {
+            foreach (array_merge(array_keys(self::STANDORT), array_keys(self::TRESOR_DATEIEN)) as $k) {
                 $out[$id][$k] = isset($roh[$id][$k]) ? $roh[$id][$k] : 0;
             }
         }
