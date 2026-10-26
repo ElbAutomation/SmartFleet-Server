@@ -43,7 +43,9 @@ use FM\Events;
 use FM\Lizenz;
 use FM\UpdatePlaner;
 use FM\Metrics;
+use FM\Projekt;
 use FM\ProjektAblage;
+use FM\ProjektCustom;
 use FM\Request;
 use FM\Session;
 use FM\Sig;
@@ -79,6 +81,9 @@ final class Sync
     const META_ALARM_LAST_RUN = 'alarm_last_run';
 
     const ALARM_MIN_INTERVAL_S = 60;
+
+    const META_ABLAGE_LAST_RUN = 'ablage_aufraeumen_last_run';
+    const ABLAGE_INTERVAL_S = 3600;
 
     public static function handle(array $req, array $cfg, PDO $pdo): array
     {
@@ -376,6 +381,19 @@ final class Sync
             error_log('fm sync: Projektauswertung uebersprungen: ' . $e->getMessage());
         }
 
+        try {
+            if (isset($cfg['storage_dir']) && is_string($cfg['storage_dir']) && $cfg['storage_dir'] !== ''
+                && self::riegel($pdo, self::META_ABLAGE_LAST_RUN, $now, self::ABLAGE_INTERVAL_S)) {
+                require_once __DIR__ . '/../ProjektCustom.php';
+                $bsAblage = new BackupStore($cfg['storage_dir']);
+                Projekt::sweep($pdo, $bsAblage, $now);
+                ProjektCustom::sweep($pdo, $bsAblage, $now);
+                Backup::sweep($pdo, $bsAblage, $now);
+            }
+        } catch (Throwable $e) {
+            error_log('fm sync: Ablage aufraeumen uebersprungen: ' . $e->getMessage());
+        }
+
         $desired = $store->desired($siteId);
         $selftestUrl = '';
         if (isset($cfg['base_url']) && is_string($cfg['base_url']) && $cfg['base_url'] !== ''
@@ -442,14 +460,19 @@ final class Sync
 
     private static function alarmlaufErlaubt(PDO $pdo, int $now): bool
     {
+        return self::riegel($pdo, self::META_ALARM_LAST_RUN, $now, self::ALARM_MIN_INTERVAL_S);
+    }
+
+    private static function riegel(PDO $pdo, string $k, int $now, int $abstand): bool
+    {
 
         $pdo->prepare('INSERT IGNORE INTO fm_meta (k, v) VALUES (?, ?)')
-            ->execute(array(self::META_ALARM_LAST_RUN, '0'));
+            ->execute(array($k, '0'));
 
         $st = $pdo->prepare(
             'UPDATE fm_meta SET v = ? WHERE k = ? AND CAST(v AS SIGNED) <= ?'
         );
-        $st->execute(array((string)$now, self::META_ALARM_LAST_RUN, $now - self::ALARM_MIN_INTERVAL_S));
+        $st->execute(array((string)$now, $k, $now - $abstand));
 
         return $st->rowCount() === 1;
     }

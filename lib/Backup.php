@@ -144,8 +144,18 @@ final class Backup
             return array('status' => 500, 'data' => array(
                 'error' => 'store', 'message' => 'Ablage nicht beschreibbar.'));
         }
-        fwrite($fh, $roh);
+        $ok = fwrite($fh, $roh) === strlen($roh);
         fclose($fh);
+        if (!$ok) {
+
+            $fh = @fopen($p, 'r+b');
+            if ($fh !== false) {
+                ftruncate($fh, $bisher);
+                fclose($fh);
+            }
+            return array('status' => 500, 'data' => array(
+                'error' => 'store', 'message' => 'Ablage nicht beschreibbar.'));
+        }
 
         $pdo->prepare('UPDATE fm_backup_upload SET received = received + 1, updated_at = ? WHERE id = ?')
             ->execute(array(time(), $id));

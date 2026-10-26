@@ -79,7 +79,7 @@ final class ErrorHandler
         echo '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">'
            . '<meta name="viewport" content="width=device-width, initial-scale=1">'
            . '<title>Fehler - SmartFleet</title>'
-           . '<link rel="stylesheet" href="assets/fm.css">'
+           . '<link rel="stylesheet" href="assets/fm.css?v=' . (int)@filemtime(__DIR__ . '/../ui/assets/fm.css') . '">'
            . '<style>'
            . 'body{margin:0;padding:48px 20px;background:#f2f4f2;color:#141a15;'
            . 'font:16px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif}'

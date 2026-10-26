@@ -827,15 +827,22 @@ final class Chart
 
     public static function historie(PDO $pdo, string $siteId, int $msno, string $skey, int $step, int $von, int $bis): array
     {
-        $st = $pdo->prepare(
-            'SELECT bucket, vsum, vmax, n FROM fm_chart_data WHERE site_id = ? AND msno = ? AND skey = ? AND step = ? '
-            . 'AND bucket >= ? AND bucket <= ? ORDER BY bucket ASC LIMIT ' . self::HISTORIE_MAX
-        );
+        $eimer = $step > 0 ? intdiv(max(0, $bis - $von), $step) + 1 : 0;
+        if ($eimer > self::HISTORIE_MAX) {
+            $w = $step * (int)ceil($eimer / self::HISTORIE_MAX);
+            $sql = 'SELECT MIN(bucket) AS b, SUM(vsum) AS vsum, MAX(vmax) AS vmax, SUM(n) AS n FROM fm_chart_data '
+                . 'WHERE site_id = ? AND msno = ? AND skey = ? AND step = ? AND bucket >= ? AND bucket <= ? '
+                . 'GROUP BY bucket DIV ' . $w . ' ORDER BY b ASC LIMIT ' . self::HISTORIE_MAX;
+        } else {
+            $sql = 'SELECT bucket AS b, vsum, vmax, n FROM fm_chart_data WHERE site_id = ? AND msno = ? AND skey = ? AND step = ? '
+                . 'AND bucket >= ? AND bucket <= ? ORDER BY bucket ASC LIMIT ' . self::HISTORIE_MAX;
+        }
+        $st = $pdo->prepare($sql);
         $st->execute(array($siteId, $msno, $skey, $step, $von, $bis));
         $aus = array();
         foreach ($st->fetchAll() as $r) {
             $n = (int)$r['n'];
-            $aus[] = array('t' => (int)$r['bucket'], 'avg' => $n > 0 ? (float)$r['vsum'] / $n : 0.0,
+            $aus[] = array('t' => (int)$r['b'], 'avg' => $n > 0 ? (float)$r['vsum'] / $n : 0.0,
                            'max' => (float)$r['vmax'], 'n' => $n);
         }
         return $aus;

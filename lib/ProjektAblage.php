@@ -24,6 +24,8 @@ final class ProjektAblage
 
     const VORSCHAU_VERSION = 1;
 
+    const VORSCHAU_LAUF_MAX = 120;
+
     public static $stufe = null;
 
     public static $matrixPfad = null;
@@ -418,6 +420,27 @@ final class ProjektAblage
 
     public static function vorschauBauen(BackupStore $bs, string $siteId, int $msno, string $sha256, string $pfad): ?array
     {
+        $ziel = $bs->path($bs->pfadDokumentationVorschau($siteId, $msno));
+        if ($ziel === '') {
+            return null;
+        }
+        $marker = $ziel . '.lauf';
+        $j = array('v' => self::VORSCHAU_VERSION, 'sha256' => $sha256);
+        $alt = is_file($marker) ? explode('|', (string)@file_get_contents($marker), 2) : array();
+        if (count($alt) === 2 && $alt[0] === $sha256) {
+            if (time() - (int)$alt[1] < self::VORSCHAU_LAUF_MAX) {
+                return null;
+            }
+            $j['fehler'] = array('art' => 'intern', 'meldung' => 'abgebrochen (Speicher- oder Zeitgrenze des Servers)',
+                                 'sha256' => $sha256, 'php' => PHP_VERSION, 'libxml' => LIBXML_DOTTED_VERSION);
+            @file_put_contents($ziel, json_encode($j, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            @unlink($marker);
+            error_log('fm projekt: Vorschau abgebrochen, als Fehler abgelegt: ' . $siteId . ' ms' . $msno);
+            return $j;
+        }
+        @mkdir(dirname($ziel), 0750, true);
+        @file_put_contents($marker, $sha256 . '|' . time());
+
         require_once __DIR__ . '/XmlQuelle.php';
         require_once __DIR__ . '/Projektmodell.php';
         require_once __DIR__ . '/Lang.php';
@@ -425,7 +448,6 @@ final class ProjektAblage
         require_once __DIR__ . '/Ui/Dokumentation.php';
         $fehler = null;
         $m = Projektmodell::ausDatei($pfad, array(), $fehler);
-        $j = array('v' => self::VORSCHAU_VERSION, 'sha256' => $sha256);
         if ($m === null) {
             if (is_array($fehler)) {
                 $fehler['auszug'] = '';
@@ -434,12 +456,8 @@ final class ProjektAblage
         } else {
             $j['vorschau'] = Ui\Dokumentation::vorschauAus($m);
         }
-        $ziel = $bs->path($bs->pfadDokumentationVorschau($siteId, $msno));
-        if ($ziel === '') {
-            return null;
-        }
-        @mkdir(dirname($ziel), 0750, true);
         @file_put_contents($ziel, json_encode($j, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR));
+        @unlink($marker);
         return $j;
     }
 }

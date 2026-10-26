@@ -24,7 +24,7 @@ final class GatewayListe
 
         foreach ($pdo->query("SELECT id, name FROM fm_site WHERE state = 'active' ORDER BY name, id")->fetchAll() as $s) {
             $siteId = (string)$s['id'];
-            if ($standorte !== null && !in_array($siteId, $standorte, true)) {
+            if ($standorte !== null && !array_key_exists($siteId, $standorte)) {
                 continue;
             }
             foreach (Gateways::zeilen($pdo, $siteId, $now) as $z) {

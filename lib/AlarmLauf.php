@@ -23,6 +23,8 @@ final class AlarmLauf
 {
     const META_CURSOR     = 'alarm_event_cursor';
     const META_AUFRAEUMEN = 'alarm_aufraeumen_at';
+
+    const META_VERWAIST = 'alarm_verwaist_at';
     const AUFRAEUMEN_S    = 3600;
 
     const SRC_MELDUNG_NOK = 'ms_message';
@@ -327,10 +329,12 @@ final class AlarmLauf
 
     private static function verwaisteAufraeumen(PDO $pdo, int $now): void
     {
-        $zuletzt = self::metaGet($pdo, self::META_AUFRAEUMEN);
+
+        $zuletzt = self::metaGet($pdo, self::META_VERWAIST);
         if ($zuletzt !== null && $now - (int)$zuletzt < self::AUFRAEUMEN_S) {
             return;
         }
+        self::metaSet($pdo, self::META_VERWAIST, (string)$now);
         $pdo->exec('DELETE z FROM fm_alarm_zustand z LEFT JOIN fm_alarm_regel r ON r.id = z.regel_id '
             . 'WHERE r.id IS NULL OR r.aktiv = 0');
     }

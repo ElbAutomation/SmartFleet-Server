@@ -800,12 +800,14 @@ function site_seite_rendern(
         echo '</div>' . "\n";
     }
 
+    $freigabeModalDa = false;
     echo '<div class="fm-tabpanel' . ($tab === 'dashboards' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="dashboards">' . "\n";
     if (!$dashboardsErlaubt) {
         echo FM\Ui\Layout::funktionHinweise(false, true, 'betrachter', 'lizenz.nur_silver');
     } else {
         require_once __DIR__ . '/../lib/Ui/DashboardListe.php';
-        echo FM\Ui\DashboardListe::rendern((string)$site['id'], null, $csrf, FM\Rollen::darf($user, 'administrator'));
+        echo FM\Ui\DashboardListe::rendern((string)$site['id'], null, $csrf, FM\Rollen::darf($user, 'administrator'), !$freigabeModalDa);
+        $freigabeModalDa = $freigabeModalDa || FM\Rollen::darf($user, 'administrator');
     }
     echo '</div>' . "\n";
 
@@ -815,7 +817,8 @@ function site_seite_rendern(
         echo FM\Ui\Layout::funktionHinweise(false, true, 'betrachter', 'lizenz.nicht_freigeschaltet');
     } else {
         require_once __DIR__ . '/../lib/Ui/SchemaListe.php';
-        echo FM\Ui\SchemaListe::rendern((string)$site['id'], null, $csrf, FM\Rollen::darf($user, 'administrator'));
+        echo FM\Ui\SchemaListe::rendern((string)$site['id'], null, $csrf, FM\Rollen::darf($user, 'administrator'), !$freigabeModalDa);
+        $freigabeModalDa = $freigabeModalDa || FM\Rollen::darf($user, 'administrator');
     }
     echo '</div>' . "\n";
 
@@ -1190,7 +1193,7 @@ function site_seite_rendern(
     echo '<script src="assets/leaflet-1.9.4.js"></script>' . "\n";
     echo '<script src="assets/fm-karte.js?v=' . FM\Ui\Layout::assetVersion('fm-karte.js') . '"></script>' . "\n";
 
-    echo '<script src="assets/echarts-5.6.0.min.js"></script>' . "\n";
+    echo '<script src="assets/echarts-5.6.0.min.js?v=' . FM\Ui\Layout::assetVersion('echarts-5.6.0.min.js') . '"></script>' . "\n";
     echo '<script src="assets/fm-charts.js?v=' . FM\Ui\Layout::assetVersion('fm-charts.js') . '"></script>' . "\n";
 
     if ($tresorSichtbar && FM\Rollen::darf($user, 'betrachter_backup')) {

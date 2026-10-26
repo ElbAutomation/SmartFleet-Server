@@ -48,7 +48,7 @@ function ms_verlauf_seite_rendern(
     $msUrl   = 'miniserver.php?' . http_build_query(array('site' => $kontext['site_id'], 'msno' => $kontext['msno']));
     $titel   = FM\Lang::t($daten['label']) . ' - ' . $kontext['ms_name'];
 
-    $extraHead = '<script src="assets/echarts-5.6.0.min.js"></script>' . "\n"
+    $extraHead = '<script src="assets/echarts-5.6.0.min.js?v=' . FM\Ui\Layout::assetVersion('echarts-5.6.0.min.js') . '"></script>' . "\n"
         . '<script src="assets/fm-charts.js?v=' . FM\Ui\Layout::assetVersion('fm-charts.js') . '"></script>' . "\n";
 
     echo FM\Ui\Layout::head($titel, 'miniserver', $user, $extraHead, array(
@@ -135,8 +135,8 @@ function ms_verlauf_seite_rendern(
                 'einheit'     => $daten['einheit'],
                 'fein'        => $daten['fein'],
                 'grob'        => $daten['grob'],
-                'spanne_fein' => FM\Metrics::RETENTION[300] * 1000,
-                'spanne_grob' => FM\Metrics::RETENTION[3600] * 1000,
+                'spanne_fein' => (isset($daten['spanne'][300]) ? $daten['spanne'][300] : FM\Metrics::RETENTION[300]) * 1000,
+                'spanne_grob' => (isset($daten['spanne'][3600]) ? $daten['spanne'][3600] : FM\Metrics::RETENTION[3600]) * 1000,
             ), JSON_HEX_TAG | JSON_HEX_AMP) . '</script>' . "\n";
         echo '<script>' . "\n"
             . '(function () {' . "\n"
@@ -254,14 +254,17 @@ if (!defined('FM_UI_TESTMODUS')) {
     }
 
     $now = time();
+
+    $spanne = FM\Metrics::retentionFor($store->config($siteId), $cfg);
     $kontext = array(
         'site_id' => $siteId, 'site_name' => (string)$site['name'],
         'msno' => $msno, 'ms_name' => (string)$msDaten['name'],
     );
     $daten = array(
         'metrik_key' => $metrikKey, 'label' => $metrik['label'], 'einheit' => $metrik['einheit'],
-        'fein' => ms_verlauf_reihen_lesen($pdo, $siteId, $msno, $metrik['reihen'], 300, $now - FM\Metrics::RETENTION[300], $now, $scope),
-        'grob' => ms_verlauf_reihen_lesen($pdo, $siteId, $msno, $metrik['reihen'], 3600, $now - FM\Metrics::RETENTION[3600], $now, $scope),
+        'fein' => ms_verlauf_reihen_lesen($pdo, $siteId, $msno, $metrik['reihen'], 300, $now - $spanne[300], $now, $scope),
+        'grob' => ms_verlauf_reihen_lesen($pdo, $siteId, $msno, $metrik['reihen'], 3600, $now - $spanne[3600], $now, $scope),
+        'spanne' => $spanne,
     );
 
     $csrf = FM\Ui\Layout::csrfToken(isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '');

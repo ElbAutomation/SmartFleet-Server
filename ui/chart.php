@@ -70,7 +70,7 @@ function chart_wert_seite_rendern(
     $msUrl   = 'miniserver.php?' . http_build_query(array('site' => $kontext['site_id'], 'msno' => $kontext['msno'], 'tab' => 'charts'));
     $titel   = $daten['label'] . ' - ' . $kontext['ms_name'];
 
-    $extraHead = '<script src="assets/echarts-5.6.0.min.js"></script>' . "\n"
+    $extraHead = '<script src="assets/echarts-5.6.0.min.js?v=' . FM\Ui\Layout::assetVersion('echarts-5.6.0.min.js') . '"></script>' . "\n"
         . '<script src="assets/fm-charts.js?v=' . FM\Ui\Layout::assetVersion('fm-charts.js') . '"></script>' . "\n";
 
     echo FM\Ui\Layout::head($titel, 'miniserver', $user, $extraHead, array(

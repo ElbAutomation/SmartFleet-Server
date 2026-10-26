@@ -25,7 +25,7 @@ final class DashboardListe
         'lizenz_begrenzt', 'lizenz_voll', 'lizenz_unbegrenzt',
     );
 
-    public static function rendern(string $siteId, ?int $msno, string $csrf, bool $darfAendern): string
+    public static function rendern(string $siteId, ?int $msno, string $csrf, bool $darfAendern, bool $freigabeModal = true): string
     {
         $texte = array();
         foreach (self::TEXTE as $k) {
@@ -74,7 +74,7 @@ final class DashboardListe
 
         $html .= '</div>' . "\n";
 
-        if ($darfAendern) {
+        if ($darfAendern && $freigabeModal) {
             $html .= FreigabeModal::html($csrf);
             $html .= '<script src="assets/freigabe.js?v=' . Layout::assetVersion('freigabe.js') . '"></script>' . "\n";
         }

@@ -1160,6 +1160,7 @@ function ms_geraet_seite_rendern(
     }
     echo '</div>' . "\n";
 
+    $freigabeModalDa = false;
     foreach (array_keys($reiter) as $key) {
 
         if ($key === 'tresor' && !($tresorSichtbar && FM\Rollen::darf($user, 'betrachter_backup'))) {
@@ -1247,23 +1248,25 @@ function ms_geraet_seite_rendern(
             require_once __DIR__ . '/../lib/Ui/DashboardListe.php';
 
             echo FM\Ui\DashboardListe::rendern(
-                (string)$geraet['site_id'], (int)$geraet['msno'], $csrf, FM\Rollen::darf($user, 'administrator')
+                (string)$geraet['site_id'], (int)$geraet['msno'], $csrf, FM\Rollen::darf($user, 'administrator'), !$freigabeModalDa
             );
+            $freigabeModalDa = $freigabeModalDa || FM\Rollen::darf($user, 'administrator');
         } elseif ($key === 'systemschema' && !$schemaErlaubt) {
 
             echo FM\Ui\Layout::funktionHinweise(false, true, 'betrachter', 'lizenz.nicht_freigeschaltet');
         } elseif ($key === 'systemschema') {
             require_once __DIR__ . '/../lib/Ui/SchemaListe.php';
             echo FM\Ui\SchemaListe::rendern(
-                (string)$geraet['site_id'], (int)$geraet['msno'], $csrf, FM\Rollen::darf($user, 'administrator')
+                (string)$geraet['site_id'], (int)$geraet['msno'], $csrf, FM\Rollen::darf($user, 'administrator'), !$freigabeModalDa
             );
+            $freigabeModalDa = $freigabeModalDa || FM\Rollen::darf($user, 'administrator');
         }
         echo '</div>' . "\n";
     }
 
     echo '</div>' . "\n";
 
-    echo '<script src="assets/echarts-5.6.0.min.js"></script>' . "\n";
+    echo '<script src="assets/echarts-5.6.0.min.js?v=' . FM\Ui\Layout::assetVersion('echarts-5.6.0.min.js') . '"></script>' . "\n";
     echo '<script src="assets/fm-charts.js?v=' . FM\Ui\Layout::assetVersion('fm-charts.js') . '"></script>' . "\n";
 
     if (FM\Rollen::darf($user, 'administrator') && $projektErlaubt && $projektEigeneErlaubt) {

@@ -208,7 +208,7 @@ function share_seite_rendern(string $partnerName, string $siteName, array $zeile
     echo '<meta name="robots" content="noindex, nofollow">' . "\n";
     echo '<title>' . FM\Ui\Layout::esc($titel) . ' - SmartFleet</title>' . "\n";
     echo '<link rel="stylesheet" href="ui/assets/fm.css?v=' . FM\Ui\Layout::assetVersion('fm.css') . '">' . "\n";
-    echo '<script src="ui/assets/echarts-5.6.0.min.js"></script>' . "\n";
+    echo '<script src="ui/assets/echarts-5.6.0.min.js?v=' . FM\Ui\Layout::assetVersion('echarts-5.6.0.min.js') . '"></script>' . "\n";
     echo '<script src="ui/assets/fm-charts.js?v=' . FM\Ui\Layout::assetVersion('fm-charts.js') . '"></script>' . "\n";
     echo "</head>\n<body" . share_body_attr(isset($zeile['theme']) ? (string)$zeile['theme'] : null) . ">\n";
 

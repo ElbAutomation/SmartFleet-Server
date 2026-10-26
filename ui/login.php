@@ -541,7 +541,7 @@ function login_seite_ausgeben(array $ergebnis, array $post, string $formAction =
     echo '<meta name="viewport" content="width=device-width, initial-scale=1">' . "\n";
     echo FM\Ui\Layout::faviconLink();
     echo '<title>' . FM\Ui\Layout::esc(FM\Lang::t('login.titel')) . '</title>' . "\n";
-    echo '<link rel="stylesheet" href="assets/fm.css">' . "\n";
+    echo '<link rel="stylesheet" href="assets/fm.css?v=' . FM\Ui\Layout::assetVersion('fm.css') . '">' . "\n";
     echo "</head>\n<body>\n";
     echo '<main class="fm-main fm-main-login">' . "\n";
 
