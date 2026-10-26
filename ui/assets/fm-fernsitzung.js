@@ -285,7 +285,7 @@
     } else if (endet === 'neustart' || (zustand && zustand.ende === 'neustart')) {
       h = kasten(T('fs_neustart'), T('fs_neustart_text'), false);
     } else {
-      var grund = zustand && zustand.ende && zustand.ende !== 'manuell' && zustand.ende_text ? zustand.ende_text + ' ' : '';
+      var grund = zustand && zustand.ende && zustand.ende !== 'manuell' && zustand.ende_text ? zustand.ende_text + '. ' : '';
       h = kasten(T('fs_ende'), grund + T('fs_ende_hinweis'), false);
     }
     inhalt.innerHTML = h;

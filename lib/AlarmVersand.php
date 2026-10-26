@@ -15,6 +15,7 @@ require_once __DIR__ . '/AlarmRegel.php';
 require_once __DIR__ . '/AlarmPruefung.php';
 require_once __DIR__ . '/Audit.php';
 require_once __DIR__ . '/Chart.php';
+require_once __DIR__ . '/Store.php';
 require_once __DIR__ . '/Events.php';
 require_once __DIR__ . '/Lang.php';
 require_once __DIR__ . '/Lizenz.php';
@@ -219,11 +220,14 @@ final class AlarmVersand
         $ids = array_keys($sites);
         $in = implode(',', array_fill(0, count($ids), '?'));
         $aus = array('site' => array(), 'lb' => array(), 'ms' => array());
-        $st = $pdo->prepare('SELECT * FROM fm_site WHERE id IN (' . $in . ')');
-        $st->execute($ids);
-        foreach ($st->fetchAll() as $r) {
-            $aus['site'][(string)$r['id']] = (string)$r['name'];
-            $aus['lb'][(string)$r['id']] = \FM\Ui\Miniservers::loxberryName($r);
+
+        $store = new Store($pdo);
+        foreach ($ids as $id) {
+            $r = $store->siteById((string)$id);
+            if (count($r) > 0) {
+                $aus['site'][(string)$id] = (string)$r['name'];
+                $aus['lb'][(string)$id] = \FM\Ui\Miniservers::loxberryName($r);
+            }
         }
         $st = $pdo->prepare("SELECT site_id, msno, COALESCE(NULLIF(display_name, ''), name) AS name FROM fm_miniserver WHERE site_id IN (" . $in . ')');
         $st->execute($ids);

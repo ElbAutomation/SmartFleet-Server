@@ -182,6 +182,15 @@ p{margin:0 0 14px}
 table.pruef{border-collapse:collapse;width:100%;font-size:14.5px}
 table.pruef td{padding:7px 10px 7px 0;border-bottom:1px solid var(--rahmen);vertical-align:top}
 table.pruef tr:last-child td{border-bottom:none}
+@media (min-width:560px){table.pruef td:first-child{white-space:nowrap;padding-right:24px}}
+@media (max-width:559px){
+  table.pruef tr{display:flex;flex-wrap:wrap;column-gap:12px;border-bottom:1px solid var(--rahmen)}
+  table.pruef tr:last-child{border-bottom:none}
+  table.pruef td{border-bottom:none;padding:7px 0}
+  table.pruef td:first-child{flex:1 1 auto;min-width:0}
+  table.pruef td:nth-child(3){flex:1 1 100%;padding-top:0}
+  table.pruef td:nth-child(3):empty{display:none}
+}
 .ja{color:var(--gruen);font-weight:600;white-space:nowrap}
 .nein{color:var(--rot);font-weight:600;white-space:nowrap}
 label{display:block;font-weight:600;font-size:14.5px;margin:16px 0 5px}
@@ -193,7 +202,7 @@ input[type=text],input[type=password],input[type=email],textarea,select{
 .fm-radio{display:inline-flex;align-items:center;gap:7px;font-weight:400;margin:0}
 .fm-radio input{width:auto}
 button{margin-top:26px;padding:11px 22px;border:none;border-radius:8px;
-       background:var(--schwarz);color:#fff;font-size:15px;font-weight:600;cursor:pointer}
+       background:var(--schwarz);color:#fff;font-size:15px;font-weight:600}
 button:disabled{opacity:.45}
 .fehler{background:#fdecea;border:1px solid #f3c0b8;border-radius:10px;padding:14px 18px;
         margin-bottom:18px;color:#7c2b1c}
