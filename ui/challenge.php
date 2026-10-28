@@ -17,6 +17,7 @@ foreach (array('Config', 'Db', 'B64', 'Auth', 'Session', 'Store', 'Rollen', 'Cha
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
+require_once __DIR__ . '/../lib/Ui/Anfrage.php';
 
 function challenge_entscheiden(PDO $pdo, array $chk, array $wer, string $siteId, int $now): array
 {
@@ -52,22 +53,11 @@ if (!defined('FM_CHALLENGE_TESTMODUS')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
 
-    $sid = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
+    $sid = FM\Ui\Layout::sid();
     $now = time();
     $chk = FM\Session::check($pdo, $sid, $now);
 
-    $wer = array();
-    if (!empty($chk['ok']) && !empty($chk['user_id'])) {
-        $user = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$chk['user_id']), $pdo);
-        if (!empty($user)) {
-            $wer = array(
-                'id'          => (int)$user['id'],
-                'email'       => (string)$user['email'],
-                'rolle'       => isset($user['rolle']) ? (string)$user['rolle'] : '',
-                'rolle_modus' => isset($user['rolle_modus']) && is_string($user['rolle_modus']) ? $user['rolle_modus'] : 'global',
-            );
-        }
-    }
+    $wer = FM\Ui\Anfrage::wer($pdo, $chk);
 
     $siteId = isset($_GET['site']) ? (string)$_GET['site'] : '';
     $erg    = challenge_entscheiden($pdo, $chk, $wer, $siteId, $now);

@@ -169,6 +169,10 @@ function dashboard_raster_rendern(
     echo '<script src="' . $assetPraefix . 'assets/echarts-5.6.0.min.js?v=' . FM\Ui\Layout::assetVersion('echarts-5.6.0.min.js') . '"></script>' . "\n";
     echo '<script src="' . $assetPraefix . 'assets/fm-charts.js?v=' . FM\Ui\Layout::assetVersion('fm-charts.js') . '"></script>' . "\n";
     echo '<script src="' . $assetPraefix . 'assets/gridstack-12.4.0.min.js?v=' . FM\Ui\Layout::assetVersion('gridstack-12.4.0.min.js') . '"></script>' . "\n";
+    if ($share) {
+
+        echo '<script src="' . $assetPraefix . 'assets/fm-api.js?v=' . FM\Ui\Layout::assetVersion('fm-api.js') . '"></script>' . "\n";
+    }
     if ($darfAendern) {
 
         echo '<script src="' . $assetPraefix . 'assets/freigabe.js?v=' . FM\Ui\Layout::assetVersion('freigabe.js') . '"></script>' . "\n";
@@ -232,7 +236,7 @@ if (!defined('FM_UI_TESTMODUS')) {
     $now    = time();
 
     $gelesen = FM\Ui\DashboardApi::entscheiden(
-        $pdo, $session, $user, $siteId, 'lesen', array('id' => $dashId), $now, null, null, null, $cfg
+        $pdo, $session, $user, $siteId, 'seite', array('id' => $dashId), $now, null, null, null, $cfg
     );
     if (!$gelesen['ok']) {
         $lizenz = ($gelesen['code'] === 'lizenz');
@@ -244,13 +248,7 @@ if (!defined('FM_UI_TESTMODUS')) {
         exit;
     }
     $dash = $gelesen['data']['dashboard'];
-
-    $werte = FM\Ui\DashboardApi::entscheiden(
-        $pdo, $session, $user, $siteId, 'daten', array('id' => $dashId), $now, null, null, null, $cfg
-    );
-
     $store  = new FM\Store($pdo);
-    $site   = $store->siteById($siteId);
     $msName = '';
     if ($dash['msno'] !== null) {
         foreach ($store->miniservers($siteId) as $m) {
@@ -262,7 +260,7 @@ if (!defined('FM_UI_TESTMODUS')) {
     }
     $kontext = array(
         'site_id'   => $siteId,
-        'site_name' => empty($site) ? '' : (string)$site['name'],
+        'site_name' => $gelesen['data']['site_name'],
         'msno'      => $dash['msno'],
         'ms_name'   => $msName,
     );
@@ -273,9 +271,9 @@ if (!defined('FM_UI_TESTMODUS')) {
 
     dashboard_seite_rendern(
         $kontext, $dash, $gelesen['data']['kacheln'],
-        $werte['ok'] ? $werte['data']['kacheln'] : array(),
+        $gelesen['data']['werte'],
         $user, $darfAendern,
-        FM\Ui\Layout::csrfToken(isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : ''),
+        FM\Ui\Layout::csrfToken(FM\Ui\Layout::sid()),
         $kontoFlash, $remoteSupport, $securityCfg, $freigabeAktiv
     );
     exit;

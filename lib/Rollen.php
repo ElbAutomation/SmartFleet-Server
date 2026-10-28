@@ -85,10 +85,10 @@ final class Rollen
         return $rolle;
     }
 
-    public static function klammereNutzer(array $user, PDO $pdo): array
+    public static function klammereNutzer(array $user, PDO $pdo, ?string $stufe = null): array
     {
         if (isset($user['rolle']) && is_string($user['rolle'])) {
-            $user['rolle'] = self::rolleFuerStufe($user['rolle'], Lizenz::stufeDesPartners($pdo));
+            $user['rolle'] = self::rolleFuerStufe($user['rolle'], $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo));
         }
         return $user;
     }
@@ -116,6 +116,42 @@ final class Rollen
             $out[(string)$row['site_id']] = (string)$row['rolle'];
         }
         return $out;
+    }
+
+    public static function standorteVieler(array $users, PDO $pdo, ?string $stufe = null): array
+    {
+        $aus = array();
+        $ids = array();
+        foreach ($users as $k => $user) {
+            $modus = (isset($user['rolle_modus']) && is_string($user['rolle_modus'])) ? $user['rolle_modus'] : 'global';
+            if (self::istInhaber($user) || $modus !== 'pro_standort') {
+                $aus[$k] = null;
+                continue;
+            }
+            $aus[$k] = array();
+            $userId = (isset($user['id']) && is_numeric($user['id'])) ? (int)$user['id'] : 0;
+            if ($userId > 0) {
+                $ids[$k] = $userId;
+            }
+        }
+        if (count($ids) === 0) {
+            return $aus;
+        }
+        if (!Lizenz::hat($stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo), self::LIZENZ_FEATURE)) {
+            return $aus;
+        }
+        $eindeutig = array_values(array_unique($ids));
+        $st = $pdo->prepare('SELECT puser_id, site_id, rolle FROM fm_puser_site_rolle WHERE puser_id IN ('
+            . implode(',', array_fill(0, count($eindeutig), '?')) . ')');
+        $st->execute($eindeutig);
+        $je = array();
+        foreach ($st->fetchAll() as $row) {
+            $je[(int)$row['puser_id']][(string)$row['site_id']] = (string)$row['rolle'];
+        }
+        foreach ($ids as $k => $userId) {
+            $aus[$k] = isset($je[$userId]) ? $je[$userId] : array();
+        }
+        return $aus;
     }
 
     public static function rolleAmStandort(array $user, string $siteId, PDO $pdo): string

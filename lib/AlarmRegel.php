@@ -465,9 +465,9 @@ final class AlarmRegel
         $pdo->prepare('DELETE FROM fm_alarm_regel WHERE id = ?')->execute(array($id));
     }
 
-    public static function vorgaben(PDO $pdo, string $siteId): array
+    public static function vorgaben(PDO $pdo, string $siteId, ?array $cfg = null): array
     {
-        $cfg = (new Store($pdo))->config($siteId);
+        $cfg = $cfg !== null ? $cfg : (new Store($pdo))->config($siteId);
         $d = isset($cfg[self::VORGABE_DAUER]) && in_array((int)$cfg[self::VORGABE_DAUER], AlarmLogik::DAUERN, true)
             ? (int)$cfg[self::VORGABE_DAUER] : AlarmLogik::DAUER_VORGABE_S;
         $e = isset($cfg[self::VORGABE_ERINNERN]) && in_array((int)$cfg[self::VORGABE_ERINNERN], AlarmLogik::ERINNERUNGEN, true)

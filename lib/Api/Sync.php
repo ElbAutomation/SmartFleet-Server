@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace FM\Api;
 
+require_once __DIR__ . '/../Meta.php';
 require_once __DIR__ . '/../Lizenz.php';
 require_once __DIR__ . '/../AlarmPruefung.php';
 require_once __DIR__ . '/../AlarmLauf.php';
@@ -24,6 +25,7 @@ require_once __DIR__ . '/../Nummern.php';
 require_once __DIR__ . '/../Uebersetzung.php';
 require_once __DIR__ . '/../GeraeteUpdate.php';
 require_once __DIR__ . '/../Fernwartung.php';
+require_once __DIR__ . '/../AssetCache.php';
 
 use FM\AlarmLauf;
 use FM\AlarmPruefung;
@@ -41,8 +43,10 @@ use FM\ElementAnalyse;
 use FM\ElementkatalogUpdate;
 use FM\Events;
 use FM\Lizenz;
+use FM\Meta;
 use FM\UpdatePlaner;
 use FM\Metrics;
+use FM\AssetCache;
 use FM\Projekt;
 use FM\ProjektAblage;
 use FM\ProjektCustom;
@@ -78,11 +82,21 @@ final class Sync
 
     const ALARM_BUDGET = 1.0;
 
+    const SYNC_FRIST = 15.0;
+    const ALARM_MIN_REST = 3.0;
+
+    const INGEST_BIS = 6.0;
+
     const META_ALARM_LAST_RUN = 'alarm_last_run';
 
     const ALARM_MIN_INTERVAL_S = 60;
 
     const META_ABLAGE_LAST_RUN = 'ablage_aufraeumen_last_run';
+
+    const META_HAUSMEISTER = 'hausmeister_last_run';
+
+    const META_ASSET_CACHE = 'asset_cache_last_run';
+    const HAUSMEISTER_INTERVAL_S = 60;
     const ABLAGE_INTERVAL_S = 3600;
 
     public static function handle(array $req, array $cfg, PDO $pdo): array
@@ -110,20 +124,30 @@ final class Sync
             return array('status' => 400, 'data' => array('error' => 'bad_json'));
         }
 
+        $geraet['_msno'] = Nummern::geraetMsno($pdo, (string)$geraet['id']);
         $in = Uebersetzung::eingang($pdo, $geraet, $in, $now);
+
+        $geraet['_rueck'] = Nummern::rueckKarte($pdo, $geraet);
 
         $seq = isset($in['seq']) ? (int)$in['seq'] : 0;
         $store->touchDevice((string)$geraet['id'], $now, $seq);
 
         $ingest = array('live' => 0, 'hist' => 0, 'skipped' => 0, 'records' => 0);
+
+        $siteCfg = $store->config($siteId);
         if (isset($in['samples']) && is_array($in['samples'])) {
-            $ingest = Metrics::ingest($pdo, $siteId, $in['samples'], $now);
+            $ingest = Metrics::ingest($pdo, $siteId, $in['samples'], $now, $siteCfg, $pollStart + self::INGEST_BIS);
         }
 
+        try {
+            $stufe = Lizenz::stufeDesPartners($pdo);
+        } catch (\Throwable $e) {
+            $stufe = '';
+        }
         $chartAuswahl = null;
         $chartAnforderungen = null;
         try {
-            $chartAuswahl = Chart::syncSchritt($pdo, $siteId, $in, (int)$ingest['records'], $now, Lizenz::stufeDesPartners($pdo));
+            $chartAuswahl = Chart::syncSchritt($pdo, $siteId, $in, (int)$ingest['records'], $now, $stufe);
         } catch (\Throwable $e) {
             error_log('FM Sync: Charts uebersprungen: ' . $e->getMessage());
             $chartAuswahl = null;
@@ -143,15 +167,15 @@ final class Sync
         $tresorVoll = false;
         try {
 
-            $tresorVoll = self::$tresorVoll !== null ? (bool)self::$tresorVoll : Lizenz::hat(Lizenz::stufeDesPartners($pdo), 'tresor');
+            $tresorVoll = self::$tresorVoll !== null ? (bool)self::$tresorVoll : Lizenz::hat($stufe, 'tresor');
             if (!empty($in['vault_widerruf'])) {
 
                 if (count($store->geraete($siteId)) <= 1) {
                     Vault::eintraegeLoeschen($pdo, $siteId);
                 } else {
-                    $gNr = Nummern::geraetMsno($pdo, (string)$geraet['id']);
+                    $gNr = $geraet['_msno'];
                     $schl = array($gNr === 0 ? 'tunnel' : 'tunnel' . $gNr);
-                    foreach (array_keys(Nummern::rueckKarte($pdo, $geraet)) as $m) {
+                    foreach (array_keys($geraet['_rueck']) as $m) {
                         $schl[] = 'ms' . $m;
                     }
                     Vault::eintraegeLoeschenFuer($pdo, $siteId, $schl);
@@ -162,8 +186,10 @@ final class Sync
             }
 
             $siegelt = !empty($in['backup_siegel']);
-            $vaultInfo = ($tresorVoll || $siegelt) ? Vault::oeffentlich($pdo, $siteId) : null;
-            Vault::meldungenImSync($pdo, $siteId, $now);
+
+            $tresorZeile = Vault::fuerSync($pdo, $siteId);
+            $vaultInfo = ($tresorVoll || $siegelt) && $tresorZeile !== null ? $tresorZeile[0] : null;
+            Vault::meldungenImSync($pdo, $siteId, $now, $tresorZeile === null ? null : $tresorZeile[1], true);
         } catch (\Throwable $e) {
             error_log('FM Sync: Tresor uebersprungen: ' . $e->getMessage());
             $vaultOk = array();
@@ -241,22 +267,26 @@ final class Sync
             }
 
             $geraetId = (string)$geraet['id'];
-            if ($lbName !== null) {
+            $alt = function (string $k) use ($geraet): ?string {
+                return isset($geraet[$k]) && $geraet[$k] !== null ? (string)$geraet[$k] : null;
+            };
+            if ($lbName !== null && $lbName !== $alt('name_sync')) {
                 $store->updateLoxberryName($geraetId, $lbName);
             }
-            if ($lbVersion !== null) {
+            if ($lbVersion !== null && $lbVersion !== $alt('version')) {
                 $store->updateLoxberryVersion($geraetId, $lbVersion);
             }
             if ($lbId !== null) {
                 $store->updateLoxberryId($geraetId, $lbId);
             }
-            if ($lbChip !== null) {
+            if ($lbChip !== null && $lbChip !== $alt('chip')) {
                 $store->setAgentChip($geraetId, $lbChip);
             }
-            if ($agentVersion !== null) {
+            if ($agentVersion !== null && $agentVersion !== $alt('agent_version')) {
                 $store->setAgentVersion($geraetId, $agentVersion);
             }
-            if ($updGemeldet) {
+            if ($updGemeldet && ($updVerfuegbar !== $alt('update_verfuegbar')
+                || ($updStufe === null ? null : (string)$updStufe) !== $alt('update_stufe'))) {
                 $store->setUpdateMeldung($geraetId, $updVerfuegbar, $updStufe);
             }
         }
@@ -279,7 +309,7 @@ final class Sync
             }
         }
 
-        $store->herrenloseJobsUebernehmen((string)$geraet['id']);
+        $store->herrenloseJobsUebernehmen((string)$geraet['id'], $siteId);
         $jobs = $store->queuedJobs((string)$geraet['id'], self::JOB_LIMIT);
         $zustellung = Uebersetzung::auftraege($pdo, $geraet, $jobs);
         $store->jobsVerwerfen($zustellung['verwerfen'], 'Miniserver wird nicht mehr von diesem Gateway übertragen', $now);
@@ -288,12 +318,20 @@ final class Sync
             $store->markDelivered(array_column($jobs, 'id'), $now);
         }
 
-        $store->pruneNonces($now - self::NONCE_TTL);
         try {
-            Metrics::rollup($pdo, $now, microtime(true) + self::ROLLUP_BUDGET);
-            Metrics::prune($pdo, $now, microtime(true) + self::PRUNE_BUDGET, $cfg);
+            $hausmeister = Meta::riegel($pdo, self::META_HAUSMEISTER, $now, self::HAUSMEISTER_INTERVAL_S);
+            if ($hausmeister) {
+                $store->pruneNonces($now - self::NONCE_TTL);
+            }
+            $frist = function (float $budget) use ($pollStart): float {
+                return min(microtime(true) + $budget, $pollStart + self::SYNC_FRIST);
+            };
+            Metrics::rollup($pdo, $now, $frist(self::ROLLUP_BUDGET));
+            if ($hausmeister) {
+                Metrics::prune($pdo, $now, $frist(self::PRUNE_BUDGET), $cfg);
+            }
             try {
-                Chart::hintergrund($pdo, $now, $cfg, Lizenz::stufeDesPartners($pdo));
+                Chart::hintergrund($pdo, $now, $cfg, $stufe, Lizenz::STANDARD_PFAD, null, $pollStart + self::SYNC_FRIST);
             } catch (Throwable $e) {
                 error_log('fm sync: Chart-Hintergrundarbeit fehlgeschlagen: ' . $e->getMessage());
             }
@@ -303,33 +341,52 @@ final class Sync
 
                 Fernwartung::nachIngest($pdo, $siteId, $in['events'], $now);
             }
-            $meldungenTage = Events::keepDaysFor($store->config($siteId), $cfg);
-            Events::prune($pdo, $siteId, $meldungenTage, $now, microtime(true) + self::EVENTS_PRUNE_BUDGET);
+            $meldungenTage = Events::keepDaysFor($siteCfg, $cfg);
+            Events::prune($pdo, $siteId, $meldungenTage, $now, $frist(self::EVENTS_PRUNE_BUDGET));
 
-            $store->pruneJobs($siteId, $meldungenTage, $now, microtime(true) + self::EVENTS_PRUNE_BUDGET);
+            $store->pruneJobs($siteId, $meldungenTage, $now, $frist(self::EVENTS_PRUNE_BUDGET));
 
-            Session::prune($pdo, $now);
+            if ($hausmeister) {
+                Session::prune($pdo, $now);
+            }
 
-            Auth::pruneTries($pdo, $now);
+            if ($hausmeister) {
+                Auth::pruneTries($pdo, $now);
+            }
 
-            Audit::prune($pdo, Audit::RETENTION_DAYS, $now);
+            if ($hausmeister) {
+                Audit::prune($pdo, Audit::RETENTION_DAYS, $now);
+            }
 
-            Challenge::prune($pdo, $now);
+            if ($hausmeister) {
+                Challenge::prune($pdo, $now);
+            }
 
-            if (self::alarmlaufErlaubt($pdo, $now)) {
+            $alarmRest = $pollStart + self::SYNC_FRIST - microtime(true);
+            if ($alarmRest >= self::ALARM_MIN_REST && self::alarmlaufErlaubt($pdo, $now)) {
                 $alarmStart = microtime(true);
 
                 $fleetRows = Fleet::rows($pdo, $now);
                 AlarmPruefung::laufen($pdo, $now, $fleetRows);
-                if (Lizenz::hat(Lizenz::stufeDesPartners($pdo), 'alarme')) {
-                    AlarmVersand::senden($pdo, AlarmLauf::laufen($pdo, $now, $fleetRows), $cfg, $now);
+
+                $versandDauer = 0.0;
+                if (Lizenz::hat($stufe, 'alarme')) {
+                    $ereignisse = AlarmLauf::laufen($pdo, $now, $fleetRows, min(AlarmLauf::BUDGET_S, $alarmRest));
+                    $alarmDauer = microtime(true) - $alarmStart;
+                    $versandStart = microtime(true);
+                    AlarmVersand::senden($pdo, $ereignisse, $cfg, $now);
+                    $versandDauer = microtime(true) - $versandStart;
                 } else {
                     AlarmLauf::cursorNachziehen($pdo, $now);
+                    $alarmDauer = microtime(true) - $alarmStart;
                 }
-                $alarmDauer = microtime(true) - $alarmStart;
                 if ($alarmDauer > self::ALARM_BUDGET) {
-                    error_log('fm sync: Alarmlauf ' . round($alarmDauer, 3)
+                    error_log('fm sync: Alarmlauf (Auswertung) ' . round($alarmDauer, 3)
                         . 's - ueber dem Budget von ' . self::ALARM_BUDGET . 's');
+                }
+                if ($versandDauer > AlarmVersand::BUDGET_S) {
+                    error_log('fm sync: Alarmversand ' . round($versandDauer, 3)
+                        . 's - ueber dem Budget von ' . AlarmVersand::BUDGET_S . 's');
                 }
             }
         } catch (Throwable $e) {
@@ -340,7 +397,7 @@ final class Sync
         try {
             if (microtime(true) - $pollStart < self::ELEMENTE_START_BIS
                 && ElementkatalogUpdate::aktiv($cfg)
-                && Chart::erlaubt(Lizenz::stufeDesPartners($pdo))
+                && Chart::erlaubt($stufe)
                 && ElementkatalogUpdate::faellig($pdo, $now)) {
                 ElementkatalogUpdate::pruefen($pdo, $cfg, $now);
             }
@@ -356,7 +413,7 @@ final class Sync
 
         $elementPruefung = null;
         try {
-            if (Chart::erlaubt(Lizenz::stufeDesPartners($pdo))) {
+            if (Chart::erlaubt($stufe)) {
                 if (isset($in['samples']) && is_array($in['samples'])) {
                     ElementAnalyse::ausSamples($pdo, $cfg, $siteId, $in['samples'], $now);
                 }
@@ -365,7 +422,7 @@ final class Sync
                 }
 
                 $nurMs = count($store->geraete($siteId)) > 1
-                    ? array_keys(Nummern::rueckKarte($pdo, $geraet)) : null;
+                    ? array_keys($geraet['_rueck']) : null;
                 $elementPruefung = ElementAnalyse::fuerAgent($pdo, $cfg, $siteId, $now, ElementAnalyse::AGENT_MAX, $nurMs);
             }
         } catch (Throwable $e) {
@@ -383,15 +440,25 @@ final class Sync
 
         try {
             if (isset($cfg['storage_dir']) && is_string($cfg['storage_dir']) && $cfg['storage_dir'] !== ''
-                && self::riegel($pdo, self::META_ABLAGE_LAST_RUN, $now, self::ABLAGE_INTERVAL_S)) {
+                && Meta::riegel($pdo, self::META_ABLAGE_LAST_RUN, $now, self::ABLAGE_INTERVAL_S)) {
                 require_once __DIR__ . '/../ProjektCustom.php';
                 $bsAblage = new BackupStore($cfg['storage_dir']);
                 Projekt::sweep($pdo, $bsAblage, $now);
                 ProjektCustom::sweep($pdo, $bsAblage, $now);
                 Backup::sweep($pdo, $bsAblage, $now);
+                $bsAblage->waisenRaeumen($pdo, $now, microtime(true) + 1.0);
             }
         } catch (Throwable $e) {
             error_log('fm sync: Ablage aufraeumen uebersprungen: ' . $e->getMessage());
+        }
+
+        try {
+            if ($pollStart + self::SYNC_FRIST - microtime(true) >= 5.0
+                && Meta::riegel($pdo, self::META_ASSET_CACHE, $now, AssetCache::PRUEF_ABSTAND)) {
+                AssetCache::pruefen($cfg);
+            }
+        } catch (Throwable $e) {
+            error_log('fm sync: Asset-Cache-Pruefung uebersprungen: ' . $e->getMessage());
         }
 
         $desired = $store->desired($siteId);
@@ -460,21 +527,7 @@ final class Sync
 
     private static function alarmlaufErlaubt(PDO $pdo, int $now): bool
     {
-        return self::riegel($pdo, self::META_ALARM_LAST_RUN, $now, self::ALARM_MIN_INTERVAL_S);
-    }
-
-    private static function riegel(PDO $pdo, string $k, int $now, int $abstand): bool
-    {
-
-        $pdo->prepare('INSERT IGNORE INTO fm_meta (k, v) VALUES (?, ?)')
-            ->execute(array($k, '0'));
-
-        $st = $pdo->prepare(
-            'UPDATE fm_meta SET v = ? WHERE k = ? AND CAST(v AS SIGNED) <= ?'
-        );
-        $st->execute(array((string)$now, $k, $now - $abstand));
-
-        return $st->rowCount() === 1;
+        return Meta::riegel($pdo, self::META_ALARM_LAST_RUN, $now, self::ALARM_MIN_INTERVAL_S);
     }
 
     private static function relativerWebpfad(string $backupDir): ?string

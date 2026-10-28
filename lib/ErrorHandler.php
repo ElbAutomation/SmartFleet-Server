@@ -27,6 +27,23 @@ final class ErrorHandler
 
         set_exception_handler(array(__CLASS__, 'onException'));
         register_shutdown_function(array(__CLASS__, 'onShutdown'));
+        spl_autoload_register(array(__CLASS__, 'autoload'));
+    }
+
+    public static function autoload(string $klasse): void
+    {
+        if (strpos($klasse, 'FM\\') !== 0 || strpos($klasse, 'FM\\Update\\') === 0 || $klasse === 'FM\\Umschlag') {
+            return;
+        }
+        $rel = str_replace('\\', '/', substr($klasse, 3));
+        if (preg_match('#\A[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*\z#', $rel) !== 1) {
+            return;
+        }
+        $datei = __DIR__ . '/' . $rel . '.php';
+        if (is_file($datei)) {
+            error_log('fm autoload: ' . $klasse . ' ohne require_once geladen');
+            require_once $datei;
+        }
     }
 
     public static function onException(\Throwable $e): void

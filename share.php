@@ -340,7 +340,7 @@ if (!defined('FM_SHARE_TESTMODUS')) {
     FM\ChartFreigabe::abgelaufeneLoeschen($pdo, $now);
 
     $token = isset($_GET['t']) ? (string)$_GET['t'] : '';
-    $sid = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
+    $sid = FM\Ui\Layout::sid();
     $chk = FM\Session::check($pdo, $sid, $now);
     $wer = array();
     $user = array();

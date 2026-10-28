@@ -12,7 +12,6 @@ use PDO;
 
 require_once __DIR__ . '/Lizenz.php';
 require_once __DIR__ . '/ChartFreigabe.php';
-require_once __DIR__ . '/SchemaIconKatalog.php';
 require_once __DIR__ . '/Lang.php';
 
 final class Schema
@@ -307,6 +306,8 @@ final class Schema
 
     public static function iconBekannt($name): bool
     {
+
+        require_once __DIR__ . '/SchemaIconKatalog.php';
         return is_string($name) && isset(SchemaIconKatalog::ICONS[$name]);
     }
 

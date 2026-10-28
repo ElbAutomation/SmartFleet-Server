@@ -37,8 +37,7 @@ final class Geraet
         if (count($g) === 0 || $g['state'] !== 'active') {
             return null;
         }
-        $site = $store->siteById((string)$g['site_id']);
-        if (count($site) === 0 || $site['state'] !== 'active') {
+        if ($store->siteState((string)$g['site_id']) !== 'active') {
             return null;
         }
         $pub = (string)$g['pub'];

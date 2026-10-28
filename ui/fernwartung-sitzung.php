@@ -65,7 +65,7 @@ if (!defined('FM_FERNSITZUNG_TESTMODUS')) {
     $siteId = isset($_GET['site']) && is_string($_GET['site']) ? $_GET['site'] : '';
     $msno = isset($_GET['msno']) && is_string($_GET['msno']) && ctype_digit($_GET['msno']) ? (int)$_GET['msno'] : 0;
     $e = fernsitzung_entscheiden($pdo, $wer, $siteId, $msno);
-    $sid = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
+    $sid = FM\Ui\Layout::sid();
 
     $esc = function (string $s): string { return FM\Ui\Layout::esc($s); };
     $t = function (string $k) use ($esc): string { return $esc(FM\Lang::t('fernwartung.' . $k)); };
@@ -105,6 +105,7 @@ if (!defined('FM_FERNSITZUNG_TESTMODUS')) {
         . '</div></div>' . "\n";
     echo '<iframe class="fm-fs-geraet" data-fs-geraet title="' . $esc($titel) . '" sandbox="allow-scripts" hidden></iframe>' . "\n";
     echo '</main>' . "\n"
+        . '<script src="assets/fm-api.js?v=' . FM\Ui\Layout::assetVersion('fm-api.js') . '"></script>' . "\n"
         . '<script src="assets/fm-tunnel.js?v=' . FM\Ui\Layout::assetVersion('fm-tunnel.js') . '"></script>' . "\n"
         . '<script src="assets/fm-fernbruecke.js?v=' . FM\Ui\Layout::assetVersion('fm-fernbruecke.js') . '"></script>' . "\n"
         . '<script src="assets/fm-fernsitzung.js?v=' . FM\Ui\Layout::assetVersion('fm-fernsitzung.js') . '"></script>' . "\n"

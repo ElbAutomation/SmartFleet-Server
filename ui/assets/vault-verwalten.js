@@ -1,11 +1,3 @@
-// Tresor verwalten (Reiter "Standort Management", nur Inhaber): Masterpasswort
-// neu setzen und Tresor loeschen. Beides gibt es nur hier, nicht mehr im
-// Reiter "Zugangsdaten" des Standorts.
-//
-// Das Masterpasswort verlaesst den Browser nie: das bisherige entsperrt den
-// Tresor lokal, das neue umhuellt den Schluesselbund lokal, der Server sieht
-// nur Chiffrate. Schluesselbund und Klartexte leben nur waehrend eines
-// Vorgangs im Speicher dieser Funktion.
 (function (global) {
   'use strict';
   var doc = global.document;
@@ -31,8 +23,6 @@
     staerkeTexte: { stark: L('staerke-stark'), schwach: L('staerke-schwach') }
   });
 
-  // Reiter Wartung: Stand des Tresors aus den Angaben am Schloss-Knopf.
-  // Die Zeit laeuft wie jede andere ueber data-utc-ts (fm.js).
   function standSetzen(k) {
     var e = modal.querySelector('[data-vv-wert="eintraege"]');
     var z = modal.querySelector('[data-vv-wert="zuletzt"]');
@@ -62,11 +52,11 @@
   }
 
   function api(aktion, daten) {
-    return global.fetch('vault.php', {
-      method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-      body: JSON.stringify({ site: siteId, aktion: aktion, daten: daten || {} })
-    }).then(function (r) { return r.json(); });
+
+    return global.FMApi.post('vault.php', { site: siteId, aktion: aktion, daten: daten || {} }, csrf).then(function (j) {
+      if (j.ohneAntwort) { throw new Error('antwort'); }
+      return j;
+    });
   }
 
   function fehlerText(err) {
@@ -76,8 +66,6 @@
     return L('fehler');
   }
 
-  // Bisheriges Passwort pruefen, alle Eintraege entschluesseln, neu
-  // umhuellen und mit dem neuen Verschluesselungsschluessel versiegeln.
   function passwortErneuern(alt, neu) {
     var V = global.FMVault, tresor = null, eintraege = [], ring = null;
     return api('lesen').then(function (r) {
@@ -152,8 +140,6 @@
     }).then(function () { knopfSenden.disabled = false; });
   });
 
-  // Passwoerter beim Client erneut anfordern (Auftrag vault_resend), nur Inhaber.
-  // Fehlt beim Tresor nur fuer Projektdateien (Lizenz ohne 'tresor').
   var anfordern = modal.querySelector('[data-vault-anfordern]');
   if (anfordern) anfordern.addEventListener('click', function () {
     anfordern.disabled = true;
@@ -171,12 +157,7 @@
     if (global.FMPopup) { global.FMPopup.loeschabfrageFuellen(loeschenModal, { name: namensZeile.textContent, zahlen: zahlen }); }
     loeschenModal.removeAttribute('hidden');
   });
-  // ---------------------------------------------------- Wiederherstellungscode
-  // Spec 2026-10-21-backup-tresor, 6. Popup #fm-vault-wh in zwei Arten:
-  // 'wiederherstellen' (Code + neues Masterpasswort, aus "Masterpasswort
-  // vergessen?") und 'neu' (Masterpasswort, Reiter Wartung). Beide enden mit
-  // einem neuen Code; der alte gilt danach nicht mehr. Code, Passwoerter und
-  // Schluesselbund bleiben im Browser.
+
   var wm = doc.getElementById('fm-vault-wh');
   if (wm) {
     var wmStatus = wm.querySelector('[data-vw-status]');
@@ -227,7 +208,7 @@
     var wmSchliessen = function () {
       wm.setAttribute('hidden', 'hidden');
       wmLeeren(); wmSchrittSetzen('');
-      // Masterpasswort neu oder Warnung im Systemstatus weg: Seite ohne Neuaufbau holen.
+
       if (wmErledigt) { if (global.FMSeite) { global.FMSeite.aktualisieren(); } else { global.location.reload(); } }
     };
     var wmFehlerText = function (err) {
@@ -239,8 +220,6 @@
       return WL('fehler');
     };
 
-    // Bund oeffnen (Code oder Masterpasswort), pruefen, neuen Code erzeugen,
-    // neu umhuellen und ablegen. Liefert den neuen Code.
     var wmAusfuehren = function () {
       var V = global.FMVault, quelle = null;
       var oeffnen = wmModus === 'wiederherstellen'
@@ -311,7 +290,7 @@
     var vergessen = modal.querySelector('[data-vault-vergessen]');
     if (vergessen) { vergessen.addEventListener('click', function (ev) {
         ev.preventDefault();
-        // Ohne Code (Tresor von vor dem Wiederherstellungscode) erst gar kein Formular.
+
         api('status').then(function (r) {
           if (r.ok && r.data && r.data.wh === false) { meldung(WL('kein-code'), true); return; }
           schliessen(); wmOeffnen('wiederherstellen');
@@ -326,7 +305,7 @@
     ja.disabled = true;
     api('entfernen').then(function (r) {
       if (!r.ok) { throw new Error(r.code || 'fehler'); }
-      // Ohne Neuaufbau der Seite (fm.js); die Popups sind danach zu.
+
       loeschenModal.setAttribute('hidden', 'hidden');
       modal.setAttribute('hidden', 'hidden');
       if (global.FMSeite) { global.FMSeite.aktualisieren(); } else { global.location.reload(); }

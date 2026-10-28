@@ -28,7 +28,7 @@ final class Layout
 
     const SID_COOKIE = 'fm_sid';
 
-    private static $updateHinweis = '';
+    private static $updatePdo = null;
 
     const THEME_COOKIE = 'fm_theme';
 
@@ -167,6 +167,8 @@ final class Layout
         $html .= self::faviconLink();
         $html .= '<title>' . self::esc($titel) . ' - SmartFleet</title>' . "\n";
         $html .= '<link rel="stylesheet" href="assets/fm.css?v=' . self::assetVersion('fm.css') . '">' . "\n";
+
+        $html .= '<script src="assets/fm-api.js?v=' . self::assetVersion('fm-api.js') . '"></script>' . "\n";
         $html .= '<script src="assets/fm.js?v=' . self::assetVersion('fm.js') . '" defer></script>' . "\n";
         $html .= '<script src="assets/popup.js?v=' . self::assetVersion('popup.js') . '" defer></script>' . "\n";
 
@@ -252,7 +254,7 @@ final class Layout
 
         $html .= '<main class="fm-main">' . "\n";
         if (!$ohneKopf) {
-            $html .= self::$updateHinweis;
+            $html .= self::updateHinweis($user);
         }
         if (!$ohneKopf && $kontoFlash !== null && !$kontoOffen) {
             $banner = self::kontoMsgBanner(isset($kontoFlash['msg']) ? (string)$kontoFlash['msg'] : '');
@@ -320,7 +322,7 @@ final class Layout
         }
         $istRemoteSupport = Auth::istRemoteSupport($email);
 
-        $sid  = isset($_COOKIE[self::SID_COOKIE]) ? (string)$_COOKIE[self::SID_COOKIE] : '';
+        $sid  = self::sid();
         $csrf = self::csrfToken($sid);
 
         $schritt = isset($flash['schritt']) ? (string)$flash['schritt'] : '';
@@ -571,6 +573,22 @@ final class Layout
         return $js;
     }
 
+    public static function nichtGefunden(PDO $pdo, array $cfg, array $user, string $art, ?array $kontoFlash, bool $zurueck = true): void
+    {
+        $site = $art === 'site';
+        $start = $site ? 'index.php' : 'miniserver.php';
+        http_response_code(404);
+        echo self::head(Lang::t($art . '.nicht_gefunden_titel'), $site ? 'fleet' : 'miniserver', $user, '', array(
+            array('label' => Lang::t($site ? 'nav.standorte' : 'nav.miniserver'), 'href' => $start),
+            array('label' => Lang::t($art . '.unbekannt')),
+        ), false, $kontoFlash, Auth::remoteSupportAktiv($pdo), \FM\SecurityConfig::loadEffective($pdo, $cfg));
+        echo '<div class="fm-card"><div class="fm-banner fm-banner-danger">' . self::esc(Lang::t($art . '.ist_unbekannt')) . '</div>'
+            . ($zurueck ? '<p><a href="' . $start . '">' . self::esc(Lang::t($art . '.zurueck_zur_uebersicht')) . '</a></p>' : '')
+            . '</div>' . "\n";
+        echo self::foot();
+        exit;
+    }
+
     public static function foot(): string
     {
         $html = '</main>' . "\n";
@@ -591,7 +609,7 @@ final class Layout
 
     public static function kontoFlashLesen(PDO $pdo): ?array
     {
-        $sid = isset($_COOKIE[self::SID_COOKIE]) ? (string)$_COOKIE[self::SID_COOKIE] : '';
+        $sid = self::sid();
         return Session::takeFlash($pdo, $sid);
     }
 
@@ -611,26 +629,44 @@ final class Layout
 
     public static function requireSession(PDO $pdo): array
     {
-        $sid = isset($_COOKIE[self::SID_COOKIE]) ? (string)$_COOKIE[self::SID_COOKIE] : '';
+        $sid = self::sid();
         $chk = Session::check($pdo, $sid, time());
         if (!self::sessionOk($chk)) {
             header('Location: login.php');
             exit;
         }
+        self::$updatePdo = $pdo;
+        return $chk;
+    }
 
+    private static function updateHinweis(array $user): string
+    {
+        if (self::$updatePdo === null || !isset($user['id'])) {
+            return '';
+        }
         try {
             require_once __DIR__ . '/UpdateHinweis.php';
-            self::$updateHinweis = UpdateHinweis::html($pdo, (int)$chk['user_id'],
-                isset($_COOKIE['fm_upd_weg']) ? (string)$_COOKIE['fm_upd_weg'] : '');
+            return UpdateHinweis::html(self::$updatePdo, (int)$user['id'],
+                isset($_COOKIE['fm_upd_weg']) ? (string)$_COOKIE['fm_upd_weg'] : '',
+                isset($user['rolle']) ? (string)$user['rolle'] : null);
         } catch (\Throwable $e) {
-            self::$updateHinweis = '';
+            return '';
         }
-        return $chk;
     }
 
     public static function csrfToken(string $sid): string
     {
         return hash('sha256', 'fm-csrf|' . $sid);
+    }
+
+    public static function csrfGleich(string $soll, string $ist): bool
+    {
+        return $ist !== '' && hash_equals($soll, $ist);
+    }
+
+    public static function sid(): string
+    {
+        return isset($_COOKIE[self::SID_COOKIE]) ? (string)$_COOKIE[self::SID_COOKIE] : '';
     }
 
     private static function currentTheme(): string
@@ -925,11 +961,6 @@ final class Layout
     public static function iconHash(): string
     {
         return self::aktionIconSvg('<path d="M9 3 7 21"/><path d="M17 3l-2 18"/><path d="M4 9h16"/><path d="M3 15h16"/>');
-    }
-
-    public static function iconPfeilRechts(): string
-    {
-        return self::aktionIconSvg('<path d="M9 6l6 6-6 6"/>');
     }
 
     public static function iconZahnrad(): string

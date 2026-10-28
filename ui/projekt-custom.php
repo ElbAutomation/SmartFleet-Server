@@ -32,7 +32,7 @@ function projekt_custom_loeschen_entscheiden(
     $nein = function (string $code): array { return array('ok' => false, 'code' => $code); };
 
     if (!FM\Ui\Layout::sessionOk($chk)) { return $nein('sitzung'); }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) { return $nein('csrf'); }
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) { return $nein('csrf'); }
 
     $zeile = projekt_custom_zeile($pdo, $siteId, $id);
     if ($zeile === null) { return $nein('unbekannt'); }
@@ -55,7 +55,7 @@ function projekt_custom_umbenennen_entscheiden(
     $nein = function (string $code): array { return array('ok' => false, 'code' => $code); };
 
     if (!FM\Ui\Layout::sessionOk($chk)) { return $nein('sitzung'); }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) { return $nein('csrf'); }
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) { return $nein('csrf'); }
 
     $zeile = projekt_custom_zeile($pdo, $siteId, $id);
     if ($zeile === null) { return $nein('unbekannt'); }
@@ -84,7 +84,7 @@ function projekt_custom_entsperren_entscheiden(
     $nein = function (string $code): array { return array('ok' => false, 'code' => $code); };
 
     if (!FM\Ui\Layout::sessionOk($chk)) { return $nein('sitzung'); }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) { return $nein('csrf'); }
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) { return $nein('csrf'); }
 
     $zeile = projekt_custom_zeile($pdo, $siteId, $id);
     if ($zeile === null) { return $nein('unbekannt'); }
@@ -104,7 +104,7 @@ function projekt_custom_zurueckziehen_entscheiden(
     $nein = function (string $code): array { return array('ok' => false, 'code' => $code); };
 
     if (!FM\Ui\Layout::sessionOk($chk)) { return $nein('sitzung'); }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) { return $nein('csrf'); }
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) { return $nein('csrf'); }
 
     $zeile = projekt_custom_zeile($pdo, $siteId, $id);
     if ($zeile === null) { return $nein('unbekannt'); }
@@ -130,7 +130,7 @@ function projekt_custom_kopie_entscheiden(
     $nein = function (string $code): array { return array('ok' => false, 'code' => $code); };
 
     if (!FM\Ui\Layout::sessionOk($chk)) { return $nein('sitzung'); }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) { return $nein('csrf'); }
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) { return $nein('csrf'); }
 
     $st = $pdo->prepare('SELECT * FROM fm_ms_projekt WHERE site_id = ? AND msno = ?');
     $st->execute(array($siteId, $msno));
@@ -200,7 +200,7 @@ if (!defined('FM_PROJEKT_CUSTOM_TESTMODUS')) {
     $chk = FM\Ui\Layout::requireSession($pdo);
 
     $now    = time();
-    $sid    = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
+    $sid    = FM\Ui\Layout::sid();
     $siteId = isset($_POST['site']) ? (string)$_POST['site'] : '';
     $msno   = isset($_POST['msno']) && is_numeric($_POST['msno']) ? (int)$_POST['msno'] : 0;
     $id     = isset($_POST['id']) ? (string)$_POST['id'] : '';

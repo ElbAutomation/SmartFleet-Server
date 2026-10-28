@@ -19,6 +19,7 @@ foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Ro
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
 require_once __DIR__ . '/../lib/Ui/SchemaApi.php';
+require_once __DIR__ . '/../lib/SchemaIconKatalog.php';
 require_once __DIR__ . '/../lib/Ui/FreigabeModal.php';
 
 function schema_texte(): array
@@ -324,6 +325,11 @@ function schema_flaeche_rendern(
         . FM\Ui\Layout::assetVersion('fm-charts.js') . '"></script>' . "\n";
     echo '<script src="' . $assetPraefix . 'assets/schema-geometrie.js?v='
         . FM\Ui\Layout::assetVersion('schema-geometrie.js') . '"></script>' . "\n";
+    if ($share) {
+
+        echo '<script src="' . $assetPraefix . 'assets/fm-api.js?v='
+            . FM\Ui\Layout::assetVersion('fm-api.js') . '"></script>' . "\n";
+    }
     if ($darfAendern) {
         echo '<script src="' . $assetPraefix . 'assets/freigabe.js?v='
             . FM\Ui\Layout::assetVersion('freigabe.js') . '"></script>' . "\n";
@@ -671,7 +677,7 @@ if (!defined('FM_UI_TESTMODUS')) {
         $kontext, $schema, $gelesen['data']['elemente'],
         $werte['ok'] ? $werte['data']['elemente'] : array(),
         $user, $darfAendern,
-        FM\Ui\Layout::csrfToken(isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : ''),
+        FM\Ui\Layout::csrfToken(FM\Ui\Layout::sid()),
         $kontoFlash, $remoteSupport, $securityCfg, $freigabeAktiv
     );
     exit;

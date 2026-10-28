@@ -131,7 +131,7 @@ final class Backup
         }
 
         if ((int)($u['stream'] ?? 0) === 1
-            && !Storage::hatPlatz($bs, $siteId, $bisher + strlen($roh), $config, $cfgFallback)) {
+            && !Storage::hatPlatz($bs, $siteId, $bisher + strlen($roh), $config, $cfgFallback, $pdo, $now)) {
             @unlink($p);
             $pdo->prepare('DELETE FROM fm_backup_upload WHERE id = ?')->execute(array($id));
             Storage::meldeAbgelehnt($pdo, $siteId, 'Sicherung abgelehnt', $now);

@@ -13,7 +13,7 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'Auth', 'Session', 'Mailer', 'MailConfig', 'Audit', 'Notzugang', 'Lizenz', 'Lang') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'Mailer', 'MailConfig', 'Audit', 'Notzugang', 'Lizenz', 'Lang', 'Meta') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -76,8 +76,7 @@ function pwv_anfordern_ausfuehren(PDO $pdo, array $cfg, string $email, int $now,
 
     $token = bin2hex(random_bytes(32));
     $wert  = json_encode(array('user_id' => (int)$user['id'], 'exp' => $now + 900));
-    $pdo->prepare('INSERT INTO fm_meta (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v = VALUES(v)')
-        ->execute(array(pwv_token_key($token), $wert));
+    FM\Meta::set($pdo, pwv_token_key($token), (string)$wert);
 
     FM\Audit::log(
         $pdo,
@@ -112,17 +111,15 @@ function pwv_anfordern_ausfuehren(PDO $pdo, array $cfg, string $email, int $now,
 function pwv_schritt_einloesen(PDO $pdo, string $token, array $post, int $now): array
 {
     $key = pwv_token_key($token);
-    $st  = $pdo->prepare('SELECT v FROM fm_meta WHERE k = ?');
-    $st->execute(array($key));
-    $row   = $st->fetchColumn();
-    $daten = ($row !== false) ? json_decode((string)$row, true) : null;
+    $row = FM\Meta::get($pdo, $key);
+    $daten = ($row !== null) ? json_decode((string)$row, true) : null;
 
     if (!is_array($daten) || !isset($daten['user_id'], $daten['exp'])) {
         return array('weiter' => 'ungueltig', 'fehler' => '', 'email' => '');
     }
     if ((int)$daten['exp'] < $now) {
 
-        $pdo->prepare('DELETE FROM fm_meta WHERE k = ?')->execute(array($key));
+        FM\Meta::loeschen($pdo, $key);
         return array('weiter' => 'ungueltig', 'fehler' => '', 'email' => '');
     }
 
@@ -146,7 +143,7 @@ function pwv_schritt_einloesen(PDO $pdo, string $token, array $post, int $now): 
         );
     }
 
-    $pdo->prepare('DELETE FROM fm_meta WHERE k = ?')->execute(array($key));
+    FM\Meta::loeschen($pdo, $key);
     FM\Session::endAllFor($pdo, $userId);
     FM\Audit::log($pdo, array('id' => $userId), 'passwort_reset_ok', '', '', $now);
 

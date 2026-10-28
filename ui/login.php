@@ -12,11 +12,12 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'Auth', 'Session', 'Totp', 'Mailer', 'MailConfig', 'Audit', 'Notzugang', 'Lizenz', 'Lang') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'Totp', 'Mailer', 'MailConfig', 'Audit', 'Notzugang', 'Lizenz', 'Lang', 'Meta') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
 require_once __DIR__ . '/../lib/Ui/MailLayout.php';
+require_once __DIR__ . '/../lib/Mailcode.php';
 
 function login_haupt(
     PDO $pdo,
@@ -77,13 +78,11 @@ const MAIL_PENDING_META_KEY = 'mail_probe_pending';
 
 function mail_probe_pending_laden(PDO $pdo): ?array
 {
-    $st = $pdo->prepare('SELECT v FROM fm_meta WHERE k = ?');
-    $st->execute(array(MAIL_PENDING_META_KEY));
-    $row = $st->fetch();
-    if (!$row) {
+    $row = FM\Meta::get($pdo, MAIL_PENDING_META_KEY);
+    if ($row === null) {
         return null;
     }
-    $daten = json_decode((string)$row['v'], true);
+    $daten = json_decode($row, true);
     if (!is_array($daten) || !isset($daten['code'], $daten['expires_at'], $daten['kandidat'])) {
         return null;
     }
@@ -92,13 +91,12 @@ function mail_probe_pending_laden(PDO $pdo): ?array
 
 function mail_probe_pending_speichern(PDO $pdo, array $pending): void
 {
-    $pdo->prepare('INSERT INTO fm_meta (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v = VALUES(v)')
-        ->execute(array(MAIL_PENDING_META_KEY, json_encode($pending)));
+    FM\Meta::set($pdo, MAIL_PENDING_META_KEY, (string)json_encode($pending));
 }
 
 function mail_probe_pending_loeschen(PDO $pdo): void
 {
-    $pdo->prepare('DELETE FROM fm_meta WHERE k = ?')->execute(array(MAIL_PENDING_META_KEY));
+    FM\Meta::loeschen($pdo, MAIL_PENDING_META_KEY);
 }
 
 function config_admin_mail_aktualisieren(string $neueAdresse, ?string $pfad = null): bool
@@ -438,95 +436,14 @@ function login_recovery_pruefen(PDO $pdo, array $user, string $eingabe): bool
     return false;
 }
 
-function login_mail_code_key(string $sid): string
-{
-    return 'mek:' . substr(hash('sha256', $sid), 0, 60);
-}
-
 function login_mail_code_senden(PDO $pdo, array $cfg, array $user, string $sid, int $now, ?callable $sender = null): void
 {
-    if (empty($user)) {
-        return;
-    }
-    $code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-
-    $ziel = (string)$user['email'];
-
-    $wert = json_encode(array(
-        'hash'     => hash('sha256', $code),
-
-        'exp'      => $now + 600,
-        'versuche' => 0,
-
-        'ziel'     => $ziel,
-    ));
-    $key = login_mail_code_key($sid);
-    $pdo->prepare('INSERT INTO fm_meta (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v = VALUES(v)')
-        ->execute(array($key, $wert));
-
-    $effektiv = FM\MailConfig::effective($pdo, $cfg);
-    $versand  = ($sender !== null) ? $sender : array('FM\\Mailer', 'send');
-    $baseUrl  = isset($cfg['base_url']) ? (string)$cfg['base_url'] : '';
-    $partner  = FM\MailConfig::partnerName($pdo);
-
-    FM\Lang::mitSprache(FM\Lang::fuerAdresse($pdo, $ziel, FM\Lang::aktuell()),
-        function () use ($versand, $effektiv, $ziel, $code, $baseUrl, $partner) {
-            $html = FM\Ui\MailLayout::render(
-                FM\Lang::t('login.mail.anmeldecode_titel'),
-                FM\Ui\MailLayout::code($code) . '<p style="margin:18px 0 0;">' . FM\Ui\MailLayout::esc(FM\Lang::t('login.mail.zehn_minuten_gueltig')) . '</p>',
-                $baseUrl,
-                $partner
-            );
-            call_user_func(
-                $versand,
-                $effektiv,
-                $ziel,
-                FM\Lang::t('login.mail.anmeldecode_betreff'),
-                FM\Lang::t('login.mail.anmeldecode_zeile', $code) . "\n\n" . FM\Lang::t('login.mail.zehn_minuten_gueltig_klartext'),
-                $html
-            );
-        });
+    FM\Mailcode::senden($pdo, $cfg, $user, $sid, $now, $sender);
 }
 
 function login_mail_code_pruefen(PDO $pdo, string $sid, string $eingabe, int $now): bool
 {
-    if (preg_match('/\A[0-9]{6}\z/', $eingabe) !== 1) {
-        return false;
-    }
-    $key = login_mail_code_key($sid);
-    $st  = $pdo->prepare('SELECT v FROM fm_meta WHERE k = ?');
-    $st->execute(array($key));
-    $row = $st->fetchColumn();
-    if ($row === false) {
-        return false;
-    }
-    $daten = json_decode((string)$row, true);
-    if (!is_array($daten) || !isset($daten['hash'], $daten['exp'], $daten['versuche'])) {
-        return false;
-    }
-    if ((int)$daten['exp'] < $now || (int)$daten['versuche'] >= 3) {
-        return false;
-    }
-    if (hash_equals((string)$daten['hash'], hash('sha256', $eingabe))) {
-        $pdo->prepare('DELETE FROM fm_meta WHERE k = ?')->execute(array($key));
-        return true;
-    }
-    $daten['versuche'] = (int)$daten['versuche'] + 1;
-    $pdo->prepare('UPDATE fm_meta SET v = ? WHERE k = ?')->execute(array(json_encode($daten), $key));
-    return false;
-}
-
-function login_mail_code_ziel(PDO $pdo, string $sid): string
-{
-    $key = login_mail_code_key($sid);
-    $st  = $pdo->prepare('SELECT v FROM fm_meta WHERE k = ?');
-    $st->execute(array($key));
-    $row = $st->fetchColumn();
-    if ($row === false) {
-        return '';
-    }
-    $daten = json_decode((string)$row, true);
-    return (is_array($daten) && isset($daten['ziel'])) ? (string)$daten['ziel'] : '';
+    return FM\Mailcode::pruefen($pdo, $sid, $eingabe, $now);
 }
 
 function login_seite_ausgeben(array $ergebnis, array $post, string $formAction = 'login.php'): void

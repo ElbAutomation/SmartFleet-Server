@@ -145,7 +145,7 @@ if (!defined('FM_DOWNLOAD_TESTMODUS')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
 
-    $sid = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
+    $sid = FM\Ui\Layout::sid();
     $now = time();
     $chk = FM\Session::check($pdo, $sid, $now);
 
@@ -159,7 +159,7 @@ if (!defined('FM_DOWNLOAD_TESTMODUS')) {
     $k = null;
     if ($post) {
         $csrf = isset($_POST['csrf']) ? (string)$_POST['csrf'] : '';
-        if ($csrf === '' || !hash_equals(FM\Ui\Layout::csrfToken($sid), $csrf)) {
+        if (!FM\Ui\Layout::csrfGleich(FM\Ui\Layout::csrfToken($sid), $csrf)) {
             http_response_code(403);
             exit;
         }

@@ -136,8 +136,7 @@
       var enc = x[0], neu = { ident_priv: ring.ident_priv, keys: {} };
       Object.keys(ring.keys).forEach(function (k) { neu.keys[k] = ring.keys[k]; });
       neu.keys[String(version)] = enc.priv;
-      // Der Wiederherstellungscode bleibt gueltig: derselbe Zufallsschluessel
-      // wandert mit und huellt den erneuerten Bund ein (wh_ring).
+
       if (ring.wh) { neu.wh = ring.wh; }
       return Promise.all([signieren(ring.ident_priv, encNachricht(siteId, version, enc.pub)), umhuellen(x[1], neu), whRing(neu)]).then(function (y) {
         var r = { kdf_salt: salt, kdf_iter: alt.kdf_iter, ident_pub: alt.ident_pub, enc_pub: enc.pub, enc_sig: y[0],
@@ -148,13 +147,6 @@
     });
   }
 
-  // ---------------------------------------------------- Wiederherstellungscode
-  // Spec 2026-10-21-backup-tresor, 6: 25 Zeichen Crockford-Base32 (125 Bit).
-  // Der Code leitet per PBKDF2 (wh_salt, kdf_iter) einen Schluessel ab, der
-  // einen Zufallsschluessel W verpackt (wh_schluessel); W verpackt den
-  // Schluesselbund ohne sich selbst (wh_ring). W steht auch im Bund (ring.wh),
-  // so kann der Browser nach einem neuen Masterpasswort den Bund fuer den
-  // Code neu einhuellen, ohne den Code zu kennen.
   var ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
   var CODE_LAENGE = 25;
 
@@ -169,8 +161,6 @@
     return out;
   }
 
-  // Grossschreibung, Trenner weg, O/I/L wie in Crockford gelesen. null, wenn
-  // es kein Code sein kann.
   function codeNormalisieren(s) {
     var c = String(s || '').toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
     if (c.length !== CODE_LAENGE) { return null; }
@@ -190,14 +180,11 @@
     return subtle.importKey('raw', ub64(b64), { name: 'AES-GCM' }, false, nutzung);
   }
 
-  // wh_ring zu einem Bund mit ring.wh, sonst null.
   function whRing(ring) {
     if (!ring || !ring.wh) { return Promise.resolve(null); }
     return rohSchluessel(ring.wh, ['encrypt']).then(function (w) { return umhuellen(w, ohneWh(ring)); });
   }
 
-  // Neuer Code fuer einen geoeffneten Bund: liefert den Code, den Bund mit
-  // dem neuen W und die drei Werte fuer den Server.
   function whErzeugen(ring, iter) {
     var code = codeErzeugen(), salt = b64u(zufall(16)), wRoh = zufall(32), iv = zufall(12);
     var neu = ohneWh(ring);
@@ -209,8 +196,6 @@
     });
   }
 
-  // Bund ueber den Code oeffnen (w: wh_salt, wh_schluessel, wh_ring,
-  // kdf_iter). Wirft bei falschem Code.
   function whOeffnen(code, w) {
     var c = codeNormalisieren(code);
     if (c === null) { return Promise.reject(new Error('code')); }
@@ -224,7 +209,6 @@
     });
   }
 
-  // Bund mit einem (neuen) Masterpasswort einhuellen, neues Salz.
   function umhuellenMitPasswort(ring, passwort, iter) {
     var salt = b64u(zufall(16));
     return ableiten(passwort, salt, iter).then(function (kek) { return umhuellen(kek, ring); }).then(function (w) {
@@ -232,8 +216,6 @@
     });
   }
 
-  // Neuer Tresor samt Wiederherstellungscode: tresor geht an den Server,
-  // code bleibt im Browser.
   function neuerTresorMitCode(siteId, passwort, iter) {
     var salt = b64u(zufall(16));
     return Promise.all([paarErzeugen('Ed25519', ['sign', 'verify']), paarErzeugen('X25519', ['deriveBits']), ableiten(passwort, salt, iter)])
@@ -248,21 +230,12 @@
       });
   }
 
-  // Oeffentlicher Teil (raw, base64url) eines PKCS8-Privatschluessels ueber
-  // den JWK-Export ('x'). Additiv: kein bestehender Ablauf benutzt das.
   function oeffentlichAus(pkcs8B64u, alg) {
     return subtle.importKey('pkcs8', ub64(pkcs8B64u), { name: alg }, true, alg === 'Ed25519' ? ['sign'] : ['deriveBits'])
       .then(function (k) { return subtle.exportKey('jwk', k); })
       .then(function (jwk) { return jwk.x; });
   }
 
-  // Prueft den vom Server gelieferten Tresor gegen den entsperrten Bund:
-  // (1) ident_pub gehoert zum privaten Identitaetsschluessel, (2) enc_pub
-  // gehoert zum privaten Schluessel der aktuellen Version, (3) enc_sig ist
-  // die Signatur dieser Identitaet ueber Standort, Version und enc_pub.
-  // Sonst haette ein Datenbank-Angreifer, der ident_pub/enc_pub/enc_sig
-  // austauscht, neue manuelle Eintraege an seinen Schluessel umgeleitet.
-  // Liefert true/false, wirft nie.
   function pruefen(ring, t, siteId) {
     try {
       var privEnc = ring.keys[String(t.key_version)];

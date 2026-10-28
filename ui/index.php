@@ -181,7 +181,7 @@ if (!defined('FM_UI_TESTMODUS')) {
         FM\Lang::t('nav.standorte'), 'fleet', $user, $extraHead, array(), true, FM\Ui\Layout::kontoFlashLesen($pdo),
         FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg), false,
         FM\Ui\ElementBanner::html($pdo, $cfg, $user, FM\Ui\Layout::csrfToken(
-            isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : ''
+            FM\Ui\Layout::sid()
         ))
     );
 

@@ -35,7 +35,7 @@ final class DashboardApi
 {
 
     const MIN = array(
-        'liste' => 'betrachter', 'lesen' => 'betrachter', 'daten' => 'betrachter',
+        'liste' => 'betrachter', 'lesen' => 'betrachter', 'daten' => 'betrachter', 'seite' => 'betrachter',
         'quellen' => 'administrator', 'vorschau' => 'administrator',
         'anlegen' => 'administrator', 'umbenennen' => 'administrator', 'loeschen' => 'administrator',
         'kacheln_speichern' => 'administrator',
@@ -79,7 +79,7 @@ final class DashboardApi
         }
 
         $dash = null;
-        if (in_array($aktion, array('lesen', 'daten', 'umbenennen', 'loeschen', 'kacheln_speichern'), true)) {
+        if (in_array($aktion, array('lesen', 'daten', 'seite', 'umbenennen', 'loeschen', 'kacheln_speichern'), true)) {
             if (!isset($daten['id']) || !is_string($daten['id'])) {
                 return $fehl('ungueltig');
             }
@@ -110,6 +110,16 @@ final class DashboardApi
                     $pdo, $dash, Dashboard::kacheln($pdo, $dash['id']), $now, $tier, $cfg,
                     $pfad, $signerPub32
                 )));
+
+            case 'seite':
+
+                $kacheln = Dashboard::kacheln($pdo, $dash['id']);
+                return $gut(array(
+                    'dashboard' => $dash,
+                    'kacheln'   => $kacheln,
+                    'werte'     => DashboardDaten::alle($pdo, $dash, $kacheln, $now, $tier, $cfg, $pfad, $signerPub32),
+                    'site_name' => (string)$site['name'],
+                ));
 
             case 'quellen':
                 return $gut(self::quellen($pdo, $siteId, $msno, $tier, $pfad, $signerPub32));

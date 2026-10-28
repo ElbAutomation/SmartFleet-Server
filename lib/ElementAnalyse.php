@@ -10,6 +10,8 @@ namespace FM;
 
 use PDO;
 
+require_once __DIR__ . '/Meta.php';
+require_once __DIR__ . '/Datei.php';
 require_once __DIR__ . '/Elementkatalog.php';
 require_once __DIR__ . '/Chart.php';
 require_once __DIR__ . '/ChartKatalog.php';
@@ -201,14 +203,7 @@ final class ElementAnalyse
                     . ' Byte - ueber der Grenze von ' . self::DATEI_MAX_BYTES . ', nicht geschrieben');
                 return false;
             }
-            $tmp = $d . '/' . self::DATEI . '.' . bin2hex(random_bytes(4)) . '.tmp';
-            if (@file_put_contents($tmp, $text) === false) {
-                @unlink($tmp);
-                return false;
-            }
-            @chmod($tmp, 0640);
-            if (!@rename($tmp, $d . '/' . self::DATEI)) {
-                @unlink($tmp);
+            if (!Datei::atomar($d . '/' . self::DATEI, $text, 0640)) {
                 return false;
             }
 
@@ -357,11 +352,12 @@ final class ElementAnalyse
 
     private static function vermerkeVerfallen(PDO $pdo, array $cfg, int $now): void
     {
-        $pdo->prepare('INSERT IGNORE INTO fm_meta (k, v) VALUES (?, ?)')
-            ->execute(array(self::META_WARTUNG, '0'));
-        $st = $pdo->prepare('UPDATE fm_meta SET v = ? WHERE k = ? AND CAST(v AS SIGNED) <= ?');
-        $st->execute(array((string)$now, self::META_WARTUNG, $now - self::WARTUNG_INTERVALL));
-        if ($st->rowCount() !== 1) {
+
+        $zuletzt = Meta::get($pdo, self::META_WARTUNG);
+        if ($zuletzt !== null && (int)$zuletzt > $now - self::WARTUNG_INTERVALL) {
+            return;
+        }
+        if (!Meta::riegel($pdo, self::META_WARTUNG, $now, self::WARTUNG_INTERVALL)) {
             return;
         }
         $grenze = $now - self::HINWEIS_TAGE;
@@ -711,8 +707,7 @@ final class ElementAnalyse
 
     private static function markerSetzen(PDO $pdo, string $key, string $q, string $e, string $status, int $now): void
     {
-        $pdo->prepare('INSERT INTO fm_meta (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v = VALUES(v)')
-            ->execute(array($key, $q . '|' . $e . '|' . $status . '|' . $now));
+        Meta::set($pdo, $key, $q . '|' . $e . '|' . $status . '|' . $now);
     }
 
     public static function pruefenAnstossen(PDO $pdo, array $cfg, string $site, int $msno, int $now): int
@@ -730,10 +725,7 @@ final class ElementAnalyse
         $e   = Elementkatalog::stand();
         $key = self::markerKey($site, $msno);
 
-        $st = $pdo->prepare('SELECT v FROM fm_meta WHERE k = ?');
-        $st->execute(array($key));
-        $v = $st->fetchColumn();
-        $alt = $v === false ? null : (string)$v;
+        $alt = Meta::get($pdo, $key);
         $teile = $alt === null ? array() : explode('|', $alt);
         if (count($teile) === 4 && $teile[0] === $q && $teile[1] === $e) {
             if ($teile[2] === 'ok') {
@@ -744,14 +736,8 @@ final class ElementAnalyse
                 return -1;
             }
         }
-        if ($alt === null) {
 
-            $pdo->prepare('INSERT IGNORE INTO fm_meta (k,v) VALUES (?, ?)')->execute(array($key, ''));
-            $alt = '';
-        }
-        $cas = $pdo->prepare('UPDATE fm_meta SET v = ? WHERE k = ? AND v = ?');
-        $cas->execute(array($q . '|' . $e . '|lauf|' . $now, $key, $alt));
-        if ($cas->rowCount() !== 1) {
+        if (!Meta::cas($pdo, $key, $alt, $q . '|' . $e . '|lauf|' . $now)) {
             return -1;
         }
         $unb = ChartKatalog::unbekannteScan($pdo, $cfg, $site, $msno);
@@ -768,7 +754,10 @@ final class ElementAnalyse
     public static function anstossen(PDO $pdo, array $cfg, string $site, int $now, int $maxMs = 20): int
     {
         $maxMs = max(1, min(100, $maxMs));
-        $st = $pdo->prepare('SELECT msno FROM fm_ms_projekt WHERE site_id = ? ORDER BY msno ASC LIMIT ' . $maxMs);
+
+        $st = $pdo->prepare('SELECT msno FROM fm_ms_projekt WHERE site_id = ? AND (abgelegt IS NULL OR abgelegt <> 0) '
+            . "AND NOT (schluessel_offen IS NULL AND schluessel_tresor IS NOT NULL AND schluessel_tresor <> '') "
+            . 'ORDER BY msno ASC LIMIT ' . $maxMs);
         $st->execute(array($site));
         $fehlversuche = 0;
         foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $m) {

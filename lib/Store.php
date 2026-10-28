@@ -173,10 +173,10 @@ final class Store
 
     public function touchDevice(string $id, int $now, int $seq): void
     {
-        $this->pdo->prepare('UPDATE fm_device SET last_seen = ?, seq = ? WHERE id = ?')
-            ->execute(array($now, $seq, $id));
-        $this->pdo->prepare('UPDATE fm_site s JOIN fm_device d ON d.site_id = s.id SET s.last_seen = ? WHERE d.id = ?')
-            ->execute(array($now, $id));
+
+        $this->pdo->prepare('UPDATE fm_device d LEFT JOIN fm_site s ON s.id = d.site_id '
+            . 'SET d.last_seen = ?, d.seq = ?, s.last_seen = ? WHERE d.id = ?')
+            ->execute(array($now, $seq, $now, $id));
     }
 
     public function deleteDevice(string $deviceId): string
@@ -199,6 +199,8 @@ final class Store
         if ($g !== null) {
 
             $this->deleteMiniserver($siteId, $g);
+            require_once __DIR__ . '/BackupStore.php';
+            BackupStore::miniserverAblageEntfernen($siteId, $g);
             foreach (array('fm_alarm_zustand', 'fm_alarm_empfaenger') as $abh) {
                 $this->pdo->prepare('DELETE a FROM ' . $abh . ' a JOIN fm_alarm_regel r ON r.id = a.regel_id WHERE r.site_id = ? AND r.msno = ?')
                     ->execute(array($siteId, $g));
@@ -213,6 +215,24 @@ final class Store
         Nummern::geraetEntfernen($this->pdo, $deviceId);
         $this->pdo->prepare('DELETE FROM fm_device WHERE id = ?')->execute(array($deviceId));
         return '';
+    }
+
+    public function geraeteVieler(array $siteIds): array
+    {
+        $aus = array();
+        foreach ($siteIds as $id) {
+            $aus[(string)$id] = array();
+        }
+        if (count($aus) === 0) {
+            return $aus;
+        }
+        $st = $this->pdo->prepare('SELECT * FROM fm_device WHERE site_id IN (' . implode(',', array_fill(0, count($aus), '?'))
+            . ') ORDER BY created_at ASC, id ASC');
+        $st->execute(array_keys($aus));
+        foreach ($st->fetchAll() as $r) {
+            $aus[(string)$r['site_id']][] = self::geraetName($r);
+        }
+        return $aus;
     }
 
     public function geraete(string $siteId): array
@@ -254,6 +274,14 @@ final class Store
         }
     }
 
+    public function siteState(string $id): string
+    {
+        $st = $this->pdo->prepare('SELECT state FROM fm_site WHERE id = ?');
+        $st->execute(array($id));
+        $v = $st->fetchColumn();
+        return $v === false ? '' : (string)$v;
+    }
+
     public function siteById(string $id, ?string $deviceId = null): array
     {
         $st = $this->pdo->prepare('SELECT * FROM fm_site WHERE id = ?');
@@ -270,6 +298,11 @@ final class Store
         if ($g === null) {
             $g = $this->primaerGeraet($id);
         }
+        return self::siteMitGeraet($row, $g);
+    }
+
+    public static function siteMitGeraet(array $row, ?array $g): array
+    {
         $alt = array(
             'loxberry_name' => 'name', 'loxberry_version' => 'version', 'loxberry_id' => 'serial',
             'agent_typ' => 'typ', 'agent_chip' => 'chip', 'agent_version' => 'agent_version',
@@ -304,7 +337,7 @@ final class Store
         foreach (array(
             'fm_site_desired', 'fm_site_config', 'fm_nonce', 'fm_job',
             'fm_metric_live', 'fm_metric_hist', 'fm_miniserver', 'fm_event',
-            'fm_challenge', 'fm_alarm', 'fm_backup_upload', 'fm_backup',
+            'fm_challenge', 'fm_backup_upload', 'fm_backup',
             'fm_ms_projekt_upload', 'fm_ms_projekt',
 
             'fm_ms_projekt_custom_upload', 'fm_ms_projekt_custom',
@@ -313,7 +346,7 @@ final class Store
 
             'fm_vault_entry', 'fm_vault',
 
-            'fm_chart_data', 'fm_chart_sel', 'fm_chart_katalog',
+            'fm_chart_data', 'fm_chart_block', 'fm_chart_sel', 'fm_chart_katalog',
             'fm_chart_katalog_stand', 'fm_chart_wert', 'fm_chart_anforderung',
 
             'fm_chart_site_order',
@@ -466,13 +499,16 @@ final class Store
         $st->execute(array($siteId, $deviceId, $type, json_encode($payload), $idem, $now, $von !== null && $von > 0 ? $von : null));
     }
 
-    public function herrenloseJobsUebernehmen(string $deviceId): int
+    public function herrenloseJobsUebernehmen(string $deviceId, ?string $siteId = null): int
     {
-        $d = $this->deviceById($deviceId);
-        if (count($d) === 0) {
-            return 0;
+
+        if ($siteId === null) {
+            $d = $this->deviceById($deviceId);
+            if (count($d) === 0) {
+                return 0;
+            }
+            $siteId = (string)$d['site_id'];
         }
-        $siteId = (string)$d['site_id'];
         $st = $this->pdo->prepare('SELECT id, payload FROM fm_job WHERE site_id = ? AND device_id IS NULL AND state = \'queued\'');
         $st->execute(array($siteId));
         $zeilen = $st->fetchAll();
@@ -618,6 +654,25 @@ final class Store
         return is_array($c) ? $c : array();
     }
 
+    public function configs(array $siteIds): array
+    {
+        $aus = array();
+        foreach ($siteIds as $id) {
+            $aus[(string)$id] = array();
+        }
+        if (count($aus) === 0) {
+            return $aus;
+        }
+        $st = $this->pdo->prepare('SELECT site_id, json FROM fm_site_config WHERE site_id IN ('
+            . implode(',', array_fill(0, count($aus), '?')) . ')');
+        $st->execute(array_keys($aus));
+        foreach ($st->fetchAll() as $row) {
+            $c = json_decode((string)$row['json'], true);
+            $aus[(string)$row['site_id']] = is_array($c) ? $c : array();
+        }
+        return $aus;
+    }
+
     public function setConfig(string $siteId, array $cfg, int $now): void
     {
         $st = $this->pdo->prepare(
@@ -699,15 +754,19 @@ final class Store
         return $st->rowCount() === 1;
     }
 
-    public function miniservers(string $siteId): array
+    public function miniservers(string $siteId, bool $mitBaum = false): array
     {
+        $spalten = $mitBaum ? '*' : self::SPALTEN_OHNE_BAUM;
         $st = $this->pdo->prepare(
-            'SELECT *, name AS name_sync, COALESCE(NULLIF(display_name, \'\'), name) AS name '
+            'SELECT ' . $spalten . ', name AS name_sync, COALESCE(NULLIF(display_name, \'\'), name) AS name '
             . 'FROM fm_miniserver WHERE site_id = ? ORDER BY msno ASC'
         );
         $st->execute(array($siteId));
         return $st->fetchAll();
     }
+
+    const SPALTEN_OHNE_BAUM = 'site_id, msno, display_name, serial, mstype, firmware, project, location, latitude, longitude, '
+        . 'controls, reachable, last_seen';
 
     public function miniserverByMsno(string $siteId, int $msno): ?array
     {
@@ -729,7 +788,7 @@ final class Store
             'fm_metric_live', 'fm_metric_hist', 'fm_event',
             'fm_backup_upload', 'fm_backup', 'fm_ms_projekt_upload', 'fm_ms_projekt',
             'fm_ms_projekt_custom_upload', 'fm_ms_projekt_custom',
-            'fm_chart_data', 'fm_chart_sel', 'fm_chart_katalog',
+            'fm_chart_data', 'fm_chart_block', 'fm_chart_sel', 'fm_chart_katalog',
             'fm_chart_katalog_stand', 'fm_chart_wert', 'fm_chart_anforderung',
 
             'fm_chart_site_order',

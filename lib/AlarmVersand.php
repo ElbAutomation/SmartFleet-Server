@@ -196,10 +196,7 @@ final class AlarmVersand
             return array($k, '');
         }
         $st = $pdo->prepare('SELECT s.label, s.einheit AS e_sel, k.block_name, k.einheit AS e_kat, w.einheit AS e_agent '
-            . 'FROM fm_chart_sel s LEFT JOIN fm_chart_katalog k ON k.site_id = s.site_id AND k.msno = s.msno '
-            . 'AND k.block_uuid = s.block_uuid AND k.out_name = s.out_name '
-            . 'LEFT JOIN fm_chart_wert w ON w.site_id = s.site_id AND w.msno = s.msno '
-            . 'AND w.block_uuid = s.block_uuid AND w.out_name = s.out_name '
+            . 'FROM fm_chart_sel s ' . Chart::JOIN_KATALOG_WERT
             . 'WHERE s.site_id = ? AND s.msno = ? AND s.skey = ? LIMIT 1');
         $st->execute(array($regel['site_id'], (int)$regel['msno'], $key));
         $r = $st->fetch();

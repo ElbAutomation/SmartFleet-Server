@@ -177,9 +177,8 @@ final class DashboardDaten
 
         $st = $pdo->prepare('SELECT s.skey, s.label, s.chart_typ, s.wert_modus,'
             . ' s.einheit AS einheit_sel, k.einheit AS einheit_kat, w.einheit AS einheit_agent FROM fm_chart_sel s'
-            . ' LEFT JOIN fm_chart_katalog k ON k.site_id = s.site_id AND k.msno = s.msno AND k.block_uuid = s.block_uuid AND k.out_name = s.out_name'
-            . ' LEFT JOIN fm_chart_wert w ON w.site_id = s.site_id AND w.msno = s.msno AND w.block_uuid = s.block_uuid AND w.out_name = s.out_name'
-            . ' WHERE s.site_id = ? AND s.msno = ? AND s.block_uuid = ? AND s.out_name = ?');
+            . ' ' . Chart::JOIN_KATALOG_WERT
+            . 'WHERE s.site_id = ? AND s.msno = ? AND s.block_uuid = ? AND s.out_name = ?');
         $st->execute(array($siteId, (int)$k['msno'], $teile[0], $teile[1]));
         $row = $st->fetch();
         if (!$row) {

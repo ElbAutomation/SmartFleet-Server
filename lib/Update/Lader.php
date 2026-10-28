@@ -18,9 +18,28 @@ final class Lader
         'Update/Fenster.php', 'Update/ZipLeser.php', 'Update/Quelle.php', 'Update/Ablauf.php',
     );
 
+    private static $geladen = null;
+
     public static function basis(string $libDir, string $laufDir): string
     {
         return is_file($laufDir . '/Update/Ablauf.php') ? $laufDir : $libDir;
+    }
+
+    public static function frisch(string $libDir, string $laufDir): bool
+    {
+        if (self::$geladen === null) {
+            return true;
+        }
+        clearstatcache();
+        $basis = self::basis($libDir, $laufDir);
+        return self::$geladen === array($basis, self::stand($basis));
+    }
+
+    private static function stand(string $dir): string
+    {
+
+        $f = $dir . '/Update/Ablauf.php';
+        return @filemtime($f) . ':' . @fileinode($f);
     }
 
     public static function laden(string $libDir, string $laufDir): void
@@ -30,6 +49,7 @@ final class Lader
             return;
         }
         $basis = self::basis($libDir, $laufDir);
+        self::$geladen = array($basis, self::stand($basis));
         require_once $libDir . '/B64.php';
         require_once $libDir . '/Ed.php';
         require_once $libDir . '/Version.php';
@@ -97,7 +117,11 @@ final class Lader
             return;
         }
         try {
-            self::laden($root . '/lib', rtrim($cfg['data_dir'], '/') . '/update/lauf');
+            $laufDir = rtrim($cfg['data_dir'], '/') . '/update/lauf';
+            self::laden($root . '/lib', $laufDir);
+            if (!self::frisch($root . '/lib', $laufDir)) {
+                return;
+            }
             $ab = Ablauf::fuerInstallation($root, $cfg, $pdo);
             if ($ab->laeuft()) {
                 $ab->schritt($now, 8.0);

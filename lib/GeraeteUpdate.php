@@ -10,6 +10,7 @@ namespace FM;
 
 use PDO;
 
+require_once __DIR__ . '/Meta.php';
 require_once __DIR__ . '/Version.php';
 require_once __DIR__ . '/ReleaseKey.php';
 require_once __DIR__ . '/UpdatePlaner.php';
@@ -62,20 +63,12 @@ final class GeraeteUpdate
         return $best;
     }
 
-    private static function meta(PDO $pdo, string $k, string $vorgabe): string
-    {
-        $st = $pdo->prepare('SELECT v FROM fm_meta WHERE k = ?');
-        $st->execute(array($k));
-        $v = $st->fetchColumn();
-        return $v === false ? $vorgabe : (string)$v;
-    }
-
     public static function einstellungen(PDO $pdo, array $cfg): array
     {
         UpdatePlaner::laden($cfg);
         $u = (isset($cfg['update']) && is_array($cfg['update'])) ? $cfg['update'] : array();
         $gesperrtAuto = array_key_exists('geraete_auto', $u);
-        $auto = $gesperrtAuto ? (bool)$u['geraete_auto'] : self::meta($pdo, 'geraete_update_auto', '0') === '1';
+        $auto = $gesperrtAuto ? (bool)$u['geraete_auto'] : (Meta::get($pdo, 'geraete_update_auto') ?? '0') === '1';
         $f = null;
         $gesperrtF = false;
         if (array_key_exists('geraete_fenster_utc', $u) && is_string($u['geraete_fenster_utc'])) {
@@ -83,7 +76,7 @@ final class GeraeteUpdate
             $gesperrtF = $f !== null;
         }
         if ($f === null) {
-            $f = Update\Fenster::parsen(self::meta($pdo, 'geraete_update_fenster', self::VORGABE_FENSTER));
+            $f = Update\Fenster::parsen(Meta::get($pdo, 'geraete_update_fenster') ?? self::VORGABE_FENSTER);
         }
         if ($f === null) {
             $f = Update\Fenster::parsen(self::VORGABE_FENSTER);
@@ -109,12 +102,11 @@ final class GeraeteUpdate
                 return array('ok' => false, 'code' => 'fenster');
             }
         }
-        $st = $pdo->prepare('INSERT INTO fm_meta (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)');
         if (!$e['gesperrt_auto']) {
-            $st->execute(array('geraete_update_auto', $auto ? '1' : '0'));
+            Meta::set($pdo, 'geraete_update_auto', $auto ? '1' : '0');
         }
         if ($f !== null) {
-            $st->execute(array('geraete_update_fenster', Update\Fenster::text($f)));
+            Meta::set($pdo, 'geraete_update_fenster', Update\Fenster::text($f));
         }
         return array('ok' => true, 'code' => '');
     }
@@ -140,8 +132,7 @@ final class GeraeteUpdate
             return null;
         }
         UpdatePlaner::laden($cfg);
-        $setzen = $pdo->prepare('REPLACE INTO fm_meta (k, v) VALUES (?, ?)');
-        $setzen->execute(array('geraete_update_index_zeit', (string)$now));
+        Meta::set($pdo, 'geraete_update_index_zeit', (string)$now);
         $r = call_user_func($holen !== null ? $holen : array(Update\Quelle::class, 'holen'), self::INDEX, -1, -1, 65536);
         if ($r['status'] !== 200) {
             return null;
@@ -151,7 +142,7 @@ final class GeraeteUpdate
             error_log('fm geraete-update: Versionsliste verworfen (Signatur oder Form)');
             return null;
         }
-        $setzen->execute(array('geraete_update_index', (string)json_encode($liste, JSON_UNESCAPED_SLASHES)));
+        Meta::set($pdo, 'geraete_update_index', (string)json_encode($liste, JSON_UNESCAPED_SLASHES));
         return $liste;
     }
 
@@ -163,7 +154,7 @@ final class GeraeteUpdate
             $laufend = isset($site['agent_version']) ? (string)$site['agent_version'] : '';
         }
         if (isset($site['agent_typ']) && $site['agent_typ'] === 'esp32') {
-            $l = json_decode(self::meta($pdo, 'geraete_update_index', '[]'), true);
+            $l = json_decode(Meta::get($pdo, 'geraete_update_index') ?? '[]', true);
             $chip = isset($site['agent_chip']) ? (string)$site['agent_chip'] : '';
             $neu = (is_array($l) && $chip !== '') ? self::neueste($l, $chip) : null;
         } else {

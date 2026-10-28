@@ -31,6 +31,7 @@ require_once __DIR__ . '/../Lang.php';
 require_once __DIR__ . '/../Lizenz.php';
 require_once __DIR__ . '/../Rollen.php';
 require_once __DIR__ . '/../Schema.php';
+require_once __DIR__ . '/../SchemaIconKatalog.php';
 require_once __DIR__ . '/../SchemaBild.php';
 require_once __DIR__ . '/../SchemaDaten.php';
 require_once __DIR__ . '/../Storage.php';

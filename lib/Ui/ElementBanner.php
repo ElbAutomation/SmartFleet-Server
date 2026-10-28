@@ -13,6 +13,7 @@ use FM\Lang;
 use FM\Rollen;
 use FM\ElementAnalyse;
 
+require_once __DIR__ . '/../Meta.php';
 require_once __DIR__ . '/Layout.php';
 require_once __DIR__ . '/../Lang.php';
 require_once __DIR__ . '/../Rollen.php';
@@ -169,9 +170,7 @@ final class ElementBanner
 
     public static function abgelehnt(PDO $pdo): string
     {
-        $st = $pdo->prepare('SELECT v FROM fm_meta WHERE k = ?');
-        $st->execute(array(self::META_KEY));
-        $v = $st->fetchColumn();
+        $v = \FM\Meta::get($pdo, self::META_KEY);
         if (!is_string($v) || $v === '') {
             return '';
         }
@@ -185,8 +184,8 @@ final class ElementBanner
         if ($v === false) {
             return false;
         }
-        $st = $pdo->prepare('INSERT INTO fm_meta (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v = VALUES(v)');
-        return $st->execute(array(self::META_KEY, $v));
+        \FM\Meta::set($pdo, self::META_KEY, $v);
+        return true;
     }
 
     public static function zustand(PDO $pdo, array $cfg, array $user): array

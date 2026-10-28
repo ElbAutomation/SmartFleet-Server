@@ -23,8 +23,10 @@ final class Uebersetzung
     public static function eingang(PDO $pdo, array $geraet, array $in, int $now): array
     {
         $dev = (string)$geraet['id'];
-        $g = Nummern::geraetMsno($pdo, $dev);
+        $g = self::nr($pdo, $geraet);
         $karte = array();
+
+        $merk = array();
         if (isset($in['samples']) && is_array($in['samples'])) {
 
             $letzte = null;
@@ -64,7 +66,7 @@ final class Uebersetzung
                 }
                 foreach (self::PROBE_LISTEN as $f) {
                     if (isset($s[$f]) && is_array($s[$f])) {
-                        $s[$f] = self::listeEin($pdo, $geraet, $s[$f], $karte);
+                        $s[$f] = self::listeEin($pdo, $geraet, $s[$f], $karte, $merk);
                     }
                 }
                 $in['samples'][$i] = $s;
@@ -78,7 +80,7 @@ final class Uebersetzung
                 if (!isset($e['msno']) || !is_numeric($e['msno']) || (int)$e['msno'] <= 0) {
                     $e['msno'] = $g;
                 } else {
-                    $x = self::lokal($pdo, $geraet, (int)$e['msno'], $karte);
+                    $x = self::lokal($pdo, $geraet, (int)$e['msno'], $karte, $merk);
 
                     $e['msno'] = $x !== null ? $x : $g;
                 }
@@ -92,8 +94,8 @@ final class Uebersetzung
                     $neu[] = $e;
                     continue;
                 }
-                $k = self::vaultSchluesselEin($g, $e['entry_key'], function (int $lokal) use ($pdo, $geraet, $karte) {
-                    return self::lokal($pdo, $geraet, $lokal, $karte);
+                $k = self::vaultSchluesselEin($g, $e['entry_key'], function (int $lokal) use ($pdo, $geraet, $karte, &$merk) {
+                    return self::lokal($pdo, $geraet, $lokal, $karte, $merk);
                 });
                 if ($k !== null) {
                     $e['entry_key'] = $k;
@@ -107,9 +109,9 @@ final class Uebersetzung
 
     public static function ausgang(PDO $pdo, array $geraet, array $a): array
     {
-        $g = Nummern::geraetMsno($pdo, (string)$geraet['id']);
+        $g = self::nr($pdo, $geraet);
         $siteId = (string)$geraet['site_id'];
-        $rueck = Nummern::rueckKarte($pdo, $geraet);
+        $rueck = self::rueck($pdo, $geraet);
         $zu = function (int $msno) use ($pdo, $siteId, $g, $rueck): ?int {
             return self::zurueck($pdo, $siteId, $g, $rueck, $msno);
         };
@@ -151,9 +153,9 @@ final class Uebersetzung
 
     public static function auftraege(PDO $pdo, array $geraet, array $jobs): array
     {
-        $g = Nummern::geraetMsno($pdo, (string)$geraet['id']);
+        $g = self::nr($pdo, $geraet);
         $siteId = (string)$geraet['site_id'];
-        $rueck = Nummern::rueckKarte($pdo, $geraet);
+        $rueck = self::rueck($pdo, $geraet);
         $liefern = array();
         $verwerfen = array();
         foreach ($jobs as $j) {
@@ -169,6 +171,16 @@ final class Uebersetzung
             $liefern[] = $j;
         }
         return array('liefern' => $liefern, 'verwerfen' => $verwerfen);
+    }
+
+    public static function nr(PDO $pdo, array $geraet): int
+    {
+        return isset($geraet['_msno']) ? (int)$geraet['_msno'] : Nummern::geraetMsno($pdo, (string)$geraet['id']);
+    }
+
+    public static function rueck(PDO $pdo, array $geraet): array
+    {
+        return isset($geraet['_rueck']) ? $geraet['_rueck'] : Nummern::rueckKarte($pdo, $geraet);
     }
 
     public static function msnoEingang(PDO $pdo, array $geraet, int $lokal, int $now): ?int
@@ -207,9 +219,15 @@ final class Uebersetzung
         return null;
     }
 
-    private static function lokal(PDO $pdo, array $geraet, int $lokal, array $karte): ?int
+    private static function lokal(PDO $pdo, array $geraet, int $lokal, array $karte, array &$merk): ?int
     {
-        return isset($karte[$lokal]) ? $karte[$lokal] : Nummern::lokalAnlegen($pdo, $geraet, $lokal);
+        if (isset($karte[$lokal])) {
+            return $karte[$lokal];
+        }
+        if (!array_key_exists($lokal, $merk)) {
+            $merk[$lokal] = Nummern::lokalAnlegen($pdo, $geraet, $lokal);
+        }
+        return $merk[$lokal];
     }
 
     private static function zurueck(PDO $pdo, string $siteId, int $g, array $rueck, int $msno): ?int
@@ -223,7 +241,7 @@ final class Uebersetzung
         return null;
     }
 
-    private static function listeEin(PDO $pdo, array $geraet, array $liste, array $karte): array
+    private static function listeEin(PDO $pdo, array $geraet, array $liste, array $karte, array &$merk): array
     {
         $neu = array();
         foreach ($liste as $e) {
@@ -235,7 +253,7 @@ final class Uebersetzung
             if ((int)$e['msno'] < 1) {
                 continue;
             }
-            $x = self::lokal($pdo, $geraet, (int)$e['msno'], $karte);
+            $x = self::lokal($pdo, $geraet, (int)$e['msno'], $karte, $merk);
             if ($x !== null) {
                 $e['msno'] = $x;
                 $neu[] = $e;

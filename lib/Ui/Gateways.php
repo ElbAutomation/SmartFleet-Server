@@ -24,28 +24,27 @@ use PDO;
 final class Gateways
 {
 
-    public static function zeilen(PDO $pdo, string $siteId, int $now): array
+    public static function zeilen(PDO $pdo, string $siteId, int $now, ?array $vorab = null): array
     {
-        $store = new Store($pdo);
-        $geraete = $store->geraete($siteId);
-        $einzeln = count($geraete) <= 1;
-        $site = $store->siteById($siteId);
-        $schwere = Events::schwereJeMsno($pdo, $siteId);
-        $anzahl = array();
-        $st = $pdo->prepare('SELECT device_id, COUNT(*) AS n FROM fm_nummer WHERE site_id = ? AND art = ? AND device_id IS NOT NULL GROUP BY device_id');
-        $st->execute(array($siteId, Nummern::ART_MS));
-        foreach ($st->fetchAll() as $r) {
-            $anzahl[(string)$r['device_id']] = (int)$r['n'];
+        if ($vorab === null) {
+            $st = $pdo->prepare('SELECT * FROM fm_site WHERE id = ?');
+            $st->execute(array($siteId));
+            $row = $st->fetch();
+            if (!$row) {
+                return array();
+            }
+            $vorab = self::vorab($pdo, array($row))[$siteId];
         }
+        $geraete = $vorab['geraete'];
+        $einzeln = count($geraete) <= 1;
+        $site = $vorab['site'];
+        $schwere = $vorab['schwere'];
+        $anzahl = $vorab['anzahl'];
         $aus = array();
         foreach ($geraete as $g) {
             $id = (string)$g['id'];
-            $msno = 0;
-            try {
-                $msno = Nummern::geraetMsno($pdo, $id);
-            } catch (\RuntimeException $e) {
-                $msno = 0;
-            }
+
+            $msno = isset($vorab['nummern'][$id]) ? $vorab['nummern'][$id] : 0;
 
             $ls = $einzeln
                 ? (isset($site['last_seen']) && $site['last_seen'] !== null ? (int)$site['last_seen'] : null)
@@ -55,7 +54,7 @@ final class Gateways
             if (isset($schwere[$msno])) {
                 $zustand = Miniservers::schlechterer($zustand, $schwere[$msno]);
             }
-            $alias = $store->siteById($siteId, $id);
+            $alias = Store::siteMitGeraet($site, $g);
             $gateway = (string)$g['typ'] === 'esp32';
             $aus[] = array(
                 'id' => $id, 'msno' => $msno,
@@ -69,6 +68,47 @@ final class Gateways
                 'last_seen' => $ls, 'alter_s' => $alter, 'zustand' => $zustand,
                 'update' => GeraeteUpdate::verfuegbarFuerSite($pdo, $alias),
             );
+        }
+        return $aus;
+    }
+
+    public static function vorab(PDO $pdo, array $siteRows, ?array $schwere = null): array
+    {
+        $aus = array();
+        foreach ($siteRows as $s) {
+            $aus[(string)$s['id']] = array('site' => $s, 'geraete' => array(), 'schwere' => array(),
+                                           'anzahl' => array(), 'nummern' => array());
+        }
+        if (count($aus) === 0) {
+            return $aus;
+        }
+        $ids = array_keys($aus);
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        foreach ((new Store($pdo))->geraeteVieler($ids) as $sid => $liste) {
+            $aus[$sid]['geraete'] = $liste;
+        }
+        if ($schwere === null) {
+            $schwere = count($ids) === 1
+                ? array($ids[0] => Events::schwereJeMsno($pdo, $ids[0]))
+                : Events::schwereAlleStandorte($pdo);
+        }
+        foreach ($schwere as $sid => $je) {
+            if (isset($aus[$sid])) {
+                $aus[$sid]['schwere'] = $je;
+            }
+        }
+
+        $st = $pdo->prepare('SELECT site_id, device_id, art, msno FROM fm_nummer WHERE site_id IN (' . $in . ') '
+            . 'AND device_id IS NOT NULL AND art IN (?, ?)');
+        $st->execute(array_merge($ids, array(Nummern::ART_MS, Nummern::ART_GERAET)));
+        foreach ($st->fetchAll() as $r) {
+            $sid = (string)$r['site_id'];
+            $dev = (string)$r['device_id'];
+            if ((string)$r['art'] === Nummern::ART_MS) {
+                $aus[$sid]['anzahl'][$dev] = (isset($aus[$sid]['anzahl'][$dev]) ? $aus[$sid]['anzahl'][$dev] : 0) + 1;
+            } else {
+                $aus[$sid]['nummern'][$dev] = (int)$r['msno'];
+            }
         }
         return $aus;
     }

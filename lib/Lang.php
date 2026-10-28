@@ -131,6 +131,16 @@ final class Lang
         }
         $pfad = __DIR__ . '/../lang/' . $sprache . '.ini';
 
+        $php = __DIR__ . '/../lang/' . $sprache . '.php';
+        if (is_file($php)) {
+            $vorab = @include $php;
+            if (is_array($vorab) && isset($vorab['quelle'], $vorab['daten']) && is_array($vorab['daten'])
+                && $vorab['quelle'] === @sha1_file($pfad)) {
+                self::$cache[$sprache] = $vorab['daten'];
+                return self::$cache[$sprache];
+            }
+        }
+
         $daten = @parse_ini_file($pfad);
         self::$cache[$sprache] = is_array($daten) ? $daten : array();
         return self::$cache[$sprache];

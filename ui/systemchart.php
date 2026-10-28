@@ -242,15 +242,7 @@ if (!defined('FM_UI_TESTMODUS')) {
     }
 
     if (empty($site) || $msDaten === null || !FM\Rollen::darfAmStandort($user, $siteId, 'betrachter', $pdo)) {
-        http_response_code(404);
-        echo FM\Ui\Layout::head(FM\Lang::t('ms.nicht_gefunden_titel'), 'miniserver', $user, '', array(
-            array('label' => FM\Lang::t('nav.miniserver'), 'href' => 'miniserver.php'),
-            array('label' => FM\Lang::t('ms.unbekannt')),
-        ), false, FM\Ui\Layout::kontoFlashLesen($pdo), FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg));
-        echo '<div class="fm-card"><div class="fm-banner fm-banner-danger">' . FM\Ui\Layout::esc(FM\Lang::t('ms.ist_unbekannt')) . '</div>'
-            . '<p><a href="miniserver.php">' . FM\Ui\Layout::esc(FM\Lang::t('ms.zurueck_zur_uebersicht')) . '</a></p></div>' . "\n";
-        echo FM\Ui\Layout::foot();
-        exit;
+        FM\Ui\Layout::nichtGefunden($pdo, $cfg, $user, 'ms', FM\Ui\Layout::kontoFlashLesen($pdo));
     }
 
     $now = time();
@@ -267,7 +259,7 @@ if (!defined('FM_UI_TESTMODUS')) {
         'spanne' => $spanne,
     );
 
-    $csrf = FM\Ui\Layout::csrfToken(isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '');
+    $csrf = FM\Ui\Layout::csrfToken(FM\Ui\Layout::sid());
     $freigabeAktiv = FM\ChartFreigabe::finden(
         $pdo, $siteId, $msno, 'system', FM\ChartFreigabe::ziel('system', $metrikKey)
     ) !== null;

@@ -7,14 +7,10 @@ declare(strict_types=1);
 
 namespace FM;
 
-use SimpleXMLElement;
-
 require_once __DIR__ . '/XmlQuelle.php';
 
 final class Projektmodell
 {
-
-    private const MODELL_VERSION = 18;
 
     private const HARDWARE_TYPEN = array(
         'LoxLIVE', 'LoxMORE', 'LoxREL', 'LoxTree', 'LoxAIR', 'CommDMX', 'Comm1wire', 'LoxKnx', 'NetworkDevice',
@@ -90,6 +86,49 @@ final class Projektmodell
         'SysVar', 'User', 'UserGroup', 'Permission', 'RightGroup', 'Mode', 'CalendarEntry', 'InputRef', 'OutputRef',
     );
 
+    private const GERAETE_TYPEN = array(
+        'Lox1wireDevice', 'LoxDMXdevice', 'MusicExt', 'TreeDevice', 'DaliDevice', 'LoxInternormDevice', 'LoxOCEANDevice',
+    );
+
+    private $raeume = array();
+
+    private $kategorien = array();
+
+    private $nutzerNachUuid = array();
+
+    private $gruppenRoh = array();
+
+    private $kopf = array();
+
+    private $objekte = array();
+
+    private $eintraege = array();
+
+    private $items = array();
+
+    private $raumRef = array();
+
+    private $anlagenweit = array();
+
+    private $miniserver = array();
+
+    private $modbus = array();
+
+    private $virtEin = array();
+
+    private $virtAus = array();
+
+    private $offeneMs = array();
+    private $offeneAw = array();
+    private $offeneMb = array();
+    private $offeneVin = array();
+    private $offeneVout = array();
+    private $offeneRid = array();
+
+    private function __construct()
+    {
+    }
+
     public static function ausDatei(string $pfad, array $firmwareJeSerial = array(), ?array &$fehler = null): ?array
     {
         $fehler = null;
@@ -97,38 +136,599 @@ final class Projektmodell
             $fehler = self::fehler('datei', $pfad, 'Datei nicht gefunden');
             return null;
         }
-        if (!function_exists('simplexml_load_file')) {
-            $fehler = self::fehler('erweiterung', $pfad, 'PHP-Erweiterung SimpleXML fehlt');
+        if (!class_exists('XMLReader')) {
+            $fehler = self::fehler('erweiterung', $pfad, 'PHP-Erweiterung XMLReader fehlt');
             return null;
         }
         $vorher = libxml_use_internal_errors(true);
         libxml_clear_errors();
+        $r = new \XMLReader();
+        $lauf = new self();
+        $wurzel = null;
+        $gelesen = false;
+        $intern = null;
 
-        $xml = @simplexml_load_file(XmlQuelle::uri($pfad), 'SimpleXMLElement', LIBXML_NONET | LIBXML_COMPACT | LIBXML_PARSEHUGE);
+        if (@$r->open(XmlQuelle::uri($pfad), null, LIBXML_NONET | LIBXML_COMPACT | LIBXML_PARSEHUGE)) {
+            try {
+                $gelesen = $lauf->durchlaufen($r, $wurzel);
+            } catch (\Throwable $e) {
+                $intern = $e;
+            }
+            $r->close();
+        }
         $xmlFehler = libxml_get_errors();
         libxml_clear_errors();
         libxml_use_internal_errors($vorher);
-        if ($xml === false) {
-            $erster = null;
-            foreach ($xmlFehler as $e) {
-                if ($e->level >= LIBXML_ERR_ERROR) {
-                    $erster = $e;
-                    break;
-                }
+
+        $erster = null;
+        foreach ($xmlFehler as $e) {
+            if ($e->level >= LIBXML_ERR_ERROR) {
+                $erster = $e;
+                break;
             }
-            $fehler = $erster === null
-                ? self::fehler('xml', $pfad, 'XML nicht lesbar')
-                : self::fehler('xml', $pfad, trim($erster->message), (int)$erster->line, (int)$erster->column);
+        }
+        if ($erster !== null) {
+            $fehler = self::fehler('xml', $pfad, trim($erster->message), (int)$erster->line, (int)$erster->column);
             return null;
         }
-
+        if ($intern !== null) {
+            $fehler = self::fehler('intern', $pfad, get_class($intern) . ': ' . $intern->getMessage()
+                . ' (' . basename($intern->getFile()) . ':' . $intern->getLine() . ')');
+            return null;
+        }
+        if ($wurzel === null || !$gelesen) {
+            $fehler = self::fehler('xml', $pfad, 'XML nicht lesbar');
+            return null;
+        }
+        if ($lauf->kopf === array()) {
+            $fehler = self::fehler('kein_dokument', $pfad, 'Kein Knoten <C Type="Document"> unter dem Wurzelelement <' . $wurzel . '>');
+            return null;
+        }
         try {
-            return self::auswerten($xml, $firmwareJeSerial, $pfad, $fehler);
+            $modell = $lauf->modell();
         } catch (\Throwable $e) {
             $fehler = self::fehler('intern', $pfad, get_class($e) . ': ' . $e->getMessage()
                 . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
             return null;
         }
+        return $firmwareJeSerial === array() ? $modell : self::wendeFirmwareAn($modell, $firmwareJeSerial);
+    }
+
+    private static function weiter(\XMLReader $r, bool &$kaputt): bool
+    {
+        try {
+            return @$r->read();
+        } catch (\Throwable $e) {
+            $kaputt = true;
+            return false;
+        }
+    }
+
+    private function durchlaufen(\XMLReader $r, ?string &$wurzel): bool
+    {
+        $stapel = array();
+        $imDokument = false;
+        $fertig = false;
+        $nr = 0;
+        $kaputt = false;
+        while (self::weiter($r, $kaputt)) {
+            $art = $r->nodeType;
+            if ($art === \XMLReader::ELEMENT) {
+                if ($wurzel === null) {
+                    $wurzel = $r->localName;
+                    continue;
+                }
+                if (!$imDokument) {
+                    if (!$fertig && $r->depth === 1 && $r->getAttribute('Type') === 'Document') {
+                        $this->kopf = array(
+                            'ersteller'     => self::attr($r, 'Creator'),
+                            'kunde'         => self::attr($r, 'Cust'),
+                            'titel'         => self::attr($r, 'Title'),
+                            'firmware_ziel' => self::firmwareFormatieren(self::attr($r, 'ConfigVersion')),
+                            'datum'         => self::attr($r, 'Date'),
+                            'ort'           => self::attr($r, 'Town'),
+                        );
+                        $fertig = true;
+                        if ($r->isEmptyElement) {
+                            continue;
+                        }
+                        $imDokument = true;
+                        $stapel = array(array('typ' => 'Document', 'nr' => 0, 'io' => null, 'hwNah' => null));
+                    }
+                    continue;
+                }
+                $leer = $r->isEmptyElement;
+                $stapel[] = $this->anfang($r, $stapel[count($stapel) - 1], ++$nr);
+                if ($leer) {
+                    $this->ende(array_pop($stapel), $stapel);
+                }
+            } elseif ($art === \XMLReader::END_ELEMENT && $imDokument) {
+                if (count($stapel) === 1) {
+                    $imDokument = false;
+                    $stapel = array();
+                    continue;
+                }
+                $this->ende(array_pop($stapel), $stapel);
+            }
+        }
+        return !$kaputt;
+    }
+
+    private static function attr(\XMLReader $r, string $name): ?string
+    {
+        $wert = $r->getAttribute($name);
+        return ($wert === null || $wert === '') ? null : $wert;
+    }
+
+    private static function text(\XMLReader $r, string $name): string
+    {
+        return (string)$r->getAttribute($name);
+    }
+
+    private static function attrAlsInt(\XMLReader $r, string $name): ?int
+    {
+        $wert = self::text($r, $name);
+        return ($wert !== '' && is_numeric($wert)) ? (int)$wert : null;
+    }
+
+    private function anfang(\XMLReader $r, array &$eltern, int $nr): array
+    {
+        $typ = self::text($r, 'Type');
+        $rahmen = array('typ' => $typ, 'nr' => $nr, 'io' => null, 'hwNah' => $eltern['hwNah']);
+
+        if ($r->localName === 'IoData' && $eltern['io'] === null) {
+            $eltern['io'] = array(self::text($r, 'Pr'), self::text($r, 'Cr'));
+        }
+
+        if ($this->offeneMb !== array()) {
+            $this->registerPruefen($r);
+        }
+        if ($typ === '') {
+            return $rahmen;
+        }
+
+        if ($typ === 'Place' || $typ === 'Category') {
+            $uuid = self::text($r, 'U');
+            if ($uuid !== '') {
+                if ($typ === 'Place') {
+                    $this->raeume[$uuid] = self::text($r, 'Title');
+                } else {
+                    $this->kategorien[$uuid] = self::text($r, 'Title');
+                }
+            }
+        } elseif ($typ === 'User' || $typ === 'UserGroup') {
+            $this->nutzerLesen($r, $typ);
+        }
+
+        if (!isset(self::ausschluss()[$typ])) {
+            $this->objekte[$nr] = array('name' => self::text($r, 'Title'), 'typ' => $typ, 'uuid' => self::text($r, 'U'), 'io' => null);
+            $rahmen['obj'] = true;
+        }
+
+        $bis = $eltern['hwNah'];
+        if (($bis !== null && $bis >= 0) || $this->offeneAw !== array()) {
+            $item = $this->innenItem($r, $typ, $eltern['typ']);
+            if ($item !== null) {
+                $rid = count($this->raumRef);
+                $this->raumRef[] = array(null, array());
+                $item['rid'] = $rid;
+                $id = count($this->items);
+                $this->items[] = $item;
+                if ($bis !== null && $bis >= 0) {
+                    $this->eintraege[$bis][$item['liste']][] = $id;
+                }
+                foreach ($this->offeneAw as $aw) {
+                    $this->eintraege[$aw][$item['liste']][] = $id;
+                }
+                $rahmen['rid'] = $rid;
+            }
+        }
+
+        if ($typ === 'LoxLIVE') {
+            $rahmen['ms'] = count($this->miniserver);
+            $this->miniserver[] = array(
+                'name'     => self::text($r, 'Title'),
+                'modell'   => self::modellName(self::text($r, 'Miniserver')),
+                'serial'   => self::attr($r, 'Serial'),
+                'hardware' => array(), 'modbus' => array(), 'ein' => array(), 'einfach' => array(), 'aus' => array(),
+            );
+        }
+        if (in_array($typ, self::HARDWARE_TYPEN, true)) {
+
+            $rahmen['hwNah'] = -1;
+            if ($this->offeneMs !== array() || isset($rahmen['ms'])) {
+                $id = $this->neuerEintrag($r, $typ);
+                $rahmen['hwNah'] = $id;
+                foreach ($this->offeneMs as $ms) {
+                    $this->miniserver[$ms]['hardware'][] = $id;
+                }
+                if (isset($rahmen['ms'])) {
+                    $this->miniserver[$rahmen['ms']]['hardware'][] = $id;
+                }
+            }
+        }
+        if (in_array($typ, self::ANLAGENWEITE_HARDWARE_TYPEN, true)) {
+            $rahmen['aw'] = $this->neuerEintrag($r, $typ);
+            $this->anlagenweit[] = $rahmen['aw'];
+        }
+
+        if ($this->offeneMs !== array()) {
+            $this->jeMiniserver($r, $typ, $rahmen);
+        }
+
+        if (isset($rahmen['ms'])) {
+            $this->offeneMs[] = $rahmen['ms'];
+        }
+        if (isset($rahmen['aw'])) {
+            $this->offeneAw[] = $rahmen['aw'];
+        }
+        if (isset($rahmen['mb'])) {
+            $this->offeneMb[] = $rahmen['mb'];
+        }
+        if (isset($rahmen['vin'])) {
+            $this->offeneVin[] = $rahmen['vin'];
+        }
+        if (isset($rahmen['vout'])) {
+            $this->offeneVout[] = $rahmen['vout'];
+        }
+        if (isset($rahmen['rid'])) {
+            $this->offeneRid[] = $rahmen['rid'];
+        }
+        return $rahmen;
+    }
+
+    private function ende(array $rahmen, array &$stapel): void
+    {
+        if (isset($rahmen['ms'])) {
+            array_pop($this->offeneMs);
+        }
+        if (isset($rahmen['aw'])) {
+            array_pop($this->offeneAw);
+        }
+        if (isset($rahmen['mb'])) {
+            array_pop($this->offeneMb);
+        }
+        if (isset($rahmen['vin'])) {
+            array_pop($this->offeneVin);
+        }
+        if (isset($rahmen['vout'])) {
+            array_pop($this->offeneVout);
+        }
+        $io = $rahmen['io'];
+        if (isset($rahmen['rid'])) {
+            array_pop($this->offeneRid);
+            $this->raumRef[$rahmen['rid']][0] = $io;
+        }
+
+        if ($io !== null && $io[0] !== '') {
+            foreach ($this->offeneRid as $rid) {
+                $this->raumRef[$rid][1][] = array($rahmen['nr'], $io[0], $io[1]);
+            }
+        }
+        if (isset($rahmen['obj'])) {
+            if ($io === null) {
+                unset($this->objekte[$rahmen['nr']]);
+            } else {
+                $this->objekte[$rahmen['nr']]['io'] = $io;
+            }
+        }
+    }
+
+    private static function ausschluss(): array
+    {
+        static $a = null;
+        if ($a === null) {
+            $a = array_fill_keys(self::OBJEKT_AUSSCHLUSS, true);
+        }
+        return $a;
+    }
+
+    private function nutzerLesen(\XMLReader $r, string $typ): void
+    {
+        if ($typ === 'User') {
+            $this->nutzerNachUuid[self::text($r, 'U')] = array(
+                'name'          => self::text($r, 'Title'),
+                'hauptbenutzer' => self::text($r, 'Main') === 'true',
+                'email'         => self::attr($r, 'Ema'),
+                'telefon'       => self::attr($r, 'Phn'),
+                'gruppen'       => array(),
+                'rolle'         => 'Benutzer',
+            );
+            return;
+        }
+        $ugTyp = self::text($r, 'UgType');
+        if ($ugTyp === '3') {
+            return;
+        }
+        $this->gruppenRoh[] = array(
+            'name'             => self::text($r, 'Title'),
+            'vollzugriff'      => $ugTyp === '4',
+            'mitglieder_uuids' => array_values(array_filter(explode(',', self::text($r, 'User')), function (string $u): bool {
+                return $u !== '';
+            })),
+        );
+    }
+
+    private function innenItem(\XMLReader $r, string $typ, string $elternTyp): ?array
+    {
+        if (isset(self::ANSCHLUSS_ART[$typ])) {
+            $iname = self::text($r, 'IName');
+
+            if ($iname === '' || $elternTyp === 'LoxDeviceCaption' || ($typ === 'DigitalIn' && $elternTyp === 'LoxAinV2')) {
+                return null;
+            }
+            return array('liste' => 'anschluesse', 'daten' => array(
+                'iname'        => $iname,
+                'titel'        => self::text($r, 'Title'),
+                'beschreibung' => self::attr($r, 'Desc'),
+                'art'          => self::ANSCHLUSS_ART[$typ],
+            ));
+        }
+        if (in_array($typ, self::GERAETE_TYPEN, true)) {
+
+            return array('liste' => 'geraete', 'daten' => array(
+                'titel'        => self::text($r, 'Title'),
+
+                'seriennummer' => self::attr($r, 'ROMID') ?? self::attr($r, 'Serial'),
+                'typ'          => $typ,
+            ));
+        }
+        if ($typ === 'EIBactor' || $typ === 'EIBsensor') {
+
+            $adresse = self::text($r, 'EibAddr');
+            if ($adresse === '') {
+                return null;
+            }
+            return array('liste' => 'gruppenadressen', 'daten' => array(
+                'adresse'  => $adresse,
+                'titel'    => self::text($r, 'Title'),
+                'richtung' => $typ === 'EIBactor' ? 'aktor' : 'sensor',
+                'iname'    => self::attr($r, 'IName'),
+
+                'eib_typ'  => self::attr($r, 'EIBType'),
+            ));
+        }
+        return null;
+    }
+
+    private function neuerEintrag(\XMLReader $r, string $typ): int
+    {
+        $this->eintraege[] = array(
+            'typ'                    => $typ,
+
+            'miniserver_modell'      => $typ === 'LoxLIVE' ? self::modellName(self::text($r, 'Miniserver')) : null,
+
+            'protokoll'              => self::attr($r, 'Protocol'),
+            'tid'                    => self::attr($r, 'TId'),
+            'subtyp'                 => self::attr($r, 'SubType'),
+
+            'eingebaut'              => self::text($r, 'IDev') === 'true',
+
+            'serial'                 => self::attr($r, 'Serial') ?? self::attr($r, 'MAC'),
+            'titel'                  => self::text($r, 'Title'),
+
+            'hwversion'              => self::attr($r, 'HwVersion'),
+
+            'adresse'                => self::attr($r, 'Addr'),
+            'schaltschrank'          => self::attr($r, 'SwitchBoard'),
+            'schaltschrank_reihe'    => self::attrAlsInt($r, 'SwitchBoardRow'),
+            'schaltschrank_position' => self::attrAlsInt($r, 'SwitchBoardPos'),
+            'details'                => self::hardwareZusatzDetails($r, $typ),
+            'anschluesse'            => array(),
+            'geraete'                => array(),
+            'gruppenadressen'        => array(),
+        );
+        return count($this->eintraege) - 1;
+    }
+
+    private function jeMiniserver(\XMLReader $r, string $typ, array &$rahmen): void
+    {
+        if ($typ === 'ModbusServer') {
+            $rahmen['mb'] = count($this->modbus);
+            $this->modbus[] = array('titel' => self::text($r, 'Title'), 'adresse' => self::text($r, 'Address'), 'register' => array());
+            foreach ($this->offeneMs as $ms) {
+                $this->miniserver[$ms]['modbus'][] = $rahmen['mb'];
+            }
+            return;
+        }
+
+        if (in_array($typ, self::VIRTUAL_EINGANG_BEFEHL_TYPEN, true)) {
+            foreach ($this->offeneVin as $v) {
+                $this->virtEin[$v]['befehle'][] = array('titel' => self::text($r, 'Title'), 'muster' => self::text($r, 'Check'));
+            }
+        } elseif ($typ === 'VirtualOutCmd') {
+            foreach ($this->offeneVout as $v) {
+                $this->virtAus[$v]['befehle'][] = array(
+                    'titel' => self::text($r, 'Title'),
+                    'ein'   => self::attr($r, 'CmdOn'),
+                    'aus'   => self::attr($r, 'CmdOff'),
+                );
+            }
+        }
+        if (isset(self::VIRTUAL_EINGANG_MIT_ADRESSE[$typ])) {
+
+            $adresse = self::text($r, 'Address');
+            $port = self::attr($r, 'Port');
+            if ($adresse === '' && $port === null) {
+                return;
+            }
+            $rahmen['vin'] = count($this->virtEin);
+            $this->virtEin[] = array(
+                'art'     => self::VIRTUAL_EINGANG_MIT_ADRESSE[$typ],
+                'titel'   => self::text($r, 'Title'),
+                'adresse' => $adresse !== '' ? $adresse : null,
+                'port'    => $port,
+
+                'zyklus'  => self::attr($r, 'Poll'),
+                'befehle' => array(),
+            );
+            foreach ($this->offeneMs as $ms) {
+                $this->miniserver[$ms]['ein'][] = $rahmen['vin'];
+            }
+        } elseif (in_array($typ, self::VIRTUAL_EINGANG_EINFACH, true)) {
+            $einfach = array('titel' => self::text($r, 'Title'), 'beschreibung' => self::attr($r, 'Desc'));
+            foreach ($this->offeneMs as $ms) {
+                $this->miniserver[$ms]['einfach'][] = $einfach;
+            }
+        } elseif ($typ === 'VirtualOut') {
+            $adresse = self::text($r, 'Address');
+            if ($adresse === '') {
+                return;
+            }
+            $rahmen['vout'] = count($this->virtAus);
+            $this->virtAus[] = array(
+                'art'     => self::virtualAusgangArt($adresse),
+                'titel'   => self::text($r, 'Title'),
+                'adresse' => $adresse,
+                'befehle' => array(),
+            );
+            foreach ($this->offeneMs as $ms) {
+                $this->miniserver[$ms]['aus'][] = $rahmen['vout'];
+            }
+        }
+    }
+
+    private function registerPruefen(\XMLReader $r): void
+    {
+        $modbusAdresse = self::text($r, 'ModbusAddress');
+        if ($modbusAdresse === '' || !is_numeric($modbusAdresse)) {
+            return;
+        }
+        $register = array(
+            'titel'          => self::text($r, 'Title'),
+            'iname'          => self::attr($r, 'IName'),
+            'modbus_adresse' => (int)$modbusAdresse,
+            'datentyp'       => self::attr($r, 'ModbusDataType'),
+            'befehl'         => self::attr($r, 'ModbusCmd'),
+            'zyklus'         => self::attr($r, 'ModbusPollingCycle'),
+        );
+        foreach ($this->offeneMb as $mb) {
+            $this->modbus[$mb]['register'][] = $register;
+        }
+    }
+
+    private function raumVon(int $rid): array
+    {
+        list($eigen, $nachfahren) = $this->raumRef[$rid];
+        $raum = $eigen !== null ? $eigen[0] : '';
+        $kategorie = $eigen !== null ? $eigen[1] : '';
+        if ($raum === '' || !isset($this->raeume[$raum])) {
+
+            usort($nachfahren, function (array $a, array $b): int {
+                return $a[0] <=> $b[0];
+            });
+            foreach ($nachfahren as $n) {
+                if (isset($this->raeume[$n[1]])) {
+                    $raum = $n[1];
+                    $kategorie = $n[2];
+                    break;
+                }
+            }
+        }
+        if ($raum === '' || !isset($this->raeume[$raum])) {
+            return array(null, '');
+        }
+        return array($this->raeume[$raum], isset($this->kategorien[$kategorie]) ? $this->kategorien[$kategorie] : '');
+    }
+
+    private function modell(): array
+    {
+        $eintrag = function (int $id): array {
+            $e = $this->eintraege[$id];
+            foreach (array('anschluesse', 'geraete', 'gruppenadressen') as $liste) {
+                $aus = array();
+                foreach ($e[$liste] as $itemId) {
+                    $daten = $this->items[$itemId]['daten'];
+                    list($daten['raum'], $daten['kategorie']) = $this->raumVon($this->items[$itemId]['rid']);
+                    $aus[] = $daten;
+                }
+                $e[$liste] = $aus;
+            }
+            return $e;
+        };
+
+        $objekte = array();
+        foreach ($this->objekte as $o) {
+            $raumUuid = $o['io'][0];
+            if ($raumUuid === '' || !isset($this->raeume[$raumUuid])) {
+                continue;
+            }
+            $kategorieUuid = $o['io'][1];
+            $objekte[] = array(
+                'name'      => $o['name'],
+                'typ'       => $o['typ'],
+                'raum'      => $this->raeume[$raumUuid],
+                'kategorie' => isset($this->kategorien[$kategorieUuid]) ? $this->kategorien[$kategorieUuid] : '',
+                'uuid'      => $o['uuid'],
+            );
+        }
+
+        $miniserver = array();
+        foreach ($this->miniserver as $ms) {
+            $miniserver[] = array(
+                'name'         => $ms['name'],
+                'modell'       => $ms['modell'],
+                'serial'       => $ms['serial'],
+                'hardware'     => array_map($eintrag, $ms['hardware']),
+                'modbus'       => array('server' => array_map(function (int $id): array {
+                    return $this->modbus[$id];
+                }, $ms['modbus'])),
+                'virtuelle_io' => array(
+                    'eingaenge'         => array_map(function (int $id): array {
+                        return $this->virtEin[$id];
+                    }, $ms['ein']),
+                    'eingaenge_einfach' => $ms['einfach'],
+                    'ausgaenge'         => array_map(function (int $id): array {
+                        return $this->virtAus[$id];
+                    }, $ms['aus']),
+                ),
+            );
+        }
+
+        list($nutzer, $nutzergruppen) = $this->nutzerAufloesen();
+        return array(
+            'kopf'                 => $this->kopf,
+            'raeume'               => $this->raeume,
+            'kategorien'           => $this->kategorien,
+            'hardware_anlagenweit' => array_map($eintrag, $this->anlagenweit),
+            'nutzer'               => $nutzer,
+            'nutzergruppen'        => $nutzergruppen,
+            'objekte'              => $objekte,
+            'miniserver'           => $miniserver,
+        );
+    }
+
+    private function nutzerAufloesen(): array
+    {
+        $nutzerNachUuid = $this->nutzerNachUuid;
+        foreach ($this->gruppenRoh as $g) {
+            foreach ($g['mitglieder_uuids'] as $uuid) {
+                if (!isset($nutzerNachUuid[$uuid])) {
+                    continue;
+                }
+                $nutzerNachUuid[$uuid]['gruppen'][] = $g['name'];
+                if ($g['vollzugriff']) {
+                    $nutzerNachUuid[$uuid]['rolle'] = 'Administrator';
+                }
+            }
+        }
+        foreach ($nutzerNachUuid as $uuid => $n) {
+            if ($n['hauptbenutzer']) {
+                $nutzerNachUuid[$uuid]['rolle'] = 'Administrator';
+            }
+        }
+
+        $nutzergruppen = array();
+        foreach ($this->gruppenRoh as $g) {
+            $mitglieder = array();
+            foreach ($g['mitglieder_uuids'] as $uuid) {
+                if (isset($nutzerNachUuid[$uuid])) {
+                    $mitglieder[] = $nutzerNachUuid[$uuid]['name'];
+                }
+            }
+            $nutzergruppen[] = array('name' => $g['name'], 'vollzugriff' => $g['vollzugriff'], 'mitglieder' => $mitglieder);
+        }
+        return array(array_values($nutzerNachUuid), $nutzergruppen);
     }
 
     private static function fehler(string $art, string $pfad, string $meldung, int $zeile = 0, int $spalte = 0): array
@@ -183,54 +783,6 @@ final class Projektmodell
         return $aus . ($start + 60 < strlen($text) ? '…' : '');
     }
 
-    private static function auswerten(SimpleXMLElement $xml, array $firmwareJeSerial, string $pfad, ?array &$fehler): ?array
-    {
-        $doc = null;
-        foreach ($xml->children() as $kind) {
-            if ((string)$kind['Type'] === 'Document') {
-                $doc = $kind;
-                break;
-            }
-        }
-        if ($doc === null) {
-            $fehler = self::fehler('kein_dokument', $pfad, 'Kein Knoten <C Type="Document"> unter dem Wurzelelement <' . $xml->getName() . '>');
-            return null;
-        }
-
-        list($raeume, $kategorien) = self::sammlePlaetzeUndKategorien($doc);
-        $hardwareAnlagenweit = self::sammleAnlagenweiteHardware($doc, $raeume, $kategorien);
-        list($nutzer, $nutzergruppen) = self::sammleNutzer($doc);
-
-        $objekte = self::sammleObjekte($doc, $raeume, $kategorien);
-
-        $miniserverListe = array();
-        foreach (self::alleKnoten($doc) as $knoten) {
-            if ((string)$knoten['Type'] !== 'LoxLIVE') {
-                continue;
-            }
-            $miniserverListe[] = array(
-                'name'         => (string)$knoten['Title'],
-                'modell'       => self::miniserverModellLabel($knoten),
-                'serial'       => self::attrOderNull($knoten, 'Serial'),
-                'hardware'     => self::sammleHardware($knoten, $raeume, $kategorien),
-                'modbus'       => self::sammleModbus($knoten),
-                'virtuelle_io' => self::sammleVirtuelleIo($knoten),
-            );
-        }
-
-        $modell = array(
-            'kopf'                => self::sammleKopf($doc),
-            'raeume'              => $raeume,
-            'kategorien'          => $kategorien,
-            'hardware_anlagenweit' => $hardwareAnlagenweit,
-            'nutzer'              => $nutzer,
-            'nutzergruppen'       => $nutzergruppen,
-            'objekte'             => $objekte,
-            'miniserver'          => $miniserverListe,
-        );
-        return $firmwareJeSerial === array() ? $modell : self::wendeFirmwareAn($modell, $firmwareJeSerial);
-    }
-
     private static function wendeFirmwareAn(array $modell, array $firmwareJeSerial): array
     {
         $anreichern = function (array $eintrag) use ($firmwareJeSerial): array {
@@ -244,22 +796,6 @@ final class Projektmodell
         }
         return $modell;
     }
-
-    public static function ausDateiGecacht(string $pfad, string $cachePfad, string $quelleSha256, array $firmwareJeSerial = array(), ?array &$fehler = null): ?array
-    {
-        $fehler = null;
-        $cache = self::ladeCache($cachePfad, $quelleSha256);
-        if ($cache !== null) {
-            return $cache;
-        }
-        $modell = self::ausDatei($pfad, $firmwareJeSerial, $fehler);
-        if ($modell !== null) {
-            self::schreibeCache($cachePfad, $quelleSha256, $modell);
-        }
-        return $modell;
-    }
-
-    private const BESCHREIBUNGEN_VERSION = 2;
 
     public static function beschreibungenAusDatei(string $pfad): array
     {
@@ -296,188 +832,9 @@ final class Projektmodell
         return $ergebnis;
     }
 
-    public static function beschreibungenGecacht(string $pfad, string $cachePfad, string $quelleSha256): array
-    {
-        if (is_file($cachePfad)) {
-            $roh = @file_get_contents($cachePfad);
-            $d = $roh === false ? null : json_decode($roh, true);
-            if (is_array($d) && isset($d['quelle_sha256'], $d['version'], $d['beschreibungen'])
-                && $d['quelle_sha256'] === $quelleSha256 && $d['version'] === self::BESCHREIBUNGEN_VERSION
-                && is_array($d['beschreibungen'])) {
-                return $d['beschreibungen'];
-            }
-        }
-        $b = self::beschreibungenAusDatei($pfad);
-        $json = json_encode(
-            array('quelle_sha256' => $quelleSha256, 'version' => self::BESCHREIBUNGEN_VERSION, 'beschreibungen' => (object)$b),
-            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
-        );
-        if ($json !== false) {
-            @mkdir(dirname($cachePfad), 0750, true);
-            $tmp = $cachePfad . '.tmp-' . bin2hex(random_bytes(8));
-            if (@file_put_contents($tmp, $json) === false || !@rename($tmp, $cachePfad)) {
-                @unlink($tmp);
-            }
-        }
-        return $b;
-    }
-
-    private static function ladeCache(string $cachePfad, string $quelleSha256): ?array
-    {
-        if (!is_file($cachePfad)) {
-            return null;
-        }
-        $roh = @file_get_contents($cachePfad);
-        if ($roh === false) {
-            return null;
-        }
-        $daten = json_decode($roh, true);
-        if (!is_array($daten) || !isset($daten['quelle_sha256'], $daten['modell'], $daten['modell_version'])
-            || $daten['quelle_sha256'] !== $quelleSha256 || $daten['modell_version'] !== self::MODELL_VERSION
-            || !is_array($daten['modell'])) {
-            return null;
-        }
-        return $daten['modell'];
-    }
-
-    private static function schreibeCache(string $cachePfad, string $quelleSha256, array $modell): void
-    {
-        $json = json_encode(
-            array('quelle_sha256' => $quelleSha256, 'modell_version' => self::MODELL_VERSION, 'modell' => $modell),
-            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
-        );
-        if ($json === false) {
-            return;
-        }
-        @mkdir(dirname($cachePfad), 0750, true);
-        $tmp = $cachePfad . '.tmp-' . bin2hex(random_bytes(8));
-        if (@file_put_contents($tmp, $json) === false) {
-            return;
-        }
-        if (!@rename($tmp, $cachePfad)) {
-            @unlink($tmp);
-        }
-    }
-
-    private static function alleKnoten(SimpleXMLElement $wurzel): \Generator
-    {
-        foreach ($wurzel->children() as $kind) {
-            yield $kind;
-            yield from self::alleKnoten($kind);
-        }
-    }
-
-    private static function alleKnotenBisHardware(SimpleXMLElement $wurzel): \Generator
-    {
-        foreach ($wurzel->children() as $kind) {
-            yield $kind;
-            if (in_array((string)$kind['Type'], self::HARDWARE_TYPEN, true)) {
-                continue;
-            }
-            yield from self::alleKnotenBisHardware($kind);
-        }
-    }
-
-    private static function attrOderNull(SimpleXMLElement $knoten, string $name): ?string
-    {
-        $wert = (string)$knoten[$name];
-        return $wert !== '' ? $wert : null;
-    }
-
-    private static function attrAlsInt(SimpleXMLElement $knoten, string $name): ?int
-    {
-        $wert = (string)$knoten[$name];
-        return ($wert !== '' && is_numeric($wert)) ? (int)$wert : null;
-    }
-
-    private static function miniserverModellLabel(SimpleXMLElement $knoten): string
-    {
-        return self::modellName((string)$knoten['Miniserver']);
-    }
-
     public static function modellName(string $code): string
     {
         return self::MINISERVER_MODELL[$code] ?? ('Miniserver (Typ ' . $code . ')');
-    }
-
-    private static function sammlePlaetzeUndKategorien(SimpleXMLElement $doc): array
-    {
-        $raeume = array();
-        $kategorien = array();
-        foreach (self::alleKnoten($doc) as $knoten) {
-            $typ = (string)$knoten['Type'];
-            $uuid = (string)$knoten['U'];
-            if ($uuid === '') {
-                continue;
-            }
-            if ($typ === 'Place') {
-                $raeume[$uuid] = (string)$knoten['Title'];
-            } elseif ($typ === 'Category') {
-                $kategorien[$uuid] = (string)$knoten['Title'];
-            }
-        }
-        return array($raeume, $kategorien);
-    }
-
-    private static function sammleNutzer(SimpleXMLElement $doc): array
-    {
-        $nutzerNachUuid = array();
-        $gruppenRoh = array();
-        foreach (self::alleKnoten($doc) as $knoten) {
-            $typ = (string)$knoten['Type'];
-            if ($typ === 'User') {
-                $nutzerNachUuid[(string)$knoten['U']] = array(
-                    'name'          => (string)$knoten['Title'],
-                    'hauptbenutzer' => ((string)$knoten['Main']) === 'true',
-                    'email'         => self::attrOderNull($knoten, 'Ema'),
-                    'telefon'       => self::attrOderNull($knoten, 'Phn'),
-                    'gruppen'       => array(),
-                    'rolle'         => 'Benutzer',
-                );
-            } elseif ($typ === 'UserGroup') {
-                if ((string)$knoten['UgType'] === '3') {
-                    continue;
-                }
-                $mitgliederUuids = array_values(array_filter(explode(',', (string)$knoten['User']), function (string $u): bool {
-                    return $u !== '';
-                }));
-                $gruppenRoh[] = array(
-                    'name'             => (string)$knoten['Title'],
-                    'vollzugriff'      => ((string)$knoten['UgType']) === '4',
-                    'mitglieder_uuids' => $mitgliederUuids,
-                );
-            }
-        }
-
-        foreach ($gruppenRoh as $g) {
-            foreach ($g['mitglieder_uuids'] as $uuid) {
-                if (!isset($nutzerNachUuid[$uuid])) {
-                    continue;
-                }
-                $nutzerNachUuid[$uuid]['gruppen'][] = $g['name'];
-                if ($g['vollzugriff']) {
-                    $nutzerNachUuid[$uuid]['rolle'] = 'Administrator';
-                }
-            }
-        }
-        foreach ($nutzerNachUuid as $uuid => $n) {
-            if ($n['hauptbenutzer']) {
-                $nutzerNachUuid[$uuid]['rolle'] = 'Administrator';
-            }
-        }
-
-        $nutzer = array_values($nutzerNachUuid);
-        $nutzergruppen = array();
-        foreach ($gruppenRoh as $g) {
-            $mitglieder = array();
-            foreach ($g['mitglieder_uuids'] as $uuid) {
-                if (isset($nutzerNachUuid[$uuid])) {
-                    $mitglieder[] = $nutzerNachUuid[$uuid]['name'];
-                }
-            }
-            $nutzergruppen[] = array('name' => $g['name'], 'vollzugriff' => $g['vollzugriff'], 'mitglieder' => $mitglieder);
-        }
-        return array($nutzer, $nutzergruppen);
     }
 
     private static function firmwareFormatieren(?string $s): ?string
@@ -495,21 +852,8 @@ final class Projektmodell
         return implode('.', $teile);
     }
 
-    private static function sammleKopf(SimpleXMLElement $doc): array
+    private static function hardwareZusatzDetails(\XMLReader $r, string $typ): array
     {
-        return array(
-            'ersteller'     => self::attrOderNull($doc, 'Creator'),
-            'kunde'         => self::attrOderNull($doc, 'Cust'),
-            'titel'         => self::attrOderNull($doc, 'Title'),
-            'firmware_ziel' => self::firmwareFormatieren(self::attrOderNull($doc, 'ConfigVersion')),
-            'datum'         => self::attrOderNull($doc, 'Date'),
-            'ort'           => self::attrOderNull($doc, 'Town'),
-        );
-    }
-
-    private static function hardwareZusatzDetails(SimpleXMLElement $knoten): array
-    {
-        $typ = (string)$knoten['Type'];
         $felder = array();
         if ($typ === 'Plugin') {
             $felder = array('Beschreibung' => 'Desc');
@@ -535,195 +879,12 @@ final class Projektmodell
         }
         $details = array();
         foreach ($felder as $label => $attr) {
-            $wert = self::attrOderNull($knoten, $attr);
+            $wert = self::attr($r, $attr);
             if ($wert !== null) {
                 $details[$label] = $wert;
             }
         }
         return $details;
-    }
-
-    private static function ioDataRaumKategorie(SimpleXMLElement $knoten): array
-    {
-        foreach ($knoten->children() as $kind) {
-            if ($kind->getName() === 'IoData') {
-                return array((string)$kind['Pr'], (string)$kind['Cr']);
-            }
-        }
-        return array('', '');
-    }
-
-    private static function raumUndKategorie(SimpleXMLElement $knoten, array $raeume, array $kategorien): array
-    {
-        list($raumUuid, $kategorieUuid) = self::ioDataRaumKategorie($knoten);
-        if ($raumUuid === '' || !isset($raeume[$raumUuid])) {
-            foreach (self::alleKnoten($knoten) as $nachfahre) {
-                list($kandidatRaum, $kandidatKategorie) = self::ioDataRaumKategorie($nachfahre);
-                if ($kandidatRaum !== '' && isset($raeume[$kandidatRaum])) {
-                    $raumUuid = $kandidatRaum;
-                    $kategorieUuid = $kandidatKategorie;
-                    break;
-                }
-            }
-        }
-        if ($raumUuid === '' || !isset($raeume[$raumUuid])) {
-            return array(null, '');
-        }
-        return array($raeume[$raumUuid], isset($kategorien[$kategorieUuid]) ? $kategorien[$kategorieUuid] : '');
-    }
-
-    private static function istAlternativeGeraeteAnsicht(SimpleXMLElement $knoten): bool
-    {
-        $eltern = $knoten->xpath('..');
-        return !empty($eltern) && (string)$eltern[0]['Type'] === 'LoxDeviceCaption';
-    }
-
-    private static function istKabelbruchUeberwachung(SimpleXMLElement $knoten): bool
-    {
-        if ((string)$knoten['Type'] !== 'DigitalIn') {
-            return false;
-        }
-        $eltern = $knoten->xpath('..');
-        return !empty($eltern) && (string)$eltern[0]['Type'] === 'LoxAinV2';
-    }
-
-    private static function baueHardwareEintrag(SimpleXMLElement $knoten, iterable $innereKnoten, array $raeume, array $kategorien): array
-    {
-        $eintrag = array(
-            'typ'                    => (string)$knoten['Type'],
-
-            'miniserver_modell'      => ((string)$knoten['Type'] === 'LoxLIVE') ? self::miniserverModellLabel($knoten) : null,
-
-            'protokoll'              => self::attrOderNull($knoten, 'Protocol'),
-            'tid'                    => self::attrOderNull($knoten, 'TId'),
-            'subtyp'                 => self::attrOderNull($knoten, 'SubType'),
-
-            'eingebaut'              => ((string)$knoten['IDev']) === 'true',
-
-            'serial'                 => self::attrOderNull($knoten, 'Serial') ?? self::attrOderNull($knoten, 'MAC'),
-            'titel'                  => (string)$knoten['Title'],
-
-            'hwversion'              => self::attrOderNull($knoten, 'HwVersion'),
-
-            'adresse'                => self::attrOderNull($knoten, 'Addr'),
-            'schaltschrank'          => self::attrOderNull($knoten, 'SwitchBoard'),
-            'schaltschrank_reihe'    => self::attrAlsInt($knoten, 'SwitchBoardRow'),
-            'schaltschrank_position' => self::attrAlsInt($knoten, 'SwitchBoardPos'),
-            'details'                => self::hardwareZusatzDetails($knoten),
-            'anschluesse'            => array(),
-            'geraete'                => array(),
-
-            'gruppenadressen'        => array(),
-        );
-        foreach ($innereKnoten as $kind) {
-            $kindTyp = (string)$kind['Type'];
-            $iname = (string)$kind['IName'];
-            if (isset(self::ANSCHLUSS_ART[$kindTyp]) && $iname !== ''
-                && !self::istAlternativeGeraeteAnsicht($kind) && !self::istKabelbruchUeberwachung($kind)) {
-                list($raum, $kategorie) = self::raumUndKategorie($kind, $raeume, $kategorien);
-                $eintrag['anschluesse'][] = array(
-                    'iname'        => $iname,
-                    'titel'        => (string)$kind['Title'],
-                    'beschreibung' => self::attrOderNull($kind, 'Desc'),
-                    'art'          => self::ANSCHLUSS_ART[$kindTyp],
-                    'raum'         => $raum,
-                    'kategorie'    => $kategorie,
-                );
-            } elseif ($kindTyp === 'Lox1wireDevice' || $kindTyp === 'LoxDMXdevice' || $kindTyp === 'MusicExt'
-                || $kindTyp === 'TreeDevice' || $kindTyp === 'DaliDevice' || $kindTyp === 'LoxInternormDevice'
-                || $kindTyp === 'LoxOCEANDevice') {
-
-                list($raum, $kategorie) = self::raumUndKategorie($kind, $raeume, $kategorien);
-                $eintrag['geraete'][] = array(
-                    'titel'        => (string)$kind['Title'],
-
-                    'seriennummer' => self::attrOderNull($kind, 'ROMID') ?? self::attrOderNull($kind, 'Serial'),
-                    'typ'          => $kindTyp,
-                    'raum'         => $raum,
-                    'kategorie'    => $kategorie,
-                );
-            } elseif ($kindTyp === 'EIBactor' || $kindTyp === 'EIBsensor') {
-                $adresse = (string)$kind['EibAddr'];
-                if ($adresse === '') {
-                    continue;
-                }
-                list($raum, $kategorie) = self::raumUndKategorie($kind, $raeume, $kategorien);
-                $eintrag['gruppenadressen'][] = array(
-                    'adresse'  => $adresse,
-                    'titel'    => (string)$kind['Title'],
-                    'richtung' => $kindTyp === 'EIBactor' ? 'aktor' : 'sensor',
-                    'iname'    => self::attrOderNull($kind, 'IName'),
-
-                    'eib_typ'  => self::attrOderNull($kind, 'EIBType'),
-                    'raum'     => $raum,
-                    'kategorie' => $kategorie,
-                );
-            }
-        }
-        return $eintrag;
-    }
-
-    private static function sammleHardware(SimpleXMLElement $wurzel, array $raeume, array $kategorien): array
-    {
-        $kandidaten = array();
-        if (in_array((string)$wurzel['Type'], self::HARDWARE_TYPEN, true)) {
-            $kandidaten[] = $wurzel;
-        }
-        foreach (self::alleKnoten($wurzel) as $knoten) {
-            $kandidaten[] = $knoten;
-        }
-
-        $out = array();
-        foreach ($kandidaten as $knoten) {
-            if (!in_array((string)$knoten['Type'], self::HARDWARE_TYPEN, true)) {
-                continue;
-            }
-            $out[] = self::baueHardwareEintrag($knoten, self::alleKnotenBisHardware($knoten), $raeume, $kategorien);
-        }
-        return $out;
-    }
-
-    private static function sammleAnlagenweiteHardware(SimpleXMLElement $doc, array $raeume, array $kategorien): array
-    {
-        $out = array();
-        foreach (self::alleKnoten($doc) as $knoten) {
-            if (!in_array((string)$knoten['Type'], self::ANLAGENWEITE_HARDWARE_TYPEN, true)) {
-                continue;
-            }
-            $out[] = self::baueHardwareEintrag($knoten, self::alleKnoten($knoten), $raeume, $kategorien);
-        }
-        return $out;
-    }
-
-    private static function sammleModbus(SimpleXMLElement $wurzel): array
-    {
-        $server = array();
-        foreach (self::alleKnoten($wurzel) as $knoten) {
-            if ((string)$knoten['Type'] !== 'ModbusServer') {
-                continue;
-            }
-            $register = array();
-            foreach (self::alleKnoten($knoten) as $kind) {
-                $modbusAdresse = (string)$kind['ModbusAddress'];
-                if ($modbusAdresse === '' || !is_numeric($modbusAdresse)) {
-                    continue;
-                }
-                $register[] = array(
-                    'titel'          => (string)$kind['Title'],
-                    'iname'          => self::attrOderNull($kind, 'IName'),
-                    'modbus_adresse' => (int)$modbusAdresse,
-                    'datentyp'       => self::attrOderNull($kind, 'ModbusDataType'),
-                    'befehl'         => self::attrOderNull($kind, 'ModbusCmd'),
-                    'zyklus'         => self::attrOderNull($kind, 'ModbusPollingCycle'),
-                );
-            }
-            $server[] = array(
-                'titel'    => (string)$knoten['Title'],
-                'adresse'  => (string)$knoten['Address'],
-                'register' => $register,
-            );
-        }
-        return array('server' => $server);
     }
 
     private static function virtualAusgangArt(string $adresse): string
@@ -735,105 +896,5 @@ final class Projektmodell
             }
         }
         return 'http';
-    }
-
-    private static function sammleVirtuelleIo(SimpleXMLElement $wurzel): array
-    {
-        $eingaenge = array();
-        $eingaengeEinfach = array();
-        $ausgaenge = array();
-        foreach (self::alleKnoten($wurzel) as $knoten) {
-            $typ = (string)$knoten['Type'];
-
-            if (isset(self::VIRTUAL_EINGANG_MIT_ADRESSE[$typ])) {
-
-                $adresse = (string)$knoten['Address'];
-                $port = self::attrOderNull($knoten, 'Port');
-                if ($adresse === '' && $port === null) {
-                    continue;
-                }
-                $befehle = array();
-                foreach (self::alleKnoten($knoten) as $kind) {
-                    if (!in_array((string)$kind['Type'], self::VIRTUAL_EINGANG_BEFEHL_TYPEN, true)) {
-                        continue;
-                    }
-                    $befehle[] = array(
-                        'titel'  => (string)$kind['Title'],
-                        'muster' => (string)$kind['Check'],
-                    );
-                }
-                $eingaenge[] = array(
-                    'art'     => self::VIRTUAL_EINGANG_MIT_ADRESSE[$typ],
-                    'titel'   => (string)$knoten['Title'],
-                    'adresse' => $adresse !== '' ? $adresse : null,
-                    'port'    => $port,
-
-                    'zyklus'  => self::attrOderNull($knoten, 'Poll'),
-                    'befehle' => $befehle,
-                );
-            } elseif (in_array($typ, self::VIRTUAL_EINGANG_EINFACH, true)) {
-                $eingaengeEinfach[] = array(
-                    'titel'        => (string)$knoten['Title'],
-                    'beschreibung' => self::attrOderNull($knoten, 'Desc'),
-                );
-            } elseif ($typ === 'VirtualOut') {
-                $adresse = (string)$knoten['Address'];
-                if ($adresse === '') {
-                    continue;
-                }
-                $befehle = array();
-                foreach (self::alleKnoten($knoten) as $kind) {
-                    if ((string)$kind['Type'] !== 'VirtualOutCmd') {
-                        continue;
-                    }
-                    $befehle[] = array(
-                        'titel' => (string)$kind['Title'],
-                        'ein'   => self::attrOderNull($kind, 'CmdOn'),
-                        'aus'   => self::attrOderNull($kind, 'CmdOff'),
-                    );
-                }
-                $ausgaenge[] = array(
-                    'art'     => self::virtualAusgangArt($adresse),
-                    'titel'   => (string)$knoten['Title'],
-                    'adresse' => $adresse,
-                    'befehle' => $befehle,
-                );
-            }
-        }
-        return array('eingaenge' => $eingaenge, 'eingaenge_einfach' => $eingaengeEinfach, 'ausgaenge' => $ausgaenge);
-    }
-
-    private static function sammleObjekte(SimpleXMLElement $wurzel, array $raeume, array $kategorien): array
-    {
-        $out = array();
-        foreach (self::alleKnoten($wurzel) as $knoten) {
-            $typ = (string)$knoten['Type'];
-            if ($typ === '' || in_array($typ, self::OBJEKT_AUSSCHLUSS, true)) {
-                continue;
-            }
-            $ioData = null;
-            foreach ($knoten->children() as $kind) {
-                if ($kind->getName() === 'IoData') {
-                    $ioData = $kind;
-                    break;
-                }
-            }
-            if ($ioData === null) {
-                continue;
-            }
-            $raumUuid = (string)$ioData['Pr'];
-            if ($raumUuid === '' || !isset($raeume[$raumUuid])) {
-                continue;
-            }
-            $kategorieUuid = (string)$ioData['Cr'];
-            $out[] = array(
-                'name'      => (string)$knoten['Title'],
-                'typ'       => $typ,
-                'raum'      => $raeume[$raumUuid],
-                'kategorie' => isset($kategorien[$kategorieUuid]) ? $kategorien[$kategorieUuid] : '',
-                'uuid'      => (string)$knoten['U'],
-            );
-        }
-        return $out;
     }
 }

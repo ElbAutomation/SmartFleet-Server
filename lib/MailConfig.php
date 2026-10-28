@@ -10,6 +10,8 @@ namespace FM;
 
 use PDO;
 
+require_once __DIR__ . '/Meta.php';
+
 final class MailConfig
 {
     const META_KEY = 'mail_cfg';
@@ -30,13 +32,11 @@ final class MailConfig
     public static function load(PDO $pdo): array
     {
         $vorgabe = self::vorgabe();
-        $st = $pdo->prepare('SELECT v FROM fm_meta WHERE k = ?');
-        $st->execute(array(self::META_KEY));
-        $row = $st->fetch();
-        if (!$row) {
+        $row = Meta::get($pdo, self::META_KEY);
+        if ($row === null) {
             return $vorgabe;
         }
-        $daten = json_decode((string)$row['v'], true);
+        $daten = json_decode($row, true);
         if (!is_array($daten)) {
             return $vorgabe;
         }
@@ -58,8 +58,7 @@ final class MailConfig
 
     public static function persist(PDO $pdo, array $cfg): void
     {
-        $pdo->prepare('INSERT INTO fm_meta (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v = VALUES(v)')
-            ->execute(array(self::META_KEY, json_encode($cfg)));
+        Meta::set($pdo, self::META_KEY, (string)json_encode($cfg));
     }
 
     public static function toMailerCfg(array $cfg): array

@@ -80,13 +80,4 @@ final class Loeschfolgen
         }
         return $out;
     }
-
-    public static function tresorStand(PDO $pdo, string $siteId): array
-    {
-        $st = $pdo->prepare("SELECT COUNT(*) AS n, MAX(CASE WHEN entry_key NOT LIKE 'manuell:%' THEN updated_at END) AS z"
-            . ' FROM fm_vault_entry WHERE site_id = ?');
-        $st->execute(array($siteId));
-        $r = $st->fetch();
-        return array('eintraege' => $r ? (int)$r['n'] : 0, 'zuletzt' => $r && $r['z'] !== null ? (int)$r['z'] : 0);
-    }
 }

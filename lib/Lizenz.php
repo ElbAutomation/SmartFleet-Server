@@ -77,6 +77,22 @@ final class Lizenz
 
         $inhalt = trim((string)$inhalt);
 
+        $merkKey = $signerPub32 . '|' . sha1($inhalt);
+        if (array_key_exists($merkKey, self::$gemerkt)) {
+            return self::$gemerkt[$merkKey];
+        }
+        $doc = self::dokumentPruefen($inhalt, $signerPub32);
+        if (count(self::$gemerkt) >= 8) {
+            self::$gemerkt = array();
+        }
+        self::$gemerkt[$merkKey] = $doc;
+        return $doc;
+    }
+
+    private static $gemerkt = array();
+
+    private static function dokumentPruefen(string $inhalt, string $signerPub32): ?array
+    {
         $teile = explode('.', $inhalt, 2);
         if (count($teile) !== 2) {
             return null;

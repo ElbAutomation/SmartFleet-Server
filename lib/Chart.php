@@ -10,7 +10,9 @@ namespace FM;
 
 use PDO;
 
+require_once __DIR__ . '/Meta.php';
 require_once __DIR__ . '/Lizenz.php';
+require_once __DIR__ . '/ChartBlock.php';
 
 final class Chart
 {
@@ -20,6 +22,9 @@ final class Chart
     const FELDER      = array('max_werte', 'detail_tage', 'stunden_tage');
 
     const STEP_DETAIL = 300;
+
+    const JOIN_KATALOG_WERT = 'LEFT JOIN fm_chart_katalog k ON k.site_id = s.site_id AND k.msno = s.msno AND k.block_uuid = s.block_uuid AND k.out_name = s.out_name '
+        . 'LEFT JOIN fm_chart_wert w ON w.site_id = s.site_id AND w.msno = s.msno AND w.block_uuid = s.block_uuid AND w.out_name = s.out_name ';
     const STEP_STUNDE = 3600;
     const MAX_TAGE    = 3650;
     const MAX_WERTE_OBERGRENZE = 100000;
@@ -74,17 +79,9 @@ final class Chart
         return $basis;
     }
 
-    private static function metaGet(PDO $pdo, string $k): ?string
-    {
-        $st = $pdo->prepare('SELECT v FROM fm_meta WHERE k = ?');
-        $st->execute(array($k));
-        $r = $st->fetch();
-        return $r ? (string)$r['v'] : null;
-    }
-
     public static function inhaberGrenzen(PDO $pdo): array
     {
-        $j = self::metaGet($pdo, self::META_GLOBAL);
+        $j = Meta::get($pdo, self::META_GLOBAL);
         $a = $j === null ? null : json_decode($j, true);
         return (is_array($a) && self::gueltig($a)) ? $a : array();
     }
@@ -94,8 +91,7 @@ final class Chart
         if (!self::gueltig($w)) {
             return false;
         }
-        $pdo->prepare('INSERT INTO fm_meta (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v = VALUES(v)')
-            ->execute(array(self::META_GLOBAL, json_encode($w)));
+        Meta::set($pdo, self::META_GLOBAL, (string)json_encode($w));
         return true;
     }
 
@@ -219,8 +215,7 @@ final class Chart
         $st = $pdo->prepare(
             'SELECT s.block_uuid, s.out_name, s.skey, s.label, s.position, s.chart_typ, s.wert_modus, '
             . 's.einheit AS einheit_sel, k.einheit AS einheit_kat, w.einheit AS einheit_agent FROM fm_chart_sel s '
-            . 'LEFT JOIN fm_chart_katalog k ON k.site_id = s.site_id AND k.msno = s.msno AND k.block_uuid = s.block_uuid AND k.out_name = s.out_name '
-            . 'LEFT JOIN fm_chart_wert w ON w.site_id = s.site_id AND w.msno = s.msno AND w.block_uuid = s.block_uuid AND w.out_name = s.out_name '
+            . self::JOIN_KATALOG_WERT
             . 'WHERE s.site_id = ? AND s.msno = ? ORDER BY s.position ASC, s.angelegt_at ASC, s.out_name ASC'
         );
         $st->execute(array($siteId, $msno));
@@ -604,30 +599,57 @@ final class Chart
                 continue;
             }
             $bucket = $ts - ($ts % self::STEP_DETAIL);
-            foreach ($s['ch'] as $c) {
-                if ($werte >= self::INGEST_MAX) {
 
-                    break;
-                }
-                if (!is_array($c) || !isset($c['msno'], $c['b'], $c['o'], $c['v']) || !is_numeric($c['msno'])
-                    || !is_string($c['b']) || !is_string($c['o'])
-                    || !(is_int($c['v']) || is_float($c['v'])) || !is_finite((float)$c['v'])) {
-                    $verworfen++;
-                    continue;
-                }
-                $k = (int)$c['msno'] . '|' . $c['b'] . '|' . $c['o'];
-                if (!isset($erlaubt[$k])) {
-                    $verworfen++;
-                    continue;
-                }
-                $v = (float)$c['v'];
-                $up->execute(array($siteId, (int)$c['msno'], $erlaubt[$k], self::STEP_DETAIL, $bucket, $v, $v));
-                $werte++;
-                if (!isset($letzte[$k]) || $ts >= $letzte[$k][4]) {
-                    $letzte[$k] = array((int)$c['msno'], $c['b'], $c['o'], $v, $ts, self::einheitAusDatensatz($c));
+            $eigeneTx = !$pdo->inTransaction();
+            if ($eigeneTx) {
+                $pdo->beginTransaction();
+            }
+            try {
+                self::chZeilen($s['ch'], $siteId, $bucket, $ts, $erlaubt, $up, $werte, $verworfen, $letzte);
+            } finally {
+                if ($eigeneTx && $pdo->inTransaction()) {
+                    try {
+                        $pdo->commit();
+                    } catch (\Throwable $e) {
+                        error_log('FM Chart: Commit der Chartwerte gescheitert: ' . $e->getMessage());
+                    }
                 }
             }
         }
+        self::letzteSpeichern($pdo, $siteId, $now, $letzte);
+        return array('werte' => $werte, 'verworfen' => $verworfen);
+    }
+
+    private static function chZeilen(array $liste, string $siteId, int $bucket, int $ts, array $erlaubt, \PDOStatement $up,
+                                     int &$werte, int &$verworfen, array &$letzte): void
+    {
+        foreach ($liste as $c) {
+            if ($werte >= self::INGEST_MAX) {
+
+                break;
+            }
+            if (!is_array($c) || !isset($c['msno'], $c['b'], $c['o'], $c['v']) || !is_numeric($c['msno'])
+                || !is_string($c['b']) || !is_string($c['o'])
+                || !(is_int($c['v']) || is_float($c['v'])) || !is_finite((float)$c['v'])) {
+                $verworfen++;
+                continue;
+            }
+            $k = (int)$c['msno'] . '|' . $c['b'] . '|' . $c['o'];
+            if (!isset($erlaubt[$k])) {
+                $verworfen++;
+                continue;
+            }
+            $v = (float)$c['v'];
+            $up->execute(array($siteId, (int)$c['msno'], $erlaubt[$k], self::STEP_DETAIL, $bucket, $v, $v));
+            $werte++;
+            if (!isset($letzte[$k]) || $ts >= $letzte[$k][4]) {
+                $letzte[$k] = array((int)$c['msno'], $c['b'], $c['o'], $v, $ts, self::einheitAusDatensatz($c));
+            }
+        }
+    }
+
+    private static function letzteSpeichern(PDO $pdo, string $siteId, int $now, array $letzte): void
+    {
 
         if ($letzte) {
             try {
@@ -648,7 +670,6 @@ final class Chart
                 error_log('FM Chart: letzte Werte nicht gespeichert: ' . $e->getMessage());
             }
         }
-        return array('werte' => $werte, 'verworfen' => $verworfen);
     }
 
     public static function wertAnfordern(PDO $pdo, string $siteId, int $msno, string $b, string $o, int $now): array
@@ -827,23 +848,50 @@ final class Chart
 
     public static function historie(PDO $pdo, string $siteId, int $msno, string $skey, int $step, int $von, int $bis): array
     {
-        $eimer = $step > 0 ? intdiv(max(0, $bis - $von), $step) + 1 : 0;
-        if ($eimer > self::HISTORIE_MAX) {
-            $w = $step * (int)ceil($eimer / self::HISTORIE_MAX);
-            $sql = 'SELECT MIN(bucket) AS b, SUM(vsum) AS vsum, MAX(vmax) AS vmax, SUM(n) AS n FROM fm_chart_data '
-                . 'WHERE site_id = ? AND msno = ? AND skey = ? AND step = ? AND bucket >= ? AND bucket <= ? '
-                . 'GROUP BY bucket DIV ' . $w . ' ORDER BY b ASC LIMIT ' . self::HISTORIE_MAX;
-        } else {
-            $sql = 'SELECT bucket AS b, vsum, vmax, n FROM fm_chart_data WHERE site_id = ? AND msno = ? AND skey = ? AND step = ? '
-                . 'AND bucket >= ? AND bucket <= ? ORDER BY bucket ASC LIMIT ' . self::HISTORIE_MAX;
-        }
-        $st = $pdo->prepare($sql);
+
+        $p = ChartBlock::lesen($pdo, $siteId, $msno, array($skey), $step, $von, $bis);
+        $p = isset($p[$skey]) ? $p[$skey] : array();
+        $st = $pdo->prepare('SELECT bucket, vsum, vmax, n FROM fm_chart_data WHERE site_id = ? AND msno = ? AND skey = ? AND step = ? '
+            . 'AND bucket >= ? AND bucket <= ?');
         $st->execute(array($siteId, $msno, $skey, $step, $von, $bis));
+        self::zeilenDazu($p, $st->fetchAll());
+        ksort($p);
+        return self::punkte($p, $step, $von, $bis);
+    }
+
+    private static function zeilenDazu(array &$p, array $zeilen): void
+    {
+        foreach ($zeilen as $r) {
+            $t = (int)$r['bucket'];
+            $alt = isset($p[$t]) ? $p[$t] : null;
+            $p[$t] = $alt === null
+                ? array((float)$r['vsum'], (float)$r['vmax'], (int)$r['n'])
+                : array($alt[0] + (float)$r['vsum'], max($alt[1], (float)$r['vmax']), $alt[2] + (int)$r['n']);
+        }
+    }
+
+    private static function punkte(array $p, int $step, int $von, int $bis): array
+    {
+        $eimer = $step > 0 ? intdiv(max(0, $bis - $von), $step) + 1 : 0;
+        $w = $eimer > self::HISTORIE_MAX ? $step * (int)ceil($eimer / self::HISTORIE_MAX) : 0;
+        $gruppen = array();
+        foreach ($p as $t => $v) {
+            $g = $w > 0 ? intdiv($t, $w) : $t;
+            if (!isset($gruppen[$g])) {
+                $gruppen[$g] = array($t, $v[0], $v[1], $v[2]);
+            } else {
+                $gruppen[$g][1] += $v[0];
+                $gruppen[$g][2] = max($gruppen[$g][2], $v[1]);
+                $gruppen[$g][3] += $v[2];
+            }
+        }
         $aus = array();
-        foreach ($st->fetchAll() as $r) {
-            $n = (int)$r['n'];
-            $aus[] = array('t' => (int)$r['b'], 'avg' => $n > 0 ? (float)$r['vsum'] / $n : 0.0,
-                           'max' => (float)$r['vmax'], 'n' => $n);
+        foreach ($gruppen as $x) {
+            $n = $x[3];
+            $aus[] = array('t' => $x[0], 'avg' => $n > 0 ? $x[1] / $n : 0.0, 'max' => $x[2], 'n' => $n);
+            if (count($aus) >= self::HISTORIE_MAX) {
+                break;
+            }
         }
         return $aus;
     }
@@ -863,16 +911,23 @@ final class Chart
             . 'ORDER BY skey ASC, bucket ASC LIMIT ' . self::HISTORIE_BATCH_LIMIT
         );
         $st->execute(array_merge(array($siteId, $msno, $step, $von, $bis), $skeys));
+
+        $je = ChartBlock::lesen($pdo, $siteId, $msno, $skeys, $step, $von, $bis);
+        $zeilenJe = array();
+        foreach ($st->fetchAll() as $r) {
+            $zeilenJe[(string)$r['skey']][] = $r;
+        }
         $aus = array();
         foreach ($skeys as $sk) {
+            $p = isset($je[$sk]) ? $je[$sk] : array();
+            if (isset($zeilenJe[$sk])) {
+                self::zeilenDazu($p, $zeilenJe[$sk]);
+            }
+            ksort($p);
             $aus[$sk] = array();
-        }
-        foreach ($st->fetchAll() as $r) {
-            $n = (int)$r['n'];
-            $aus[$r['skey']][] = array(
-                't' => (int)$r['bucket'], 'avg' => $n > 0 ? (float)$r['vsum'] / $n : 0.0,
-                'max' => (float)$r['vmax'], 'n' => $n,
-            );
+            foreach ($p as $t => $v) {
+                $aus[$sk][] = array('t' => $t, 'avg' => $v[2] > 0 ? $v[0] / $v[2] : 0.0, 'max' => $v[1], 'n' => $v[2]);
+            }
         }
         return $aus;
     }
@@ -883,48 +938,45 @@ final class Chart
 
     public static function laufErlaubt(PDO $pdo, int $now): bool
     {
-        $pdo->prepare('INSERT IGNORE INTO fm_meta (k,v) VALUES (?,?)')->execute(array(self::META_LAST_RUN, '0'));
-        $st = $pdo->prepare('UPDATE fm_meta SET v = ? WHERE k = ? AND CAST(v AS UNSIGNED) <= ?');
-        $st->execute(array((string)$now, self::META_LAST_RUN, $now - 60));
-        return $st->rowCount() === 1;
+        return Meta::riegel($pdo, self::META_LAST_RUN, $now, 60);
     }
 
     public static function rollup(PDO $pdo, int $now, float $deadline): array
     {
+
         $rolled = 0;
         $grenze = $now - ($now % self::STEP_STUNDE);
-        $sel = $pdo->prepare(
-            'SELECT site_id, msno, skey, bucket, vsum, vmax, n FROM fm_chart_data '
-            . 'WHERE step = ? AND bucket < ? AND verdichtet = 0 ORDER BY bucket ASC LIMIT ' . self::ROLLUP_BATCH
+        $aelteste = $pdo->prepare(
+            'SELECT bucket FROM fm_chart_data WHERE step = ? AND verdichtet = 0 AND bucket < ? ORDER BY bucket ASC LIMIT 1'
         );
-        $ins = $pdo->prepare(
-            'INSERT INTO fm_chart_data (site_id,msno,skey,step,bucket,vsum,vmax,n,verdichtet) VALUES (?,?,?,?,?,?,?,?,0) '
+        $summe = $pdo->prepare(
+            'INSERT INTO fm_chart_data (site_id,msno,skey,step,bucket,vsum,vmax,n,verdichtet) '
+            . 'SELECT site_id, msno, skey, ?, ?, SUM(vsum), MAX(vmax), SUM(n), 0 FROM fm_chart_data '
+            . 'WHERE step = ? AND verdichtet = 0 AND bucket >= ? AND bucket < ? GROUP BY site_id, msno, skey '
             . 'ON DUPLICATE KEY UPDATE vsum = vsum + VALUES(vsum), vmax = GREATEST(vmax, VALUES(vmax)), n = n + VALUES(n)'
         );
         $mark = $pdo->prepare(
-            'UPDATE fm_chart_data SET verdichtet = 1 WHERE site_id = ? AND msno = ? AND skey = ? AND step = ? AND bucket = ?'
+            'UPDATE fm_chart_data SET verdichtet = 1 WHERE step = ? AND verdichtet = 0 AND bucket >= ? AND bucket < ?'
         );
         while (microtime(true) < $deadline) {
-            $sel->execute(array(self::STEP_DETAIL, $grenze));
-            $rows = $sel->fetchAll();
-            if (count($rows) === 0) {
+            $aelteste->execute(array(self::STEP_DETAIL, $grenze));
+            $b = $aelteste->fetchColumn();
+            $aelteste->closeCursor();
+            if ($b === false) {
                 return array('rolled' => $rolled, 'done' => true);
             }
-            foreach ($rows as $r) {
-                $ziel = (int)$r['bucket'] - ((int)$r['bucket'] % self::STEP_STUNDE);
-                $pdo->beginTransaction();
-                try {
-                    $ins->execute(array($r['site_id'], (int)$r['msno'], $r['skey'], self::STEP_STUNDE, $ziel,
-                                        $r['vsum'], $r['vmax'], (int)$r['n']));
-                    $mark->execute(array($r['site_id'], (int)$r['msno'], $r['skey'], self::STEP_DETAIL, (int)$r['bucket']));
-                    $pdo->commit();
-                } catch (\Throwable $e) {
-                    if ($pdo->inTransaction()) {
-                        $pdo->rollBack();
-                    }
-                    throw $e;
+            $h = (int)$b - ((int)$b % self::STEP_STUNDE);
+            $pdo->beginTransaction();
+            try {
+                $summe->execute(array(self::STEP_STUNDE, $h, self::STEP_DETAIL, $h, $h + self::STEP_STUNDE));
+                $mark->execute(array(self::STEP_DETAIL, $h, $h + self::STEP_STUNDE));
+                $rolled += $mark->rowCount();
+                $pdo->commit();
+            } catch (\Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
                 }
-                $rolled++;
+                throw $e;
             }
         }
         return array('rolled' => $rolled, 'done' => false);
@@ -955,6 +1007,14 @@ final class Chart
                     $n = $del->rowCount();
                     $geloescht += $n;
                 } while ($n >= self::PRUNE_BATCH);
+
+                do {
+                    if (microtime(true) >= $deadline) {
+                        return array('geloescht' => $geloescht, 'done' => false);
+                    }
+                    $n = ChartBlock::prune($pdo, $site, $step, $grenze, self::PRUNE_BATCH);
+                    $geloescht += $n;
+                } while ($n >= self::PRUNE_BATCH);
             }
         }
         return array('geloescht' => $geloescht, 'done' => true);
@@ -975,13 +1035,18 @@ final class Chart
 
     public static function hintergrund(
         PDO $pdo, int $now, array $cfg, string $tier,
-        string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null
+        string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null, ?float $ende = null
     ): void {
         if (!self::erlaubt($tier, $pfad, $signer) || !self::laufErlaubt($pdo, $now)) {
             return;
         }
-        self::rollup($pdo, $now, microtime(true) + 2.0);
-        self::prune($pdo, $now, microtime(true) + 1.0, $cfg, $tier, $pfad, $signer);
+        $frist = function (float $budget) use ($ende): float {
+            return $ende === null ? microtime(true) + $budget : min(microtime(true) + $budget, $ende);
+        };
+        self::rollup($pdo, $now, $frist(2.0));
+        self::prune($pdo, $now, $frist(1.0), $cfg, $tier, $pfad, $signer);
+
+        ChartBlock::archivieren($pdo, $now, $frist(1.0));
         self::anfordernAufraeumen($pdo, $now);
     }
 }

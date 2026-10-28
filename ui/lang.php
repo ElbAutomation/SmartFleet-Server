@@ -41,7 +41,7 @@ if (!defined('FM_UI_TESTMODUS')) {
         FM\Ui\Layout::spracheCookie($sprache);
 
         try {
-            $sid = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
+            $sid = FM\Ui\Layout::sid();
             if ($sid !== '') {
                 lang_profil_speichern(FM\Db::connect(FM\Config::load()['db']), $sid, $sprache, time());
             }

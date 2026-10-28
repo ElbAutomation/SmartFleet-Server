@@ -13,6 +13,8 @@ use PDO;
 final class Session
 {
 
+    private static $flashGelesen = array();
+
     const IDLE = 28800;
 
     const MAX_LIFE = 2592000;
@@ -61,6 +63,8 @@ final class Session
         $upd = $pdo->prepare('UPDATE fm_psession SET last_seen = ?, expires_at = ? WHERE sid_hash = ?');
         $upd->execute(array($now, $newExpires, $hash));
 
+        self::$flashGelesen[$hash] = isset($row['flash']) ? $row['flash'] : null;
+
         return array(
             'ok'      => true,
             'user_id' => (int)$row['user_id'],
@@ -106,6 +110,7 @@ final class Session
 
     public static function setFlash(PDO $pdo, string $sid, array $data): void
     {
+        unset(self::$flashGelesen[hash('sha256', $sid)]);
         if ($sid === '') {
             return;
         }
@@ -120,9 +125,14 @@ final class Session
             return null;
         }
         $hash = hash('sha256', $sid);
-        $st = $pdo->prepare('SELECT flash FROM fm_psession WHERE sid_hash = ?');
-        $st->execute(array($hash));
-        $row = $st->fetch();
+        if (array_key_exists($hash, self::$flashGelesen)) {
+            $row = array('flash' => self::$flashGelesen[$hash]);
+            unset(self::$flashGelesen[$hash]);
+        } else {
+            $st = $pdo->prepare('SELECT flash FROM fm_psession WHERE sid_hash = ?');
+            $st->execute(array($hash));
+            $row = $st->fetch();
+        }
         if (!$row || $row['flash'] === null || $row['flash'] === '') {
             return null;
         }

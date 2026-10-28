@@ -11,6 +11,7 @@ namespace FM;
 use PDO;
 use PDOException;
 
+require_once __DIR__ . '/Meta.php';
 require_once __DIR__ . '/Lang.php';
 require_once __DIR__ . '/Mailer.php';
 require_once __DIR__ . '/MailConfig.php';
@@ -154,15 +155,12 @@ final class Notzugang
 
     private static function letzterMailVersuch(PDO $pdo): int
     {
-        $st = $pdo->prepare('SELECT v FROM fm_meta WHERE k = ?');
-        $st->execute(array(self::META_MAIL_LAST));
-        $row = $st->fetch();
-        return $row ? (int)$row['v'] : 0;
+        $row = Meta::get($pdo, self::META_MAIL_LAST);
+        return $row !== null ? (int)$row : 0;
     }
 
     private static function mailVersuchMerken(PDO $pdo, int $now): void
     {
-        $pdo->prepare('INSERT INTO fm_meta (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v = VALUES(v)')
-            ->execute(array(self::META_MAIL_LAST, (string)$now));
+        Meta::set($pdo, self::META_MAIL_LAST, (string)$now);
     }
 }

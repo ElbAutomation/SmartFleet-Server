@@ -22,12 +22,16 @@ final class GatewayListe
     {
         $aus = array();
 
-        foreach ($pdo->query("SELECT id, name FROM fm_site WHERE state = 'active' ORDER BY name, id")->fetchAll() as $s) {
-            $siteId = (string)$s['id'];
-            if ($standorte !== null && !array_key_exists($siteId, $standorte)) {
-                continue;
+        $sites = array();
+        foreach ($pdo->query("SELECT * FROM fm_site WHERE state = 'active' ORDER BY name, id")->fetchAll() as $s) {
+            if ($standorte === null || array_key_exists((string)$s['id'], $standorte)) {
+                $sites[] = $s;
             }
-            foreach (Gateways::zeilen($pdo, $siteId, $now) as $z) {
+        }
+        $vorab = Gateways::vorab($pdo, $sites);
+        foreach ($sites as $s) {
+            $siteId = (string)$s['id'];
+            foreach (Gateways::zeilen($pdo, $siteId, $now, $vorab[$siteId]) as $z) {
                 $z['site_id'] = $siteId;
                 $z['site_name'] = (string)$s['name'];
                 $aus[] = $z;

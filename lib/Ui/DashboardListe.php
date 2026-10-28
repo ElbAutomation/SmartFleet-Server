@@ -78,6 +78,8 @@ final class DashboardListe
             $html .= FreigabeModal::html($csrf);
             $html .= '<script src="assets/freigabe.js?v=' . Layout::assetVersion('freigabe.js') . '"></script>' . "\n";
         }
+
+        $html .= '<script src="assets/fm-liste.js?v=' . Layout::assetVersion('fm-liste.js') . '"></script>' . "\n";
         $html .= '<script src="assets/dashboard-liste.js?v=' . Layout::assetVersion('dashboard-liste.js') . '"></script>' . "\n";
         return $html;
     }

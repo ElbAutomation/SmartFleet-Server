@@ -232,7 +232,8 @@ function update_api_entscheiden(PDO $pdo, array $cfg, array $chk, string $csrfSo
             $ab = FM\UpdatePlaner::ablauf($cfg, $pdo);
             if (FM\Update\Lader::sperren($pdo)) {
                 try {
-                    if ($ab->laeuft()) {
+
+                    if ($ab->laeuft() && (!method_exists('FM\UpdatePlaner', 'frisch') || FM\UpdatePlaner::frisch($cfg))) {
                         $ab->schritt($now, 8.0);
                     }
                     FM\UpdatePlaner::abschlussMelden($pdo, $cfg, $ab);

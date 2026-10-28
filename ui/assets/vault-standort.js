@@ -1,13 +1,3 @@
-// "Neuer Bereitstellungscode" mit Passwort Tresor (Spec 2026-10-21-backup-
-// tresor, 8; Variante A des Artefakts "Backups im Tresor"): bei einem neuen
-// Standortnamen folgen im selben Popup Masterpasswort und
-// Wiederherstellungscode, erst dann entsteht der Code. Der Browser erzeugt
-// die Standortkennung, den Tresor und den Code; der Server prueft die
-// Kennung, legt den Tresor an und nimmt die Kennung in den Code mit.
-//
-// Masterpasswort und Wiederherstellungscode verlassen den Browser nie; die
-// Felder tragen kein name-Attribut. Ein bekannter Name ist ein Ersatzcode und
-// geht wie bisher direkt ab.
 (function (global) {
   'use strict';
   var doc = global.document;
@@ -45,7 +35,6 @@
   function karte() { return modal.querySelector('.fm-modal-karte'); }
   function auswerten() { if (global.FMPopup) { global.FMPopup.auswerten(karte()); } }
 
-  // Ein neuer Standort braucht den Tresor; ein bekannter Name ist ein Ersatzcode.
   function brauchtTresor() {
     var n = String(name.value || '').trim();
     return weg.value === 'standort' && n !== '' && namen.indexOf(n) < 0;
@@ -116,8 +105,7 @@
       });
       return;
     }
-    // Schritt "Wiederherstellungscode": erst mit dem Haken; dann schickt
-    // fm.js das Formular wie bisher ab, mit Tresor und Kennung.
+
     if (!codeSchritt.hakenGesetzt() || !tresor) { ev.preventDefault(); return; }
     var daten = {};
     Object.keys(tresor).forEach(function (k) { daten[k] = tresor[k]; });
@@ -125,7 +113,6 @@
     tresorFeld.value = JSON.stringify(daten);
   });
 
-  // Oeffnen beginnt beim Namen, Schliessen vergisst Tresor und Code.
   var offen = !modal.hasAttribute('hidden');
   new MutationObserver(function () {
     var jetzt = !modal.hasAttribute('hidden');

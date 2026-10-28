@@ -10,6 +10,8 @@ namespace FM;
 
 use PDO;
 
+require_once __DIR__ . '/Meta.php';
+require_once __DIR__ . '/Datei.php';
 require_once __DIR__ . '/Elementkatalog.php';
 require_once __DIR__ . '/ElementAnalyse.php';
 
@@ -58,23 +60,7 @@ final class ElementkatalogUpdate
 
     public static function faellig(PDO $pdo, int $now): bool
     {
-        $pdo->prepare('INSERT IGNORE INTO fm_meta (k,v) VALUES (?,?)')->execute(array(self::META_LETZTER, '0'));
-        $st = $pdo->prepare('UPDATE fm_meta SET v = ? WHERE k = ? AND CAST(v AS SIGNED) <= ?');
-        $st->execute(array((string)$now, self::META_LETZTER, $now - self::INTERVALL));
-        return $st->rowCount() === 1;
-    }
-
-    private static function meta(PDO $pdo, string $k): ?string
-    {
-        $st = $pdo->prepare('SELECT v FROM fm_meta WHERE k = ?');
-        $st->execute(array($k));
-        $r = $st->fetch();
-        return $r ? (string)$r['v'] : null;
-    }
-
-    private static function metaSetzen(PDO $pdo, string $k, string $v): void
-    {
-        $pdo->prepare('INSERT INTO fm_meta (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v = VALUES(v)')->execute(array($k, $v));
+        return Meta::riegel($pdo, self::META_LETZTER, $now, self::INTERVALL);
     }
 
     public static function aktiv(array $cfg): bool
@@ -325,17 +311,7 @@ final class ElementkatalogUpdate
         if (!is_dir($d) && !@mkdir($d, 0750, true) && !is_dir($d)) {
             return false;
         }
-        $tmp = $pfad . '.' . bin2hex(random_bytes(4)) . '.tmp';
-        if (@file_put_contents($tmp, $inhalt) === false) {
-            @unlink($tmp);
-            return false;
-        }
-        @chmod($tmp, 0640);
-        if (!@rename($tmp, $pfad)) {
-            @unlink($tmp);
-            return false;
-        }
-        return true;
+        return Datei::atomar($pfad, $inhalt, 0640);
     }
 
     private static function antwort(string $status, string $schritt, int $dateien, string $grund = ''): array
@@ -345,14 +321,14 @@ final class ElementkatalogUpdate
 
     private static function fehlschlag(PDO $pdo, int $now, string $schritt): array
     {
-        self::metaSetzen($pdo, self::META_LETZTER, (string)($now - self::INTERVALL + self::WIEDERHOLUNG));
+        Meta::set($pdo, self::META_LETZTER, (string)($now - self::INTERVALL + self::WIEDERHOLUNG));
         return self::antwort('fehler', $schritt, 0);
     }
 
     private static function ablehnen(PDO $pdo, int $now, string $schritt, string $grund, array $typen): array
     {
-        self::metaSetzen($pdo, self::META_ABLEHNUNG, $grund);
-        self::metaSetzen($pdo, self::META_LETZTER, (string)$now);
+        Meta::set($pdo, self::META_ABLEHNUNG, $grund);
+        Meta::set($pdo, self::META_LETZTER, (string)$now);
 
         error_log('FM Elementkatalog-Import abgelehnt: ' . $grund . ' (' . count($typen) . ': '
             . implode(', ', array_slice($typen, 0, 10)) . (count($typen) > 10 ? ', ...' : '') . ')');
@@ -386,7 +362,7 @@ final class ElementkatalogUpdate
         }
         $holen = $holen !== null ? $holen : array(__CLASS__, 'holen');
 
-        $nr = (int)(string)self::meta($pdo, self::META_SCHRITT);
+        $nr = (int)(string)Meta::get($pdo, self::META_SCHRITT);
         if ($nr < 0 || $nr > 2) {
             $nr = 0;
         }
@@ -395,8 +371,8 @@ final class ElementkatalogUpdate
         $cache   = $ziel . '/' . self::ZWISCHEN . $schritt . '.json';
 
         $qhash = sha1($quelle . $name);
-        $etag = self::leseZwischen($cache) !== null && self::meta($pdo, 'elemente_quelle_' . $schritt) === $qhash
-            ? self::meta($pdo, 'elemente_etag_' . $schritt) : null;
+        $etag = self::leseZwischen($cache) !== null && Meta::get($pdo, 'elemente_quelle_' . $schritt) === $qhash
+            ? Meta::get($pdo, 'elemente_etag_' . $schritt) : null;
         if ($etag === '') {
             $etag = null;
         }
@@ -428,17 +404,17 @@ final class ElementkatalogUpdate
             if (!is_string($inhalt) || !self::schreibeDatei($cache, $inhalt)) {
                 return self::fehlschlag($pdo, $now, $schritt);
             }
-            self::metaSetzen($pdo, 'elemente_etag_' . $schritt, isset($r['etag']) ? (string)$r['etag'] : '');
-            self::metaSetzen($pdo, 'elemente_quelle_' . $schritt, $qhash);
+            Meta::set($pdo, 'elemente_etag_' . $schritt, isset($r['etag']) ? (string)$r['etag'] : '');
+            Meta::set($pdo, 'elemente_quelle_' . $schritt, $qhash);
             $neu = 1;
         }
 
         if ($nr < 2) {
-            self::metaSetzen($pdo, self::META_SCHRITT, (string)($nr + 1));
-            self::metaSetzen($pdo, self::META_LETZTER, (string)($now - self::INTERVALL + self::SCHRITT_PAUSE));
+            Meta::set($pdo, self::META_SCHRITT, (string)($nr + 1));
+            Meta::set($pdo, self::META_LETZTER, (string)($now - self::INTERVALL + self::SCHRITT_PAUSE));
             return self::antwort('schritt', $schritt, $neu);
         }
-        self::metaSetzen($pdo, self::META_SCHRITT, '0');
+        Meta::set($pdo, self::META_SCHRITT, '0');
         return self::abschluss($pdo, $cfg, $ziel, $now, $schritt, $neu);
     }
 
@@ -449,7 +425,7 @@ final class ElementkatalogUpdate
             $t = self::leseZwischen($ziel . '/' . self::ZWISCHEN . $s . '.json');
             if ($t === null) {
 
-                self::metaSetzen($pdo, self::META_SCHRITT, '0');
+                Meta::set($pdo, self::META_SCHRITT, '0');
                 return self::fehlschlag($pdo, $now, $schritt);
             }
             $q[$s] = $t;
@@ -505,8 +481,8 @@ final class ElementkatalogUpdate
 
             Elementkatalog::zuruecksetzen();
         }
-        self::metaSetzen($pdo, self::META_ABLEHNUNG, '');
-        self::metaSetzen($pdo, self::META_LETZTER, (string)$now);
+        Meta::set($pdo, self::META_ABLEHNUNG, '');
+        Meta::set($pdo, self::META_LETZTER, (string)$now);
 
         try {
             ElementAnalyse::abgleichen($pdo, $cfg);

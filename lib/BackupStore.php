@@ -157,11 +157,6 @@ final class BackupStore
         return self::segment($siteId) . '/ms' . $msno . '/dokumentation/vorschau.json';
     }
 
-    public function pfadBeschreibungenCache(string $siteId, int $msno): string
-    {
-        return self::segment($siteId) . '/ms' . $msno . '/dokumentation/beschreibungen.json';
-    }
-
     public function remove(string $name): bool
     {
         $p = $this->path($name);
@@ -179,6 +174,90 @@ final class BackupStore
     public function removeMiniserverTree(string $siteId, int $msno): bool
     {
         return self::removeTree($this->msRoot($siteId, $msno));
+    }
+
+    public static function miniserverAblageEntfernen(string $siteId, int $msno): void
+    {
+        try {
+            require_once __DIR__ . '/Config.php';
+            $cfg = Config::load();
+        } catch (\Throwable $e) {
+            return;
+        }
+        if (!isset($cfg['storage_dir']) || !is_string($cfg['storage_dir']) || $cfg['storage_dir'] === '') {
+            return;
+        }
+        (new self($cfg['storage_dir']))->removeMiniserverTree($siteId, $msno);
+    }
+
+    public function waisenRaeumen(\PDO $pdo, int $now, float $deadline): array
+    {
+        $aus = array('entfernt' => 0, 'bytes' => 0, 'done' => true);
+        $ordner = @scandir($this->root);
+        if ($ordner === false) {
+            return $aus;
+        }
+        $sites = array_flip($pdo->query('SELECT id FROM fm_site')->fetchAll(\PDO::FETCH_COLUMN));
+        $ms = array();
+        foreach (array('fm_miniserver', 'fm_nummer') as $tabelle) {
+            foreach ($pdo->query('SELECT site_id, msno FROM ' . $tabelle)->fetchAll(\PDO::FETCH_NUM) as $r) {
+                $ms[$r[0] . '/' . (int)$r[1]] = true;
+            }
+        }
+        $bk = array();
+        foreach ($pdo->query('SELECT DISTINCT site_id, msno FROM fm_backup')->fetchAll(\PDO::FETCH_NUM) as $r) {
+            $bk[$r[0]] = true;
+            $bk[$r[0] . '/' . (int)$r[1]] = true;
+        }
+        foreach ($ordner as $siteId) {
+            if (preg_match('/\Asite:[0-9a-f]{16}\z/', $siteId) !== 1 || !is_dir($this->root . '/' . $siteId)) {
+                continue;
+            }
+            if (microtime(true) >= $deadline) {
+                $aus['done'] = false;
+                return $aus;
+            }
+            if (!isset($sites[$siteId])) {
+                $this->waiseEntfernen($this->siteRoot($siteId), $siteId, isset($bk[$siteId]), $now, $aus);
+                continue;
+            }
+            foreach ((array)@scandir($this->root . '/' . $siteId) as $sub) {
+                if (preg_match('/\Ams([0-9]{1,9})\z/', (string)$sub, $m) !== 1 || (int)$m[1] === 0
+                    || isset($ms[$siteId . '/' . (int)$m[1]])) {
+                    continue;
+                }
+                $dir = $this->msRoot($siteId, (int)$m[1]);
+                if (is_dir($dir)) {
+                    $this->waiseEntfernen($dir, $siteId . '/' . $sub, isset($bk[$siteId . '/' . (int)$m[1]]), $now, $aus);
+                }
+            }
+        }
+        return $aus;
+    }
+
+    private function waiseEntfernen(string $dir, string $name, bool $backupZeilen, int $now, array &$aus): void
+    {
+        $bytes = 0;
+        $dateien = 0;
+        $juengste = (int)@filemtime($dir);
+        $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS));
+        foreach ($it as $datei) {
+            $bytes += (int)$datei->getSize();
+            $dateien++;
+            $juengste = max($juengste, (int)$datei->getMTime());
+        }
+        if ($backupZeilen) {
+            error_log('fm ablage: verwaister Ordner ' . $name . ' bleibt, fm_backup zeigt noch hinein (' . $dateien . ' Dateien, ' . $bytes . ' B)');
+            return;
+        }
+        if ($juengste > $now - 86400) {
+            return;
+        }
+        if (self::removeTree($dir)) {
+            $aus['entfernt']++;
+            $aus['bytes'] += $bytes;
+            error_log('fm ablage: verwaister Ordner ' . $name . ' entfernt (' . $dateien . ' Dateien, ' . $bytes . ' B)');
+        }
     }
 
     private static function removeTree(string $dir): bool

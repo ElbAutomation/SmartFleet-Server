@@ -12,6 +12,7 @@ use PDO;
 use Throwable;
 
 require_once __DIR__ . '/B64.php';
+require_once __DIR__ . '/Datei.php';
 require_once __DIR__ . '/Chiffrat.php';
 require_once __DIR__ . '/Siegel.php';
 
@@ -148,15 +149,6 @@ final class ProjektAblage
             }
         }
         return $n;
-    }
-
-    public static function versiegelteDateien(PDO $pdo, string $siteId): array
-    {
-        $a = $pdo->prepare("SELECT COUNT(*) FROM fm_ms_projekt WHERE site_id = ? AND abgelegt = 1 AND schluessel_tresor IS NOT NULL");
-        $a->execute(array($siteId));
-        $e = $pdo->prepare("SELECT COUNT(*) FROM fm_ms_projekt_custom WHERE site_id = ? AND schluessel_tresor IS NOT NULL");
-        $e->execute(array($siteId));
-        return array((int)$a->fetchColumn(), (int)$e->fetchColumn());
     }
 
     public static function nachTresorEntfernt(PDO $pdo, BackupStore $bs, string $siteId): array
@@ -302,6 +294,19 @@ final class ProjektAblage
 
     public static function altbestandUmstellen(PDO $pdo, BackupStore $bs, string $siteId): string
     {
+
+        $k = $pdo->prepare('SELECT 1 FROM fm_ms_projekt WHERE site_id = ? AND abgelegt = 1 AND schluessel_tresor IS NULL '
+            . "AND schluessel_offen IS NULL AND auswertung <> 'offen' LIMIT 1");
+        $k->execute(array($siteId));
+        $kandidat = $k->fetchColumn() !== false;
+        if (!$kandidat) {
+            $k = $pdo->prepare('SELECT 1 FROM fm_ms_projekt_custom WHERE site_id = ? AND schluessel_tresor IS NULL LIMIT 1');
+            $k->execute(array($siteId));
+            $kandidat = $k->fetchColumn() !== false;
+        }
+        if (!$kandidat) {
+            return 'nichts';
+        }
         $aktiv = self::tresorAktiv($pdo, $siteId);
         if (!$aktiv && Vault::oeffentlichGeprueft($pdo, $siteId) !== null) {
             return 'nichts';
@@ -433,7 +438,7 @@ final class ProjektAblage
             }
             $j['fehler'] = array('art' => 'intern', 'meldung' => 'abgebrochen (Speicher- oder Zeitgrenze des Servers)',
                                  'sha256' => $sha256, 'php' => PHP_VERSION, 'libxml' => LIBXML_DOTTED_VERSION);
-            @file_put_contents($ziel, json_encode($j, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            Datei::atomar($ziel, (string)json_encode($j, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
             @unlink($marker);
             error_log('fm projekt: Vorschau abgebrochen, als Fehler abgelegt: ' . $siteId . ' ms' . $msno);
             return $j;
@@ -456,7 +461,7 @@ final class ProjektAblage
         } else {
             $j['vorschau'] = Ui\Dokumentation::vorschauAus($m);
         }
-        @file_put_contents($ziel, json_encode($j, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR));
+        Datei::atomar($ziel, (string)json_encode($j, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR));
         @unlink($marker);
         return $j;
     }

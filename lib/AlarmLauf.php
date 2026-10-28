@@ -10,11 +10,13 @@ namespace FM;
 
 use PDO;
 
+require_once __DIR__ . '/Meta.php';
 require_once __DIR__ . '/AlarmLogik.php';
 require_once __DIR__ . '/AlarmRegel.php';
 require_once __DIR__ . '/AlarmPruefung.php';
 require_once __DIR__ . '/Events.php';
 require_once __DIR__ . '/Metrics.php';
+require_once __DIR__ . '/Store.php';
 require_once __DIR__ . '/Systemmetriken.php';
 require_once __DIR__ . '/Chart.php';
 require_once __DIR__ . '/Ui/Fleet.php';
@@ -55,14 +57,14 @@ final class AlarmLauf
 
     public static function cursorNachziehen(PDO $pdo, int $now): void
     {
-        self::metaSet($pdo, self::META_CURSOR, (string)$now);
+        Meta::set($pdo, self::META_CURSOR, (string)$now);
     }
 
     public static function laufen(PDO $pdo, int $now, ?array $fleetRows = null, ?float $budgetS = null): array
     {
         $start = microtime(true);
         $budgetS = $budgetS !== null ? $budgetS : self::BUDGET_S;
-        $cursorRoh = self::metaGet($pdo, self::META_CURSOR);
+        $cursorRoh = Meta::get($pdo, self::META_CURSOR);
         $ersterLauf = ($cursorRoh === null);
         $cursor = $ersterLauf ? $now : (int)$cursorRoh;
 
@@ -75,7 +77,7 @@ final class AlarmLauf
             throw $ex;
         }
         if (!$ergebnis['abgebrochen']) {
-            self::metaSet($pdo, self::META_CURSOR, (string)$now);
+            Meta::set($pdo, self::META_CURSOR, (string)$now);
         }
         return $ergebnis['ereignisse'];
     }
@@ -99,7 +101,7 @@ final class AlarmLauf
             return array('ereignisse' => array(), 'abgebrochen' => false);
         }
 
-        $fortsetzen = self::metaGet($pdo, self::META_FORTSETZEN);
+        $fortsetzen = Meta::get($pdo, self::META_FORTSETZEN);
         if ($fortsetzen !== null && isset($regelnJeStandort[$fortsetzen])) {
             $vorne = array();
             $hinten = array();
@@ -126,6 +128,8 @@ final class AlarmLauf
             }
         }
         $zustaende = self::zustaendeLesen($pdo, $regelIds);
+
+        $configs = (new Store($pdo))->configs($siteIds);
 
         $online = array();
         foreach ($fleetRows !== null ? $fleetRows : \FM\Ui\Fleet::rows($pdo, $now) as $row) {
@@ -172,8 +176,7 @@ final class AlarmLauf
         $chart = array();
         $st = $pdo->prepare('SELECT s.site_id, s.msno, s.skey, s.einheit AS e_sel, w.wert, w.ts, w.einheit AS e_agent, '
             . 'k.einheit AS e_kat FROM fm_chart_sel s '
-            . 'LEFT JOIN fm_chart_wert w ON w.site_id = s.site_id AND w.msno = s.msno AND w.block_uuid = s.block_uuid AND w.out_name = s.out_name '
-            . 'LEFT JOIN fm_chart_katalog k ON k.site_id = s.site_id AND k.msno = s.msno AND k.block_uuid = s.block_uuid AND k.out_name = s.out_name '
+            . Chart::JOIN_KATALOG_WERT
             . 'WHERE s.site_id IN (' . $in . ')');
         $st->execute($siteIds);
         foreach ($st->fetchAll() as $r) {
@@ -216,7 +219,7 @@ final class AlarmLauf
 
             if ($bearbeitet > 0 && microtime(true) - $start > $budgetS) {
                 $abgebrochen = true;
-                self::metaSet($pdo, self::META_FORTSETZEN, (string)$siteId);
+                Meta::set($pdo, self::META_FORTSETZEN, (string)$siteId);
                 error_log('fm alarm: Lauf nach ' . $budgetS . ' s abgebrochen, Rest im naechsten Lauf');
                 break;
             }
@@ -224,8 +227,9 @@ final class AlarmLauf
             $geraeteHier = isset($geraete[$siteId]) ? $geraete[$siteId]
                 : array(0 => array('online' => null, 'gateway' => Systemmetriken::istGateway($pdo, (string)$siteId)));
             $geraeteNr = array_keys($geraeteHier);
-            $vorgaben = AlarmRegel::vorgaben($pdo, $siteId);
-            $stumm = AlarmPruefung::stummBis($pdo, $siteId) > $now;
+            $cfgHier = isset($configs[$siteId]) ? $configs[$siteId] : null;
+            $vorgaben = AlarmRegel::vorgaben($pdo, $siteId, $cfgHier);
+            $stumm = AlarmPruefung::stummBis($pdo, $siteId, $cfgHier) > $now;
             foreach ($regeln as $regel) {
                 $dauer    = AlarmRegel::wirksameDauer($regel, $vorgaben);
                 $erinnern = AlarmRegel::wirksameErinnerung($regel, $vorgaben);
@@ -313,7 +317,7 @@ final class AlarmLauf
         }
 
         if (!$abgebrochen) {
-            $pdo->prepare('DELETE FROM fm_meta WHERE k = ?')->execute(array(self::META_FORTSETZEN));
+            Meta::loeschen($pdo, self::META_FORTSETZEN);
         }
         $zuletzt = $pdo->prepare('UPDATE fm_alarm_regel SET zuletzt_at = ? WHERE id = ?');
         $gesehen = array();
@@ -330,11 +334,11 @@ final class AlarmLauf
     private static function verwaisteAufraeumen(PDO $pdo, int $now): void
     {
 
-        $zuletzt = self::metaGet($pdo, self::META_VERWAIST);
+        $zuletzt = Meta::get($pdo, self::META_VERWAIST);
         if ($zuletzt !== null && $now - (int)$zuletzt < self::AUFRAEUMEN_S) {
             return;
         }
-        self::metaSet($pdo, self::META_VERWAIST, (string)$now);
+        Meta::set($pdo, self::META_VERWAIST, (string)$now);
         $pdo->exec('DELETE z FROM fm_alarm_zustand z LEFT JOIN fm_alarm_regel r ON r.id = z.regel_id '
             . 'WHERE r.id IS NULL OR r.aktiv = 0');
     }
@@ -486,11 +490,11 @@ final class AlarmLauf
 
     private static function meldungszustaendeAufraeumen(PDO $pdo, int $now): void
     {
-        $zuletzt = self::metaGet($pdo, self::META_AUFRAEUMEN);
+        $zuletzt = Meta::get($pdo, self::META_AUFRAEUMEN);
         if ($zuletzt !== null && $now - (int)$zuletzt < self::AUFRAEUMEN_S) {
             return;
         }
-        self::metaSet($pdo, self::META_AUFRAEUMEN, (string)$now);
+        Meta::set($pdo, self::META_AUFRAEUMEN, (string)$now);
         $st = $pdo->query("SELECT z.regel_id, z.ziel, r.site_id FROM fm_alarm_zustand z "
             . "JOIN fm_alarm_regel r ON r.id = z.regel_id WHERE z.ziel LIKE 'm:%'");
         $jeStandort = array();
@@ -511,19 +515,5 @@ final class AlarmLauf
                 }
             }
         }
-    }
-
-    private static function metaGet(PDO $pdo, string $key): ?string
-    {
-        $st = $pdo->prepare('SELECT v FROM fm_meta WHERE k = ?');
-        $st->execute(array($key));
-        $row = $st->fetch();
-        return $row ? (string)$row['v'] : null;
-    }
-
-    private static function metaSet(PDO $pdo, string $key, string $value): void
-    {
-        $pdo->prepare('INSERT INTO fm_meta (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v = VALUES(v)')
-            ->execute(array($key, $value));
     }
 }

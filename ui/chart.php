@@ -32,8 +32,7 @@ function chart_wert_daten_lesen(
     $st = $pdo->prepare(
         'SELECT s.skey, s.label, s.chart_typ, s.wert_modus, s.einheit AS einheit_sel, '
         . 'k.einheit AS einheit_kat, w.einheit AS einheit_agent FROM fm_chart_sel s '
-        . 'LEFT JOIN fm_chart_katalog k ON k.site_id = s.site_id AND k.msno = s.msno AND k.block_uuid = s.block_uuid AND k.out_name = s.out_name '
-        . 'LEFT JOIN fm_chart_wert w ON w.site_id = s.site_id AND w.msno = s.msno AND w.block_uuid = s.block_uuid AND w.out_name = s.out_name '
+        . FM\Chart::JOIN_KATALOG_WERT
         . 'WHERE s.site_id = ? AND s.msno = ? AND s.block_uuid = ? AND s.out_name = ?'
     );
     $st->execute(array($siteId, $msno, $blockUuid, $outName));
@@ -250,15 +249,7 @@ if (!defined('FM_UI_TESTMODUS')) {
     }
 
     if (empty($site) || $msDaten === null || !FM\Rollen::darfAmStandort($user, $siteId, 'betrachter', $pdo)) {
-        http_response_code(404);
-        echo FM\Ui\Layout::head(FM\Lang::t('ms.nicht_gefunden_titel'), 'miniserver', $user, '', array(
-            array('label' => FM\Lang::t('nav.miniserver'), 'href' => 'miniserver.php'),
-            array('label' => FM\Lang::t('ms.unbekannt')),
-        ), false, FM\Ui\Layout::kontoFlashLesen($pdo), FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg));
-        echo '<div class="fm-card"><div class="fm-banner fm-banner-danger">' . FM\Ui\Layout::esc(FM\Lang::t('ms.ist_unbekannt')) . '</div>'
-            . '<p><a href="miniserver.php">' . FM\Ui\Layout::esc(FM\Lang::t('ms.zurueck_zur_uebersicht')) . '</a></p></div>' . "\n";
-        echo FM\Ui\Layout::foot();
-        exit;
+        FM\Ui\Layout::nichtGefunden($pdo, $cfg, $user, 'ms', FM\Ui\Layout::kontoFlashLesen($pdo));
     }
 
     $now  = time();
@@ -278,14 +269,7 @@ if (!defined('FM_UI_TESTMODUS')) {
 
     $daten = chart_wert_daten_lesen($pdo, $siteId, $msno, $blockUuid, $outName, $now, $tier, $cfg);
     if ($daten === null) {
-        http_response_code(404);
-        echo FM\Ui\Layout::head(FM\Lang::t('ms.nicht_gefunden_titel'), 'miniserver', $user, '', array(
-            array('label' => FM\Lang::t('nav.miniserver'), 'href' => 'miniserver.php'),
-            array('label' => FM\Lang::t('ms.unbekannt')),
-        ), false, FM\Ui\Layout::kontoFlashLesen($pdo), FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg));
-        echo '<div class="fm-card"><div class="fm-banner fm-banner-danger">' . FM\Ui\Layout::esc(FM\Lang::t('ms.ist_unbekannt')) . '</div></div>' . "\n";
-        echo FM\Ui\Layout::foot();
-        exit;
+        FM\Ui\Layout::nichtGefunden($pdo, $cfg, $user, 'ms', FM\Ui\Layout::kontoFlashLesen($pdo), false);
     }
 
     $kontext = array(
@@ -295,7 +279,7 @@ if (!defined('FM_UI_TESTMODUS')) {
     $freigabeAktiv = FM\ChartFreigabe::finden(
         $pdo, $siteId, $msno, 'wert', FM\ChartFreigabe::ziel('wert', $blockUuid, $outName)
     ) !== null;
-    $csrf = FM\Ui\Layout::csrfToken(isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '');
+    $csrf = FM\Ui\Layout::csrfToken(FM\Ui\Layout::sid());
 
     $darfFreigeben = FM\Rollen::darfAmStandort($user, $siteId, 'administrator', $pdo);
     chart_wert_seite_rendern(

@@ -169,20 +169,30 @@ final class Vault
         'tresor_ohne_wiederherstellung' => array('warn', 'Für den Passwort Tresor gibt es keinen Wiederherstellungscode.'),
     );
 
-    public static function meldungenImSync(PDO $pdo, string $siteId, int $now): void
+    public static function meldungenImSync(PDO $pdo, string $siteId, int $now, ?bool $wh = null, bool $whGelesen = false): void
     {
         require_once __DIR__ . '/Events.php';
-        $wh = self::whBestaetigt($pdo, $siteId);
+
+        if (!$whGelesen) {
+            $wh = self::whBestaetigt($pdo, $siteId);
+        }
         $gilt = $wh === null ? 'tresor_fehlt' : ($wh ? '' : 'tresor_ohne_wiederherstellung');
+
+        $st = $pdo->prepare('SELECT sev, msg, MAX(last_ts) FROM fm_event WHERE site_id = ? AND src = ? AND msno = ? GROUP BY sev, msg');
+        $st->execute(array($siteId, self::MELDUNG_SRC, Events::MSNO_SERVER));
+        $da = array();
+        foreach ($st->fetchAll(PDO::FETCH_NUM) as $r) {
+            $da[$r[0] . "\n" . $r[1]] = (int)$r[2];
+        }
         foreach (self::MELDUNGEN as $code => $m) {
+            $zuletzt = isset($da[$m[0] . "\n" . $m[1]]) ? $da[$m[0] . "\n" . $m[1]] : null;
             if ($code !== $gilt) {
-                self::meldungLoeschen($pdo, $siteId, $code);
+                if ($zuletzt !== null) {
+                    Events::loeschen($pdo, $siteId, $m[0], self::MELDUNG_SRC, Events::MSNO_SERVER, $m[1]);
+                }
                 continue;
             }
-            $st = $pdo->prepare('SELECT MAX(last_ts) FROM fm_event WHERE site_id = ? AND sev = ? AND src = ? AND msno = ? AND msg = ?');
-            $st->execute(array($siteId, $m[0], self::MELDUNG_SRC, Events::MSNO_SERVER, $m[1]));
-            $zuletzt = $st->fetchColumn();
-            if ($zuletzt === null || $zuletzt === false || (int)$zuletzt <= $now - 86400) {
+            if ($zuletzt === null || $zuletzt <= $now - 86400) {
                 Events::note($pdo, $siteId, $m[0], self::MELDUNG_SRC, $m[1], $now, Events::MSNO_SERVER, $code);
             }
         }
@@ -219,6 +229,20 @@ final class Vault
         }
         $r['key_version'] = (int)$r['key_version'];
         return $r;
+    }
+
+    public static function fuerSync(PDO $pdo, string $siteId): ?array
+    {
+        $st = $pdo->prepare('SELECT ident_pub, enc_pub, enc_sig, key_version, wh_at FROM fm_vault WHERE site_id = ?');
+        $st->execute(array($siteId));
+        $r = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$r) {
+            return null;
+        }
+        $wh = $r['wh_at'] !== null;
+        unset($r['wh_at']);
+        $r['key_version'] = (int)$r['key_version'];
+        return array($r, $wh);
     }
 
     public static function oeffentlichGeprueft(PDO $pdo, string $siteId): ?array

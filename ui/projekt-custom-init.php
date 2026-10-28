@@ -25,7 +25,7 @@ function projekt_custom_init_entscheiden(
     if (!FM\Ui\Layout::sessionOk($chk)) {
         return array('status' => 401, 'data' => array('error' => 'sitzung'));
     }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) {
         return array('status' => 403, 'data' => array('error' => 'csrf'));
     }
 
@@ -56,7 +56,7 @@ if (!defined('FM_PROJEKT_CUSTOM_UPLOAD_TESTMODUS')) {
     }
 
     $now = time();
-    $sid = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
+    $sid = FM\Ui\Layout::sid();
 
     $chk = FM\Session::check($pdo, $sid, $now);
 

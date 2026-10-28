@@ -46,7 +46,7 @@ function action_ausfuehren(
     if (!FM\Ui\Layout::sessionOk($chk)) {
         return array('ok' => false, 'code' => 'sitzung', 'meldung' => 'Bitte erneut anmelden.');
     }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) {
         return array('ok' => false, 'code' => 'csrf', 'meldung' => 'Die Sitzung ist abgelaufen - bitte die Seite neu laden.');
     }
 
@@ -132,7 +132,7 @@ function alarm_stumm_entscheiden(
     if (!FM\Ui\Layout::sessionOk($chk)) {
         return $nein('sitzung', 'Bitte erneut anmelden.');
     }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) {
         return $nein('csrf', 'Die Sitzung ist abgelaufen - bitte die Seite neu laden.');
     }
 
@@ -186,7 +186,7 @@ function retention_entscheiden(
     if (!FM\Ui\Layout::sessionOk($chk)) {
         return $nein('sitzung');
     }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) {
         return $nein('csrf');
     }
 
@@ -245,7 +245,7 @@ function meldungen_retention_entscheiden(
     if (!FM\Ui\Layout::sessionOk($chk)) {
         return $nein('sitzung');
     }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) {
         return $nein('csrf');
     }
 
@@ -295,7 +295,7 @@ function storage_entscheiden(
     if (!FM\Ui\Layout::sessionOk($chk)) {
         return $nein('sitzung');
     }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) {
         return $nein('csrf');
     }
 
@@ -364,7 +364,7 @@ function meldung_entscheiden(
     if (!FM\Ui\Layout::sessionOk($chk)) {
         return $nein('sitzung', 'Bitte erneut anmelden.');
     }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) {
         return $nein('csrf', 'Die Sitzung ist abgelaufen - bitte die Seite neu laden.');
     }
 
@@ -431,7 +431,7 @@ function meldung_sammel_entscheiden(
     if (!FM\Ui\Layout::sessionOk($chk)) {
         return $nein('sitzung', 'Bitte erneut anmelden.');
     }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) {
         return $nein('csrf', 'Die Sitzung ist abgelaufen - bitte die Seite neu laden.');
     }
 
@@ -526,7 +526,7 @@ function backup_zeitplan_entscheiden(
     if (!FM\Ui\Layout::sessionOk($chk)) {
         return $nein('sitzung');
     }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) {
         return $nein('csrf');
     }
 
@@ -599,7 +599,7 @@ function miniserver_umbenennen_entscheiden(
     if (!FM\Ui\Layout::sessionOk($chk)) {
         return $nein('sitzung');
     }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) {
         return $nein('csrf');
     }
 
@@ -641,7 +641,7 @@ function miniserver_loeschen_entscheiden(
     if (!FM\Ui\Layout::sessionOk($chk)) {
         return $nein('sitzung');
     }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) {
         return $nein('csrf');
     }
 
@@ -698,7 +698,7 @@ function gateway_entfernen_entscheiden(
     if (!FM\Ui\Layout::sessionOk($chk)) {
         return $nein('sitzung');
     }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) {
         return $nein('csrf');
     }
     $store = new FM\Store($pdo);
@@ -726,7 +726,7 @@ function gateway_umbenennen_entscheiden(
     if (!FM\Ui\Layout::sessionOk($chk)) {
         return $nein('sitzung');
     }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) {
         return $nein('csrf');
     }
     $store = new FM\Store($pdo);
@@ -759,7 +759,7 @@ if (!defined('FM_ACTION_TESTMODUS')) {
     $chk = FM\Ui\Layout::requireSession($pdo);
 
     $now    = time();
-    $sid    = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
+    $sid    = FM\Ui\Layout::sid();
     $siteId = isset($_POST['site']) ? (string)$_POST['site'] : '';
     $typ    = isset($_POST['typ']) ? (string)$_POST['typ'] : '';
     $csrf   = isset($_POST['csrf']) ? (string)$_POST['csrf'] : '';

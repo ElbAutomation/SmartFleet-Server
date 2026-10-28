@@ -10,6 +10,7 @@ namespace FM;
 
 use PDO;
 
+require_once __DIR__ . '/Meta.php';
 require_once __DIR__ . '/Cert.php';
 require_once __DIR__ . '/Events.php';
 require_once __DIR__ . '/Lang.php';
@@ -36,7 +37,24 @@ final class AlarmPruefung
 
     public static function laufen(PDO $pdo, int $now, ?array $fleetRows = null): void
     {
-        foreach ($fleetRows !== null ? $fleetRows : \FM\Ui\Fleet::rows($pdo, $now) as $row) {
+        $rows = $fleetRows !== null ? $fleetRows : \FM\Ui\Fleet::rows($pdo, $now);
+
+        $siteIds = array();
+        foreach ($rows as $row) {
+            if (isset($row['id'])) {
+                $siteIds[] = (string)$row['id'];
+            }
+        }
+        $platten = self::diskPercentAlle($pdo, $siteIds);
+        $zertKeys = array();
+        foreach ($siteIds as $siteId) {
+            list($expKey, $checkKey) = self::zertKeys($siteId);
+            $zertKeys[] = $expKey;
+            $zertKeys[] = $checkKey;
+        }
+        $zertMeta = Meta::viele($pdo, $zertKeys);
+
+        foreach ($rows as $row) {
             if (!isset($row['id'])) {
                 continue;
             }
@@ -49,7 +67,7 @@ final class AlarmPruefung
                     $now, Events::MSNO_SERVER);
             }
 
-            $prozent = self::diskPercent($pdo, $siteId);
+            $prozent = isset($platten[$siteId]) ? $platten[$siteId] : null;
             if ($prozent !== null) {
                 $sev = $prozent >= self::PLATTE_ERROR_PROZENT ? 'error' : ($prozent >= self::PLATTE_WARN_PROZENT ? 'warn' : '');
                 if ($sev !== '') {
@@ -57,7 +75,7 @@ final class AlarmPruefung
                 }
             }
 
-            $restS = self::zertRestS($pdo, $siteId, $now);
+            $restS = self::zertRestS($pdo, $siteId, $now, $zertMeta);
             if ($restS !== null) {
                 $sev = $restS <= self::ZERT_ERROR_S ? 'error' : ($restS <= self::ZERT_WARN_S ? 'warn' : '');
                 if ($sev !== '') {
@@ -106,10 +124,9 @@ final class AlarmPruefung
 
     const STUMM_KEY = 'stumm_bis';
 
-    public static function stummBis(PDO $pdo, string $siteId): int
+    public static function stummBis(PDO $pdo, string $siteId, ?array $cfg = null): int
     {
-        $store = new Store($pdo);
-        $cfg   = $store->config($siteId);
+        $cfg = $cfg !== null ? $cfg : (new Store($pdo))->config($siteId);
         return isset($cfg[self::STUMM_KEY]) ? (int)$cfg[self::STUMM_KEY] : 0;
     }
 
@@ -133,28 +150,37 @@ final class AlarmPruefung
         return $bis;
     }
 
-    private static function diskPercent(PDO $pdo, string $siteId): ?float
+    private static function diskPercentAlle(PDO $pdo, array $siteIds): array
     {
-        $st = $pdo->prepare(
-            "SELECT MAX(val) FROM fm_metric_live WHERE site_id = ? AND scope = 'lb' "
-            . "AND mkey = 'lb_disk_root_percent'"
-        );
-        $st->execute(array($siteId));
-        $val = $st->fetchColumn();
-        if ($val === false || $val === null) {
-            return null;
+        if ($siteIds === array()) {
+            return array();
         }
-        return (float)$val;
+        $st = $pdo->prepare(
+            'SELECT site_id, MAX(val) FROM fm_metric_live WHERE site_id IN (' . implode(',', array_fill(0, count($siteIds), '?')) . ") "
+            . "AND scope = 'lb' AND mkey = 'lb_disk_root_percent' GROUP BY site_id"
+        );
+        $st->execute($siteIds);
+        $aus = array();
+        foreach ($st->fetchAll(PDO::FETCH_NUM) as $r) {
+            if ($r[1] !== null) {
+                $aus[(string)$r[0]] = (float)$r[1];
+            }
+        }
+        return $aus;
     }
 
-    private static function zertRestS(PDO $pdo, string $siteId, int $now): ?int
+    private static function zertKeys(string $siteId): array
     {
-        $kurz     = substr(hash('sha256', $siteId), 0, 16);
-        $expKey   = 'alarm_zert_exp_' . $kurz;
-        $checkKey = 'alarm_zert_checked_' . $kurz;
+        $kurz = substr(hash('sha256', $siteId), 0, 16);
+        return array('alarm_zert_exp_' . $kurz, 'alarm_zert_checked_' . $kurz);
+    }
 
-        $expCached    = self::metaGet($pdo, $expKey);
-        $checkedAtRaw = self::metaGet($pdo, $checkKey);
+    private static function zertRestS(PDO $pdo, string $siteId, int $now, array $meta): ?int
+    {
+        list($expKey, $checkKey) = self::zertKeys($siteId);
+
+        $expCached    = isset($meta[$expKey]) ? $meta[$expKey] : null;
+        $checkedAtRaw = isset($meta[$checkKey]) ? $meta[$checkKey] : null;
         $checkedAt    = ($checkedAtRaw !== null) ? (int)$checkedAtRaw : null;
 
         $brauchtPruefung = ($expCached === null) || ($checkedAt === null)
@@ -165,8 +191,8 @@ final class AlarmPruefung
             if ($exp === null) {
                 return null;
             }
-            self::metaSet($pdo, $expKey, (string)$exp);
-            self::metaSet($pdo, $checkKey, (string)$now);
+            Meta::set($pdo, $expKey, (string)$exp);
+            Meta::set($pdo, $checkKey, (string)$now);
             return $exp - $now;
         }
         return (int)$expCached - $now;
@@ -192,19 +218,5 @@ final class AlarmPruefung
             }
         }
         return $frueh;
-    }
-
-    private static function metaGet(PDO $pdo, string $key): ?string
-    {
-        $st = $pdo->prepare('SELECT v FROM fm_meta WHERE k = ?');
-        $st->execute(array($key));
-        $row = $st->fetch();
-        return $row ? (string)$row['v'] : null;
-    }
-
-    private static function metaSet(PDO $pdo, string $key, string $value): void
-    {
-        $pdo->prepare('INSERT INTO fm_meta (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v = VALUES(v)')
-            ->execute(array($key, $value));
     }
 }

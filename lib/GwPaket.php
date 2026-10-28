@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace FM;
 
 require_once __DIR__ . '/B64.php';
+require_once __DIR__ . '/Datei.php';
 require_once __DIR__ . '/ReleaseKey.php';
 require_once __DIR__ . '/GeraeteUpdate.php';
 
@@ -194,7 +195,7 @@ final class GwPaket
 
     private static function metaSchreiben(string $dir, string $id, array $meta): bool
     {
-        return file_put_contents($dir . '/' . $id . '.json', (string)json_encode($meta)) !== false;
+        return Datei::atomar($dir . '/' . $id . '.json', (string)json_encode($meta));
     }
 
     private static function loeschen(string $dir, string $id): void

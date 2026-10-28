@@ -119,7 +119,7 @@ if (!defined('FM_UI_TESTMODUS')) {
         FM\Lang::t('nav.gateways'), 'gateways', $user, '', array(), true, $flash['konto'],
         FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg), false,
         FM\Ui\ElementBanner::html($pdo, $cfg, $user, FM\Ui\Layout::csrfToken(
-            isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : ''
+            FM\Ui\Layout::sid()
         ))
     );
 

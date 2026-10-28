@@ -19,6 +19,7 @@ foreach (array('Config', 'Db', 'B64', 'Ed', 'Auth', 'Session', 'Rollen', 'Lizenz
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
+require_once __DIR__ . '/../lib/Ui/Anfrage.php';
 require_once __DIR__ . '/../lib/Ui/ElementBanner.php';
 
 function elemente_entscheiden(
@@ -42,7 +43,7 @@ function elemente_entscheiden(
         $leer['code'] = 'sitzung';
         return $leer;
     }
-    if ($csrfIst === '' || !hash_equals($csrf, $csrfIst)) {
+    if (!FM\Ui\Layout::csrfGleich($csrf, $csrfIst)) {
         $leer['code'] = 'csrf';
         return $leer;
     }
@@ -143,36 +144,21 @@ function elemente_status(string $code): int
     }
 }
 
-function elemente_senden(int $status, array $antwort): void
-{
-    http_response_code($status);
-    if (empty($antwort['data'])) {
-        $antwort['data'] = new stdClass();
-    }
-    $json = json_encode($antwort);
-    echo ($json === false) ? '{"ok":false,"code":"ungueltig","data":{}}' : $json;
-    exit;
-}
-
 if (!defined('FM_ELEMENTE_TESTMODUS')) {
-    header('Content-Type: application/json; charset=utf-8');
-    header('Cache-Control: no-store');
-    header('X-Content-Type-Options: nosniff');
+    FM\Ui\Anfrage::jsonKopf();
 
     $methode = isset($_SERVER['REQUEST_METHOD']) ? (string)$_SERVER['REQUEST_METHOD'] : '';
     if ($methode !== 'POST') {
         header('Allow: POST');
     }
 
-    $max    = 8192;
-    $roh    = (string)file_get_contents('php://input', false, null, 0, $max + 1);
-    $req    = strlen($roh) > $max ? null : json_decode($roh, true);
+    $req    = FM\Ui\Anfrage::jsonRumpf(8192);
     $aktion = (is_array($req) && isset($req['aktion']) && is_string($req['aktion'])) ? $req['aktion'] : '';
 
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
 
-    $sid = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
+    $sid = FM\Ui\Layout::sid();
     $now = time();
     $chk = FM\Session::check($pdo, $sid, $now);
 
@@ -189,5 +175,5 @@ if (!defined('FM_ELEMENTE_TESTMODUS')) {
         FM\Ui\Layout::csrfToken($sid), $csrfIst, $aktion, $now
     );
 
-    elemente_senden(elemente_status($erg['ok'] ? '' : $erg['code']), $erg);
+    FM\Ui\Anfrage::antworten(elemente_status($erg['ok'] ? '' : $erg['code']), $erg);
 }

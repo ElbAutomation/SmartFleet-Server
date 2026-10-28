@@ -160,7 +160,7 @@ function ms_geraet_finden(PDO $pdo, string $siteId, int $msno, int $now): ?array
         );
     }
 
-    foreach ($store->miniservers($siteId) as $m) {
+    foreach ($store->miniservers($siteId, true) as $m) {
         if ((int)$m['msno'] === $msno) {
             $lastSeen = ($m['last_seen'] !== null) ? (int)$m['last_seen'] : null;
             return array(
@@ -1367,15 +1367,7 @@ if (!defined('FM_UI_TESTMODUS')) {
         }
 
         if ($geraet === null) {
-            http_response_code(404);
-            echo FM\Ui\Layout::head(FM\Lang::t('ms.nicht_gefunden_titel'), 'miniserver', $user, '', array(
-                array('label' => FM\Lang::t('nav.miniserver'), 'href' => 'miniserver.php'),
-                array('label' => FM\Lang::t('ms.unbekannt')),
-            ), false, $flash['konto'], FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg));
-            echo '<div class="fm-card"><div class="fm-banner fm-banner-danger">' . FM\Ui\Layout::esc(FM\Lang::t('ms.ist_unbekannt')) . '</div>'
-                . '<p><a href="miniserver.php">' . FM\Ui\Layout::esc(FM\Lang::t('ms.zurueck_zur_uebersicht')) . '</a></p></div>' . "\n";
-            echo FM\Ui\Layout::foot();
-            exit;
+            FM\Ui\Layout::nichtGefunden($pdo, $cfg, $user, 'ms', $flash['konto']);
         }
 
         $uebersicht = ms_uebersicht_daten($pdo, $geraet, $jetzt);
@@ -1401,7 +1393,7 @@ if (!defined('FM_UI_TESTMODUS')) {
             }
         }
 
-        $sid  = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
+        $sid  = FM\Ui\Layout::sid();
         $csrf = FM\Ui\Layout::csrfToken($sid);
         $msg  = $flash['msg'];
 
@@ -1427,11 +1419,13 @@ if (!defined('FM_UI_TESTMODUS')) {
                 ? FM\ProjektAblage::ablage(new FM\BackupStore($cfg['storage_dir']), (string)$geraet['site_id'], (int)$geraet['msno'], $projekt)
                 : 'keine';
         }
+
+        $stufeSeite = FM\Lizenz::stufeDesPartners($pdo);
         $geraet['tresor_ablage'] = array(
             'aktiv'  => FM\ProjektAblage::tresorAktiv($pdo, (string)$geraet['site_id']),
 
-            'lizenz' => FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'tresor')
-                || FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'projekt'),
+            'lizenz' => FM\Lizenz::hat($stufeSeite, 'tresor')
+                || FM\Lizenz::hat($stufeSeite, 'projekt'),
             'ort'    => (string)$geraet['site_name'],
             'geraet' => (string)$geraet['name'],
         );
@@ -1441,16 +1435,16 @@ if (!defined('FM_UI_TESTMODUS')) {
             $geraet, $uebersicht, $tab, $userAmStandort, $meldungen, $geraeteNamen, $csrf, $msg, $msgAnzahl,
             $flash['konto'], FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg),
             $backups, $projekt, $projektCustom, $dokuModell, $dokuPartnerName,
-            FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'tresor'),
-            FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'dokumentation'),
-            FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'projekt'),
-            FM\Chart::erlaubt(FM\Lizenz::stufeDesPartners($pdo)),
-            FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'alarme'),
-            FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'projekt_eigene'),
+            FM\Lizenz::hat($stufeSeite, 'tresor'),
+            FM\Lizenz::hat($stufeSeite, 'dokumentation'),
+            FM\Lizenz::hat($stufeSeite, 'projekt'),
+            FM\Chart::erlaubt($stufeSeite),
+            FM\Lizenz::hat($stufeSeite, 'alarme'),
+            FM\Lizenz::hat($stufeSeite, 'projekt_eigene'),
             FM\Ui\ElementBanner::html($pdo, $cfg, $user, $csrf),
             $freigabeAktiv,
-            FM\Dashboard::erlaubt(FM\Lizenz::stufeDesPartners($pdo)),
-            FM\Schema::erlaubt(FM\Lizenz::stufeDesPartners($pdo)),
+            FM\Dashboard::erlaubt($stufeSeite),
+            FM\Schema::erlaubt($stufeSeite),
             $dokuFehler
         );
         exit;
@@ -1500,7 +1494,7 @@ if (!defined('FM_UI_TESTMODUS')) {
         FM\Lang::t('nav.miniserver'), 'miniserver', $user, $extraHead, array(), true, $flash['konto'],
         FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg), false,
         FM\Ui\ElementBanner::html($pdo, $cfg, $user, FM\Ui\Layout::csrfToken(
-            isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : ''
+            FM\Ui\Layout::sid()
         ))
     );
 

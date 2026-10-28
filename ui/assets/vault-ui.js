@@ -1,25 +1,18 @@
-// Browser-Oberflaeche des Standort-Tresors (Reiter "Passwort Tresor").
-//
-// Das Masterpasswort verlaesst den Browser nie: entsperrt wird lokal mit
-// FMVault (vault-krypto.js), der Server sieht nur Chiffrate. Der
-// Schluesselbund liegt ausschliesslich im Speicher dieses Tabs (kein
-// localStorage/sessionStorage) und wird nach 5 Minuten ohne Bedienung
-// verworfen (der Tresor sperrt sich dann von selbst, im neuen Tab wie in der WebUI). Passwoerter erscheinen nur per textContent im DOM.
 (function () {
   'use strict';
-  // Gesetzt von binden() - fm.js tauscht <main> samt Panel aus, siehe dort.
+
   var root = null, inhalt = null, site = '', csrf = '', istAdmin = false;
   var popupHinzu = null, popupLoeschen = null;
   var fenster = false;
   try { fenster = new URLSearchParams(window.location.search).get('fenster') === '1'; } catch (x) { fenster = false; }
   var suche = '';
-  var bearbeitenKey = '';    // '' = neuer Eintrag, sonst der Schluessel des bearbeiteten manuellen Eintrags
+  var bearbeitenKey = '';
   var LEERLAUF_MS = 5 * 60 * 1000, ZWISCHENABLAGE_MS = 30 * 1000;
   var PUNKTE = '••••••••';
   var ID_ZEICHEN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
 
   var ring = null, tresor = null, eintraege = [], timer = null, clipTimer = null;
-  var vorhanden = null;      // null = wird geladen
+  var vorhanden = null;
   var dialogKey = '';
   var meldung = '', meldungFehler = false, sichtbar = {};
 
@@ -49,17 +42,17 @@
     b.type = 'button';
     b.title = titel;
     b.setAttribute('aria-label', titel);
-    b.innerHTML = icon(name); // feste, vom Server gerenderte SVG-Vorlage, nie Nutzerdaten
+    b.innerHTML = icon(name);
     b.addEventListener('click', fn);
     return b;
   }
 
   function api(aktion, daten) {
-    return fetch('vault.php', {
-      method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-      body: JSON.stringify({ site: site, aktion: aktion, daten: daten || {} })
-    }).then(function (r) { return r.json(); });
+
+    return FMApi.post('vault.php', { site: site, aktion: aktion, daten: daten || {} }, csrf).then(function (j) {
+      if (j.ohneAntwort) { throw new Error('antwort'); }
+      return j;
+    });
   }
 
   function zufallsId() {
@@ -110,11 +103,6 @@
     });
   }
 
-  // Eintraege, die ein Gateway spaeter uebertraegt (neu angelegter Tresor:
-  // Auftrag "Passwoerter neu uebertragen", Minuten spaeter), erschienen erst
-  // nach der naechsten eigenen Aktion. Solange entsperrt, alle 30 s
-  // nachsehen - ohne den Leerlauf-Timer anzufassen (sonst sperrte der Tresor
-  // nie) und ohne in ein offenes Popup oder eine laufende Eingabe zu zeichnen.
   var NACHLADEN_MS = 30 * 1000, nachladenTimer = null;
   function signatur(liste) {
     return (liste || []).map(function (e) { return e.entry_key + ':' + e.rev; }).sort().join('|');
@@ -156,8 +144,6 @@
     })).then(function () { leerlauf(); if (!stumm) { render(); } });
   }
 
-  // Rueckmeldung nur ueber Farbe (fm-btn-icon-ok, 500 ms), wie bei allen
-  // Kopieren-Knoepfen (initCopyButtons() in fm.js).
   function kopieren(text, knopf) {
     if (!navigator.clipboard) { return; }
     navigator.clipboard.writeText(text).then(function () {
@@ -177,16 +163,11 @@
     return err && err.message === 'passwort' ? L('falsches-passwort') : L('fehler');
   }
 
-  // ---------------------------------------------------------------- Ansicht
-
   function meldungZeile() {
     if (!meldung) { return null; }
     return el('div', 'fm-banner ' + (meldungFehler ? 'fm-banner-danger' : 'fm-banner-info'), meldung);
   }
 
-  // Mit Stelle ueber der Reiterleiste (Entwurf 2026-10-18, Punkt 7) steht die
-  // Meldung dort (meldungBox, von binden() angelegt), sonst wie bisher im
-  // Inhalt - im eigenen Fenster gibt es keine Reiter.
   var meldungBox = null;
   function meldungAusgeben(ziel) {
     var m = meldungZeile();
@@ -203,8 +184,6 @@
     inhalt.appendChild(el('p', 'fm-vault-kein', L('kein-tresor')));
   }
 
-  // Immer die Standortseite: nackte Ansicht (?fenster=1), gleich von welcher Seite aus geoeffnet
-  // (Standort, Miniserver, LoxBerry).
   function neuerTabUrl() {
     var u = new URL('site.php', window.location.href);
     u.searchParams.set('id', site);
@@ -213,14 +192,6 @@
     return u.toString();
   }
 
-  // Erst pruefen, dann oeffnen: der neue Tab entsteht erst, wenn das Masterpasswort
-  // den Tresor wirklich entsperrt hat (bei falschem Passwort geht nie ein Tab auf).
-  // Der Klick liegt dann noch innerhalb der Nutzeraktivierung, die der Browser fuer
-  // window.open gelten laesst; wird der Tab trotzdem blockiert, oeffnet sich der
-  // Tresor stattdessen in diesem Tab.
-  // Der neue Tab bekommt Schluesselbund und Chiffrate per postMessage
-  // (gleicher Ursprung, nur im Speicher). Danach sperrt dieser Tab wieder.
-  // Meldet sich der neue Tab nicht, oeffnet sich der Tresor hier.
   function inNeuemTab(pw) {
     return entsperren(pw, true).then(function () {
       var w = window.open(neuerTabUrl(), '_blank');
@@ -233,7 +204,7 @@
         }
         window.addEventListener('message', h);
       }).then(function (ok) {
-        if (!ok) { try { w.close(); } catch (x) { /* Fenster schon zu */ } render(); return; }
+        if (!ok) { try { w.close(); } catch (x) {  } render(); return; }
         w.postMessage({
           typ: 'fm-vault-zustand', ring: ring, tresor: tresor,
           eintraege: eintraege.map(function (e) { return { entry_key: e.entry_key, key_version: e.key_version, rev: e.rev, cipher: e.cipher }; })
@@ -250,7 +221,7 @@
     var lab = el('label', 'fm-form-label');
     lab.appendChild(el('span', null, L('passwort')));
     var pw = el('input', 'fm-input');
-    pw.type = 'password'; pw.autocomplete = 'off'; pw.required = true; // bewusst ohne name-Attribut
+    pw.type = 'password'; pw.autocomplete = 'off'; pw.required = true;
     lab.appendChild(pw);
     f.appendChild(lab);
     var zeile = el('div', 'fm-vault-entsperren-zeile');
@@ -294,7 +265,6 @@
     return { td: td, wert: wert };
   }
 
-  // Automatische Eintraege (vom Client uebermittelt) haben keinen "manuell:"-Schluessel.
   function istManuell(e) { return String(e.entry_key).indexOf('manuell:') === 0; }
 
   function autoZelle(e) {
@@ -304,7 +274,7 @@
       var i = el('span', 'fm-haken fm-haken-an');
       i.setAttribute('role', 'img');
       i.setAttribute('aria-label', L('automatisch-titel'));
-      i.innerHTML = icon('check'); // feste, vom Server gerenderte SVG-Vorlage, nie Nutzerdaten
+      i.innerHTML = icon('check');
       td.appendChild(i);
     }
     return td;
@@ -357,7 +327,6 @@
     }
   }
 
-  // Suchfeld wie bei den anderen Tabellen der WebUI (ohne Filterauswahl).
   function sucheLeiste(tb) {
     var block = el('div', 'fm-filter-block');
     var z = el('div', 'fm-form-row fm-filter-suche-zeile');
@@ -400,9 +369,6 @@
     filterAnwenden(tb);
   }
 
-  // ------------------------------------------------------------------ Popups
-  // Aufbau siehe site.php (data-vault-popup). Fehler stehen im Popup oben,
-  // Platz dafuer ist unten reserviert; nach Erfolg schliesst das Popup selbst.
   function popupMeldung(p, text, fehler) {
     var b = p.querySelector('[data-vault-status]');
     if (!b) { return; }
@@ -440,7 +406,6 @@
     popupMeldung(popupHinzu, '', false);
   }
 
-  // Manuellen Eintrag bearbeiten: dasselbe Popup, vorbelegt; gespeichert wird unter demselben Schluessel.
   function bearbeitenOeffnen(e) {
     if (!popupHinzu || !e.klar) { return; }
     hinzuLeeren();
@@ -485,8 +450,7 @@
         var f = pf('pass');
         f.type = f.type === 'password' ? 'text' : 'password';
       });
-      // Wuerfel (Popup-Redesign): 20 Zeichen aus demselben Zeichenvorrat wie
-      // die Eintragskennung, sichtbar eingetragen.
+
       var wuerfel = popupHinzu.querySelector('[data-vault-wuerfel]');
       if (wuerfel) {
         wuerfel.addEventListener('click', function () {
@@ -551,7 +515,6 @@
     renderOffen();
   }
 
-  // Neuer Tab (?fenster=1): Zustand vom oeffnenden Tab entgegennehmen.
   if (fenster) {
     window.addEventListener('message', function (ev) {
       if (ev.origin !== window.location.origin || ev.source !== window.opener || !ev.data || ev.data.typ !== 'fm-vault-zustand') { return; }
@@ -565,20 +528,10 @@
     if (window.opener) { window.opener.postMessage({ typ: 'fm-vault-bereit' }, window.location.origin); }
   }
 
-  // Bindet an das aktuelle #fm-vault. fm.js ersetzt <main> beim automatischen
-  // Neuladen (alle 15 s auf Uebersicht, Systemstatus ...) und nach jedem
-  // Formular, das per fetch abgeht, und ruft danach FMVaultUi.init(). Ohne
-  // dieses Neubinden zeichnete render() weiter in das ausgehaengte alte Panel:
-  // der Reiter zeigte nur die Ueberschrift, bis die Seite neu geladen wurde.
-  // Ein neues Panel beginnt gesperrt - der Schluesselbund des alten wird
-  // verworfen.
   function binden() {
     var neu = document.getElementById('fm-vault');
     if (!neu || neu === root) { return; }
-    // Entsperrt und derselbe Standort (automatisches Neuladen eines anderen
-    // Reiters): offen bleiben, sonst sperrt jedes Neuladen den Tresor und
-    // die Fernwartung findet ihr Passwort nicht mehr. Der Leerlauf-Timer
-    // laeuft unveraendert weiter.
+
     var offen = !!ring && neu.getAttribute('data-site') === site;
     if (!offen) { clearTimeout(timer); }
     root = neu;
@@ -601,20 +554,34 @@
     if (offen) { render(); nachladen(); return; }
     ring = null; tresor = null; eintraege = []; sichtbar = {}; vorhanden = null; suche = '';
     var dieses = root;
-    api('status').then(function (r) {
+    wennSichtbar(root, function () {
       if (root !== dieses) { return; }
-      vorhanden = !!(r.ok && r.data && r.data.vorhanden);
-      render();
-    }).catch(function () {
-      if (root !== dieses) { return; }
-      vorhanden = false; setzeMeldung(L('fehler'), true); render();
+      api('status').then(function (r) {
+        if (root !== dieses) { return; }
+        vorhanden = !!(r.ok && r.data && r.data.vorhanden);
+        render();
+      }).catch(function () {
+        if (root !== dieses) { return; }
+        vorhanden = false; setzeMeldung(L('fehler'), true); render();
+      });
     });
   }
 
-  // Popup "Fernwartung" (fernwartung.js): Ist der Tresor in diesem Tab
-  // entsperrt, liefert er das Fernwartungspasswort direkt - sonst null, und
-  // das Popup fragt selbst nach dem Masterpasswort. Nur lesend; der
-  // Schluesselbund verlaesst diese Datei nicht.
+  function wennSichtbar(wurzel, fn) {
+    var panel = wurzel.closest ? wurzel.closest('.fm-tabpanel') : null;
+    if (!panel || panel.classList.contains('fm-tabpanel-active') || typeof MutationObserver === 'undefined') {
+      fn();
+      return;
+    }
+    var beobachter = new MutationObserver(function () {
+      if (panel.classList.contains('fm-tabpanel-active')) {
+        beobachter.disconnect();
+        fn();
+      }
+    });
+    beobachter.observe(panel, { attributes: true, attributeFilter: ['class'] });
+  }
+
   window.FMVaultUi = {
     init: binden,
     tunnelPasswort: function () {

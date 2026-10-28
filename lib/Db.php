@@ -85,6 +85,21 @@ final class Db
         }
     }
 
+    public static function migrateWennNoetig(PDO $pdo, int $warten = 2, ?string $schemaDir = null): array
+    {
+        try {
+            $done = self::angewandt($pdo);
+        } catch (\PDOException $e) {
+            return self::migrate($pdo, $warten, $schemaDir);
+        }
+        foreach (self::schemaDateien($schemaDir) as $f) {
+            if (!in_array(basename($f), $done, true)) {
+                return self::migrate($pdo, $warten, $schemaDir);
+            }
+        }
+        return array();
+    }
+
     public static function ausstehend(PDO $pdo, ?string $schemaDir = null): array
     {
         self::metaTabelle($pdo);

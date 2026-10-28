@@ -1,19 +1,3 @@
-/*
- * Popup-Bausteine (Spec 2026-09-29-popup-redesign): Reiter, Umschalter,
- * abhaengige Felder, Fussknopf-Sperre und Namenspruefung fuer ALLE Popups.
- * Alles per Delegation am document - <main> wird alle 15 s ersetzt, eine
- * gemerkte Referenz zeigte danach ins Leere. Reine Logik (bedingung,
- * nameStimmt) ist ohne DOM ladbar und in tests/js/popup.test.mjs geprueft.
- *
- * Markup-Vertrag (erzeugt von FM\Ui\Popup):
- *   data-pop-wenn="feld=a,b" | "feld!=a" | "feld"  Zeile nur sichtbar, wenn wahr
- *   data-pop-sperre="..."                          Felder darin gesperrt, wenn wahr
- *   data-pop-pflicht (Feld), data-pop-absenden (Knopf), data-pop-geaendert (Knopf)
- *   data-pop-name + data-pop-soll                  Namenspruefung der Loeschabfrage
- *   data-pop-reiter / -reiter-inhalt / -nur-reiter ="gruppe:key"
- *   data-pop-segment="<id des Hidden-Felds>" + data-wert
- * "feld" ist die ID eines Elements im selben Popup; eine Checkbox liest '1'/''.
- */
 (function (global) {
   'use strict';
 
@@ -33,10 +17,6 @@
     return s !== '' && String(eingabe || '').trim() === s;
   }
 
-  // Folgen der Loeschabfrage aus den Vorlagen (Reihenfolge der Vorlagen):
-  // mit %d (oder "Einzahl|Mehrzahl") nur bei Anzahl > 0, ohne %d immer -
-  // ausser die Anzahl zum Schluessel ist ausdruecklich 0 (z.B.
-  // "Hintergrundbild" ohne Bild). Bei genau 1 gilt der Teil vor dem "|".
   function folgenTexte(vorlagen, zahlen) {
     var out = [];
     zahlen = zahlen || {};
@@ -54,19 +34,12 @@
     return out;
   }
 
-  // "Der Standort „{name}“ ..." -> [vor, name, nach]; der Name wird fett
-  // als eigener Knoten eingesetzt, nie per innerHTML.
   function nameEinsetzen(vorlage, name) {
     var v = String(vorlage), i = v.indexOf('{name}');
     if (i < 0) { return [v, '', '']; }
     return [v.slice(0, i), String(name), v.slice(i + 6)];
   }
 
-  /*
-   * Meldung im Popup setzen (Popup::meldung()): der Text geht in das <span>,
-   * damit das Schliessen-Kreuz daneben stehen bleibt. Leerer Text blendet
-   * aus. art (danger, info, ok, warn) tauscht nur die Farbklasse.
-   */
   function meldung(el, text, art) {
     if (!el) { return; }
     var s = el.querySelector('span');
@@ -81,15 +54,8 @@
     el.hidden = !text;
   }
 
-  // Zeichenvorrat des Zufallspassworts: ohne 0/O, 1/l/I, die man beim
-  // Abtippen verwechselt. 64 Zeichen, 20 Stellen = 120 Bit.
   var PASSWORT_ZEICHEN = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789-_.!?#%+';
 
-  /*
-   * Zufallspasswort aus PASSWORT_ZEICHEN. Gleichverteilt ohne Modulo-
-   * Verzerrung: Werte ab dem groessten Vielfachen der Vorratsgroesse unter
-   * 2^32 werden verworfen (wie zufallsindex() in vault-einrichten.js).
-   */
   function zufallsPasswort(laenge, krypto) {
     var c = krypto || global.crypto || (typeof crypto !== 'undefined' ? crypto : null);
     var n = PASSWORT_ZEICHEN.length, grenze = Math.floor(4294967296 / n) * n;
@@ -101,13 +67,6 @@
     return s;
   }
 
-  /*
-   * Popups ohne Seitenneuaufbau (Nutzerwunsch 2026-09-30): ein POST-Formular
-   * in einem Popup geht per fetch() an dieselbe Herkunft, die Antwort
-   * tauscht fm.js ein (seiteAusHtml()). Formulare in der Seite und GET
-   * bleiben normale Seitenwechsel; data-voll-laden erzwingt einen.
-   * f: {methode, aktion (absolute URL), imPopup, vollLaden}
-   */
   function perFetch(f, seitenUrl) {
     if (String(f.methode || '').toLowerCase() !== 'post' || !f.imPopup || f.vollLaden) { return false; }
     try {
@@ -117,9 +76,6 @@
     }
   }
 
-  // Bleibt die Antwort (nach Weiterleitungen) auf derselben Seite? Nur
-  // Herkunft und Pfad zaehlen: settings.php rendert nach einem POST ohne
-  // Abfrage, die Seite selbst traegt ?tab=...
   function gleicheSeite(antwortUrl, seitenUrl) {
     try {
       var a = new URL(antwortUrl, seitenUrl), s = new URL(seitenUrl);
@@ -129,8 +85,6 @@
     }
   }
 
-  // Nach dem Tausch laufen Skripte neu, eingebettete Daten
-  // (application/json) und Vorlagen nicht.
   function ausfuehrbar(typ) {
     var t = String(typ || '').toLowerCase();
     return t === '' || t === 'text/javascript' || t === 'application/javascript';
@@ -153,9 +107,7 @@
     if (el.type === 'checkbox') { return el.checked ? '1' : ''; }
     return String(el.value);
   }
-  // Ein Feld zaehlt als sichtbar, solange es nicht ausgeblendet ist - ein
-  // gerade nicht gewaehlter Reiter blendet es nicht aus: ein leeres
-  // Pflichtfeld im Reiter nebenan sperrt das Absenden trotzdem.
+
   function sichtbar(el, root) {
     for (var n = el; n && n !== root; n = n.parentNode) {
       if (n.hidden && !(n.hasAttribute && n.hasAttribute('data-pop-reiter-inhalt'))) { return false; }
@@ -218,7 +170,6 @@
     auswerten(root);
   }
 
-  // Setzt einen Umschalter von aussen (Seitenskript beim Fuellen).
   function segmentSetzen(root, id, wert) {
     var feld = perId(root, id);
     if (!feld) { return; }
@@ -238,7 +189,6 @@
     feld.dispatchEvent(new Event('change', { bubbles: true }));
   });
 
-  // Auge an einem Passwortfeld: [data-pop-auge="<id>"] deckt auf und zu.
   document.addEventListener('click', function (ev) {
     var k = ev.target.closest ? ev.target.closest('[data-pop-auge]') : null;
     if (!k) { return; }
@@ -246,22 +196,15 @@
     if (f) { f.type = f.type === 'password' ? 'text' : 'password'; }
   });
 
-  // Schliessen (Kreuz, Abbrechen, Klick auf den Hintergrund) fuer jede
-  // fm-pop-Karte. Seitenskripte, die ihr Popup selbst verdrahten, stoert
-  // das nicht: ein zweites hidden = true aendert nichts. "Mein Konto" laedt
-  // beim Schliessen neu (fm.js) und bleibt deshalb aussen vor.
   document.addEventListener('click', function (ev) {
     var o = ev.target.closest ? ev.target.closest('.fm-modal-overlay') : null;
-    // Gesperrte Popups (Update-Lauf) schliesst nur ihr eigener Knopf.
+
     if (!o || o.id === 'fm-eigenes-konto-modal' || o.hasAttribute('data-modal-gesperrt') || !o.querySelector('.fm-modal-karte.fm-pop')) { return; }
     if (ev.target === o || (ev.target.closest('[data-modal-schliessen]') && o.contains(ev.target))) {
       o.hidden = true;
     }
   });
 
-  // Wuerfel an einem Passwortfeld: data-pop-zufall="<passwort-id>,<wiederholung-id>"
-  // traegt ein Zufallspasswort in beide Felder ein und zeigt sie
-  // unmaskiert. Das input-Ereignis weckt Staerkepruefung und Pflichtfelder.
   document.addEventListener('click', function (ev) {
     var k = ev.target.closest ? ev.target.closest('[data-pop-zufall]') : null;
     if (!k) { return; }
@@ -275,14 +218,11 @@
     });
   });
 
-  // Kreuz einer Popup-Meldung: nur ausblenden, nicht entfernen - das Feld
-  // wird beim naechsten Fehler wieder gebraucht.
   document.addEventListener('click', function (ev) {
     var k = ev.target.closest ? ev.target.closest('.fm-pop-meldung .fm-banner-close') : null;
     if (k) { k.closest('.fm-pop-meldung').hidden = true; }
   });
 
-  // Pfeiltasten in der Reiterleiste (role="tablist").
   document.addEventListener('keydown', function (ev) {
     var k = ev.target;
     if (!k || !k.hasAttribute || !k.hasAttribute('data-pop-reiter') || (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight')) { return; }
@@ -294,10 +234,6 @@
     ev.preventDefault();
   });
 
-  // Enter in einem kleinen Formular (Popup::formularKlein ohne eigenes
-  // method/action): Der Browser schickte sonst das <form> per GET an die
-  // eigene Adresse, ohne deren Query (id/site) - "Standort unbekannt", die
-  // Eingabe war weg. Stattdessen den Knopf im Fuss ausloesen, wenn er frei ist.
   document.addEventListener('submit', function (ev) {
     var f = ev.target;
     if (!f || !f.classList || !f.classList.contains('fm-pop-felder') || f.hasAttribute('method') || f.hasAttribute('action')) { return; }
@@ -311,15 +247,11 @@
     document.addEventListener(typ, function (ev) { auswerten(karte(ev.target)); });
   });
 
-  // Beim Sichtbarwerden eines Popups: Schnappschuss und Auswertung. Der
-  // Beobachter laeuft nach dem Skript, das das Popup gefuellt und geoeffnet
-  // hat - Werte, die per .value gesetzt wurden, sind dann schon da.
   new MutationObserver(function (liste) {
     liste.forEach(function (m) {
       var o = m.target;
       if (o.classList && o.classList.contains('fm-modal-overlay') && !o.hidden) {
-        // Ein per Wuerfel aufgedecktes Passwortfeld ist beim naechsten
-        // Oeffnen wieder maskiert.
+
         Array.prototype.forEach.call(o.querySelectorAll('[data-pop-zufall]'), function (w) {
           w.getAttribute('data-pop-zufall').split(',').forEach(function (id) {
             var f = document.getElementById(id.trim());
@@ -339,11 +271,6 @@
     });
   });
 
-  /*
-   * Fuellt eine Loeschabfrage (FM\Ui\Popup::loeschabfrage) vor dem Oeffnen:
-   * Frage mit fettem Namen, Folgen aus den Vorlagen und o.zahlen, Soll der
-   * Namenspruefung. Oeffnen bleibt Sache des Aufrufers.
-   */
   function loeschabfrageFuellen(modal, o) {
     if (!modal) { return; }
     o = o || {};
@@ -386,11 +313,6 @@
     if (k) { auswerten(k); }
   }
 
-  /*
-   * Fragt ueber eine Loeschabfrage nach und ruft weiter() nach dem Klick auf
-   * die Aktion. Der Knopf-Listener haengt einmal je Popup; weiter() wechselt
-   * mit jedem Aufruf.
-   */
   function bestaetigen(modal, o, weiter) {
     if (!modal) { return; }
     loeschabfrageFuellen(modal, o);
@@ -408,9 +330,6 @@
     modal.hidden = false;
   }
 
-  // Knoepfe mit data-pop-bestaetigen="<id der Loeschabfrage>" (ersetzt das
-  // fruehere onclick="return confirm(...)"): der erste Klick fragt nach,
-  // nach der Bestaetigung laeuft derselbe Klick unveraendert durch.
   document.addEventListener('click', function (ev) {
     var k = ev.target.closest ? ev.target.closest('[data-pop-bestaetigen]') : null;
     if (!k) { return; }

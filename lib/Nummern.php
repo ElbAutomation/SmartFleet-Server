@@ -103,6 +103,8 @@ final class Nummern
                 if ($andere !== null && (int)$andere['msno'] !== (int)$n['msno']) {
 
                     (new Store($pdo))->deleteMiniserver($siteId, (int)$n['msno']);
+                    require_once __DIR__ . '/BackupStore.php';
+                    BackupStore::miniserverAblageEntfernen($siteId, (int)$n['msno']);
                     $msno = (int)$andere['msno'];
                 } else {
                     $pdo->prepare('UPDATE fm_nummer SET serial = ? WHERE site_id = ? AND msno = ?')

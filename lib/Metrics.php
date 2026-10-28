@@ -10,6 +10,7 @@ namespace FM;
 
 use PDO;
 
+require_once __DIR__ . '/Meta.php';
 require_once __DIR__ . '/Store.php';
 require_once __DIR__ . '/Events.php';
 
@@ -84,28 +85,12 @@ final class Metrics
         $st->execute(array($name));
     }
 
-    private static function metaGet(PDO $pdo, string $key, string $default): string
-    {
-        $st = $pdo->prepare('SELECT v FROM fm_meta WHERE k = ?');
-        $st->execute(array($key));
-        $row = $st->fetch();
-        return $row ? (string)$row['v'] : $default;
-    }
-
-    private static function metaSet(PDO $pdo, string $key, string $value): void
-    {
-        $st = $pdo->prepare(
-            'INSERT INTO fm_meta (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v = VALUES(v)'
-        );
-        $st->execute(array($key, $value));
-    }
-
     public static function recordBgFailure(PDO $pdo, string $message): void
     {
         try {
-            $n = (int)self::metaGet($pdo, self::META_BG_FAILURES, '0');
-            self::metaSet($pdo, self::META_BG_FAILURES, (string)($n + 1));
-            self::metaSet($pdo, self::META_BG_FAILURES . '_last', substr($message, 0, 500) . ' @ ' . time());
+            $n = (int)(Meta::get($pdo, self::META_BG_FAILURES) ?? '0');
+            Meta::set($pdo, self::META_BG_FAILURES, (string)($n + 1));
+            Meta::set($pdo, self::META_BG_FAILURES . '_last', substr($message, 0, 500) . ' @ ' . time());
         } catch (\Throwable $e) {
 
         }
@@ -178,7 +163,7 @@ final class Metrics
         return $ts - ($ts % $step);
     }
 
-    public static function ingest(PDO $pdo, string $siteId, array $samples, int $now): array
+    public static function ingest(PDO $pdo, string $siteId, array $samples, int $now, ?array $siteCfg = null, ?float $bis = null): array
     {
         $live = 0;
         $hist = 0;
@@ -186,7 +171,7 @@ final class Metrics
         $count = 0;
         $records = 0;
 
-        $histKeys = self::histKeysFor((new Store($pdo))->config($siteId));
+        $histKeys = self::histKeysFor($siteCfg !== null ? $siteCfg : (new Store($pdo))->config($siteId));
 
         $upLive = $pdo->prepare(
             'INSERT INTO fm_metric_live (site_id,scope,msno,mkey,val,ts) VALUES (?,?,?,?,?,?) '
@@ -203,7 +188,7 @@ final class Metrics
         foreach ($samples as $s) {
 
             $need = self::countValues($s);
-            if ($records > 0 && $count + $need > self::MAX_VALUES) {
+            if ($records > 0 && ($count + $need > self::MAX_VALUES || ($bis !== null && microtime(true) >= $bis))) {
                 break;
             }
 
@@ -213,66 +198,87 @@ final class Metrics
                 $skipped++;
                 continue;
             }
-            $ts = (int)$s['ts'];
 
-            if ($ts < $now - 86400 * 7 || $ts > $now + 3600) {
-                $ts = $now;
+            $eigeneTx = !$pdo->inTransaction();
+            if ($eigeneTx) {
+                $pdo->beginTransaction();
             }
-            $b = self::bucket($ts, 300);
-
-            $lbMsno = (isset($s['lb_msno']) && is_int($s['lb_msno']) && $s['lb_msno'] >= 0) ? $s['lb_msno'] : 0;
-            if (isset($s['lb']) && is_array($s['lb'])) {
-                foreach ($s['lb'] as $k => $v) {
-                    $r = self::one($upLive, $upHist, $siteId, 'lb', $lbMsno, $k, $v, $ts, $b, $count, $histKeys);
-                    $live += $r[0]; $hist += $r[1]; $skipped += $r[2];
+            try {
+                self::datensatz($pdo, $s, $siteId, $now, $upLive, $upHist, $count, $histKeys, $live, $hist, $skipped);
+                if ($eigeneTx) {
+                    $pdo->commit();
                 }
-            } elseif (isset($s['lb'])) {
-                $skipped++;
-            }
-
-            if (isset($s['ms']) && is_array($s['ms'])) {
-                foreach ($s['ms'] as $m) {
-                    if (!is_array($m) || !isset($m['msno']) || !is_numeric($m['msno'])) {
-                        $skipped++;
-                        continue;
-                    }
-
-                    $msnoNum = $m['msno'] + 0;
-                    if ($msnoNum < 0 || $msnoNum > self::MSNO_MAX) {
-                        $skipped++;
-                        continue;
-                    }
-                    $msno = (int)$msnoNum;
-
-                    if (isset($m['rt_ms']) && is_numeric($m['rt_ms'])) {
-                        $r = self::one(
-                            $upLive, $upHist, $siteId, 'ms', $msno,
-                            'ms_rt_ms', $m['rt_ms'], $ts, $b, $count, $histKeys
-                        );
-                        $live += $r[0]; $hist += $r[1]; $skipped += $r[2];
-                    }
-
-                    if (!isset($m['v']) || !is_array($m['v'])) {
-                        $skipped++;
-                        continue;
-                    }
-                    foreach ($m['v'] as $k => $v) {
-                        $r = self::one($upLive, $upHist, $siteId, 'ms', $msno, $k, $v, $ts, $b, $count, $histKeys);
-                        $live += $r[0]; $hist += $r[1]; $skipped += $r[2];
-                    }
-
-                    $werteMs = self::mitCpuBewertung(
-                        $pdo, $siteId, $msno, $b, self::miniserverWerte($m['v']), self::mstypeVon($pdo, $siteId, $msno)
-                    );
-                    self::pruefeGeraeteSchwellen($pdo, $siteId, $msno, $werteMs, $now);
+            } catch (\Throwable $e) {
+                if ($eigeneTx && $pdo->inTransaction()) {
+                    $pdo->rollBack();
                 }
-            } elseif (isset($s['ms'])) {
-                $skipped++;
+                throw $e;
             }
         }
 
         return array('live' => $live, 'hist' => $hist, 'skipped' => $skipped,
                      'records' => $records);
+    }
+
+    private static function datensatz(PDO $pdo, array $s, string $siteId, int $now, \PDOStatement $upLive, \PDOStatement $upHist,
+                                      int &$count, array $histKeys, int &$live, int &$hist, int &$skipped): void
+    {
+        $ts = (int)$s['ts'];
+
+        if ($ts < $now - 86400 * 7 || $ts > $now + 3600) {
+            $ts = $now;
+        }
+        $b = self::bucket($ts, 300);
+
+        $lbMsno = (isset($s['lb_msno']) && is_int($s['lb_msno']) && $s['lb_msno'] >= 0) ? $s['lb_msno'] : 0;
+        if (isset($s['lb']) && is_array($s['lb'])) {
+            foreach ($s['lb'] as $k => $v) {
+                $r = self::one($upLive, $upHist, $siteId, 'lb', $lbMsno, $k, $v, $ts, $b, $count, $histKeys);
+                $live += $r[0]; $hist += $r[1]; $skipped += $r[2];
+            }
+        } elseif (isset($s['lb'])) {
+            $skipped++;
+        }
+
+        if (isset($s['ms']) && is_array($s['ms'])) {
+            foreach ($s['ms'] as $m) {
+                if (!is_array($m) || !isset($m['msno']) || !is_numeric($m['msno'])) {
+                    $skipped++;
+                    continue;
+                }
+
+                $msnoNum = $m['msno'] + 0;
+                if ($msnoNum < 0 || $msnoNum > self::MSNO_MAX) {
+                    $skipped++;
+                    continue;
+                }
+                $msno = (int)$msnoNum;
+
+                if (isset($m['rt_ms']) && is_numeric($m['rt_ms'])) {
+                    $r = self::one(
+                        $upLive, $upHist, $siteId, 'ms', $msno,
+                        'ms_rt_ms', $m['rt_ms'], $ts, $b, $count, $histKeys
+                    );
+                    $live += $r[0]; $hist += $r[1]; $skipped += $r[2];
+                }
+
+                if (!isset($m['v']) || !is_array($m['v'])) {
+                    $skipped++;
+                    continue;
+                }
+                foreach ($m['v'] as $k => $v) {
+                    $r = self::one($upLive, $upHist, $siteId, 'ms', $msno, $k, $v, $ts, $b, $count, $histKeys);
+                    $live += $r[0]; $hist += $r[1]; $skipped += $r[2];
+                }
+
+                $werteMs = self::mitCpuBewertung(
+                    $pdo, $siteId, $msno, $b, self::miniserverWerte($m['v']), self::mstypeVon($pdo, $siteId, $msno)
+                );
+                self::pruefeGeraeteSchwellen($pdo, $siteId, $msno, $werteMs, $now);
+            }
+        } elseif (isset($s['ms'])) {
+            $skipped++;
+        }
     }
 
     const GERAETE_GRENZEN = array(
@@ -590,37 +596,33 @@ final class Metrics
 
                 $grenze = self::bucket($now, $to);
 
-                $sel = $pdo->prepare(
-                    'SELECT site_id, scope, msno, mkey, bucket, vmin, vmax, vsum, n '
-                    . 'FROM fm_metric_hist WHERE step = ? AND bucket < ? AND verdichtet = 0 '
-                    . 'ORDER BY bucket ASC LIMIT ' . (int)self::ROLLUP_BATCH
+                $aelteste = $pdo->prepare(
+                    'SELECT bucket FROM fm_metric_hist WHERE step = ? AND verdichtet = 0 AND bucket < ? ORDER BY bucket ASC LIMIT 1'
                 );
-                $sel->execute(array($from, $grenze));
-                $rows = $sel->fetchAll();
-                if (count($rows) === 0) {
-                    continue;
-                }
-
-                $ins = $pdo->prepare(
+                $summe = $pdo->prepare(
                     'INSERT INTO fm_metric_hist (site_id,scope,msno,mkey,step,bucket,vmin,vmax,vsum,n) '
-                    . 'VALUES (?,?,?,?,?,?,?,?,?,?) '
+                    . 'SELECT site_id, scope, msno, mkey, ?, ?, MIN(vmin), MAX(vmax), SUM(vsum), SUM(n) FROM fm_metric_hist '
+                    . 'WHERE step = ? AND verdichtet = 0 AND bucket >= ? AND bucket < ? GROUP BY site_id, scope, msno, mkey '
                     . 'ON DUPLICATE KEY UPDATE '
                     . 'vmin = LEAST(vmin, VALUES(vmin)), vmax = GREATEST(vmax, VALUES(vmax)), '
                     . 'vsum = vsum + VALUES(vsum), n = n + VALUES(n)'
                 );
                 $markiere = $pdo->prepare(
-                    'UPDATE fm_metric_hist SET verdichtet = 1 WHERE site_id=? AND scope=? AND msno=? '
-                    . 'AND mkey=? AND step=? AND bucket=?'
+                    'UPDATE fm_metric_hist SET verdichtet = 1 WHERE step = ? AND verdichtet = 0 AND bucket >= ? AND bucket < ?'
                 );
-
-                foreach ($rows as $row) {
-                    $ziel = self::bucket((int)$row['bucket'], $to);
+                while (true) {
+                    $aelteste->execute(array($from, $grenze));
+                    $b = $aelteste->fetchColumn();
+                    $aelteste->closeCursor();
+                    if ($b === false) {
+                        break;
+                    }
+                    $ziel = self::bucket((int)$b, $to);
                     $pdo->beginTransaction();
                     try {
-                        $ins->execute(array($row['site_id'], $row['scope'], (int)$row['msno'], $row['mkey'],
-                                            $to, $ziel, $row['vmin'], $row['vmax'], $row['vsum'], (int)$row['n']));
-                        $markiere->execute(array($row['site_id'], $row['scope'], (int)$row['msno'], $row['mkey'],
-                                            $from, (int)$row['bucket']));
+                        $summe->execute(array($to, $ziel, $from, $ziel, $ziel + $to));
+                        $markiere->execute(array($from, $ziel, $ziel + $to));
+                        $rolled += $markiere->rowCount();
                         $pdo->commit();
                     } catch (\Throwable $e) {
                         if ($pdo->inTransaction()) {
@@ -628,7 +630,6 @@ final class Metrics
                         }
                         throw $e;
                     }
-                    $rolled++;
                     if (microtime(true) >= $deadline) {
                         return array('rolled' => $rolled, 'done' => false, 'locked' => true);
                     }
@@ -651,14 +652,14 @@ final class Metrics
             $store = new Store($pdo);
             $sites = $pdo->query('SELECT DISTINCT site_id FROM fm_metric_hist ORDER BY site_id')
                          ->fetchAll(PDO::FETCH_COLUMN);
-            $sites = self::rotateSites($sites, self::metaGet($pdo, self::META_PRUNE_CURSOR, ''));
+            $sites = self::rotateSites($sites, (Meta::get($pdo, self::META_PRUNE_CURSOR) ?? ''));
 
             foreach ($sites as $siteId) {
                 if (microtime(true) >= $deadline) {
                     return array('deleted' => $deleted, 'done' => false, 'locked' => true);
                 }
 
-                self::metaSet($pdo, self::META_PRUNE_CURSOR, $siteId);
+                Meta::set($pdo, self::META_PRUNE_CURSOR, $siteId);
 
                 $retention = self::retentionFor($store->config($siteId), $cfgFallback);
                 foreach ($retention as $step => $ttl) {

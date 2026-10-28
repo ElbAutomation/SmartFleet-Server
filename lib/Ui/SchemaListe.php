@@ -78,6 +78,8 @@ final class SchemaListe
             $html .= FreigabeModal::html($csrf);
             $html .= '<script src="assets/freigabe.js?v=' . Layout::assetVersion('freigabe.js') . '"></script>' . "\n";
         }
+
+        $html .= '<script src="assets/fm-liste.js?v=' . Layout::assetVersion('fm-liste.js') . '"></script>' . "\n";
         $html .= '<script src="assets/schema-liste.js?v=' . Layout::assetVersion('schema-liste.js') . '"></script>' . "\n";
         return $html;
     }

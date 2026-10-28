@@ -10,6 +10,8 @@ namespace FM;
 
 use PDO;
 
+require_once __DIR__ . '/Meta.php';
+
 final class Storage
 {
 
@@ -42,13 +44,33 @@ final class Storage
         return $v;
     }
 
-    public static function hatPlatz(BackupStore $bs, string $siteId, int $zusaetzlicheBytes, array $config, array $cfgFallback = array()): bool
+    public static function hatPlatz(BackupStore $bs, string $siteId, int $zusaetzlicheBytes, array $config, array $cfgFallback = array(),
+                                    ?PDO $pdo = null, int $now = 0): bool
     {
         $limit = self::limitFor($config, $cfgFallback);
         if ($limit === null) {
             return true;
         }
-        return ($bs->sizeOf($siteId) + $zusaetzlicheBytes) <= $limit;
+        $belegt = $pdo !== null ? self::belegt($pdo, $bs, $siteId, $now) : $bs->sizeOf($siteId);
+        return ($belegt + $zusaetzlicheBytes) <= $limit;
+    }
+
+    const BELEGT_TTL = 60;
+
+    public static function belegt(PDO $pdo, BackupStore $bs, string $siteId, int $now = 0): int
+    {
+        $now = $now > 0 ? $now : time();
+        $k = 'belegt_' . substr(hash('sha256', $siteId), 0, 16);
+        $v = Meta::get($pdo, $k);
+        if ($v !== null) {
+            $teile = explode('|', (string)$v, 2);
+            if (count($teile) === 2 && (int)$teile[0] > $now - self::BELEGT_TTL && (int)$teile[0] <= $now) {
+                return (int)$teile[1];
+            }
+        }
+        $belegt = $bs->sizeOf($siteId);
+        Meta::set($pdo, $k, $now . '|' . $belegt);
+        return $belegt;
     }
 
     public static function pruefeSchwellen(PDO $pdo, BackupStore $bs, string $siteId, array $config, array $cfgFallback, int $now): void

@@ -26,9 +26,4 @@ final class Reply
         }
         echo $body;
     }
-
-    public static function fail(int $status, string $code, string $msg): void
-    {
-        self::json($status, array('error' => $code, 'message' => $msg));
-    }
 }

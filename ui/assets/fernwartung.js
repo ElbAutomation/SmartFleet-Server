@@ -1,39 +1,18 @@
-// Popup "Fernwartung" (FM\Ui\FernwartungPopup) und der Knopf im Seitenkopf.
-//
-// Der Zustand kommt ausschliesslich vom Server (fernwartung-api.php,
-// Aktion zustand); dieses Skript zeigt ihn an und fragt ihn ab: alle 3 s,
-// solange das Popup offen ist oder auf den LoxBerry gewartet wird, sonst
-// jede Minute (der Knopf soll rot werden, auch wenn das Popup zu ist).
-//
-// Das Passwort verlaesst den Browser nie: FMTunnel.berechnen() (fm-tunnel.js)
-// bildet daraus die HMAC-Antwort, nur die geht zum Server. Dasselbe gilt fuer
-// das Masterpasswort des Passwort Tresors - entsperrt wird hier mit FMVault
-// (vault-krypto.js), der Server sieht nur Chiffrate.
-//
-// SmartFleet-Gateway (data-fw-art="gateway", Spec 2026-10-11-esp32-p4b-
-// fernwartung): Zweck "rpc_open" im HMAC, offen eine Diagnosesitzung statt
-// einer Adresse. Aufrufe gehen ueber die Aktion aufruf, Ergebnisse und
-// Zustand kommen alle 2 s ueber ergebnisse, solange das Popup offen ist.
-//
-// Alle Elemente werden bei jedem Zugriff neu gesucht: Popups tauschen <main>
-// ohne Seitenneuaufbau aus (fm.js, seiteAusHtml()), gemerkte Knoten waeren
-// danach tot. Deshalb auch Ereignis-Delegation am document.
 (function () {
   'use strict';
 
   var MODAL = 'fm-fernwartung-modal';
   var SCHNELL_MS = 3000, LANGSAM_MS = 60000, STILLSTAND_S = 12;
 
-  var zustand = null;          // letzte Antwort des Servers
-  var versatz = 0;             // Serverzeit - Browserzeit (Sekunden)
-  var standZeit = 0;           // Browserzeit der letzten erfolgreichen Abfrage
+  var zustand = null;
+  var versatz = 0;
+  var standZeit = 0;
   var timer = null, ticker = null;
-  var beschaeftigt = false;    // Challenge/Ableitung/Auftrag laufen gerade
-  var eigenerFehler = '';      // Fehler, den nur der Browser kennt
-  var fehlerWeg = -1;          // ts des weggeklickten Serverfehlers
+  var beschaeftigt = false;
+  var eigenerFehler = '';
+  var fehlerWeg = -1;
   var texte = null, texteVon = null;
-  // Gateway (Spec 15): die Sitzung laeuft im eigenen Tab. K nur im Speicher
-  // dieses Popups; der Tab bekommt ihn per postMessage (Passwoerter der Seite).
+
   var gwK = null, gwKVon = '';
   var gwSitzung = 0, gwEnde = '';
 
@@ -45,7 +24,7 @@
 
   function T(k) {
     var w = wurzel();
-    // Seiten wechseln ohne Neuaufbau (fm.js) - Texte je Popup neu lesen.
+
     if (texte === null || texteVon !== w) {
       texteVon = w;
       try { texte = JSON.parse(w ? w.getAttribute('data-fw-texte') : '{}') || {}; } catch (x) { texte = {}; }
@@ -53,7 +32,6 @@
     return texte[k] || k;
   }
 
-  // Platzhalter %s der Reihe nach
   function F(k) {
     var t = T(k), i;
     for (i = 1; i < arguments.length; i++) { t = t.replace('%s', String(arguments[i])); }
@@ -77,28 +55,35 @@
   }
   function dauer(s) { s = Math.max(0, s); return Math.floor(s / 60) + ':' + zwei(s % 60); }
 
+  function fwAntwort(j) {
+    if (!j.ohneAntwort) { return j; }
+    if (!j.status) { throw new Error('netz'); }
+    return { ok: false, code: 'http_' + j.status };
+  }
+
   function api(aktion, daten) {
     var w = wurzel();
     if (!w) { return Promise.reject(new Error('kein_popup')); }
-    return fetch('fernwartung-api.php', {
-      method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': w.getAttribute('data-fw-csrf') || '' },
-      // msno: das Gateway, dessen Tunnel gemeint ist (mehrere Gateways je Standort).
-      body: JSON.stringify({ site: w.getAttribute('data-fw-site'), msno: parseInt(w.getAttribute('data-fw-msno') || '0', 10) || 0,
-        aktion: aktion, daten: daten || {} })
-    }).then(function (r) {
-      return r.json().then(function (j) { return j; }, function () { return { ok: false, code: 'http_' + r.status }; });
-    });
+
+    return FMApi.post('fernwartung-api.php', { site: w.getAttribute('data-fw-site'),
+      msno: parseInt(w.getAttribute('data-fw-msno') || '0', 10) || 0, aktion: aktion, daten: daten || {} },
+      w.getAttribute('data-fw-csrf') || '').then(fwAntwort);
   }
 
-  // --- Abfragen -------------------------------------------------------
-
   function wartet() { return !!zustand && (zustand.zustand === 'oeffnet' || zustand.zustand === 'schliesst'); }
+
+  var abfrageVerpasst = false;
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && abfrageVerpasst) { abfrageVerpasst = false; abfragen(); }
+  });
 
   function planen() {
     clearTimeout(timer);
     if (!document.querySelector('[data-fw-knopf]')) { return; }
-    timer = setTimeout(abfragen, (popupOffen() || wartet()) ? SCHNELL_MS : LANGSAM_MS);
+    timer = setTimeout(function () {
+      if (document.hidden) { abfrageVerpasst = true; return; }
+      abfragen();
+    }, (popupOffen() || wartet()) ? SCHNELL_MS : LANGSAM_MS);
   }
 
   function abfragen() {
@@ -115,8 +100,6 @@
     if (istGw()) { gwSitzungPruefen(z); }
     zeigen();
   }
-
-  // --- Anzeige --------------------------------------------------------
 
   function knoepfeZeigen() {
     var z = zustand ? zustand.zustand : 'aus';
@@ -148,7 +131,7 @@
       zeile = uhr(zustand.fehler.ts, false) + ' \u00b7 ' + zustand.fehler.code;
       gelb = zustand.fehler.code === 'keine_rueckmeldung';
     } else if (gwEnde !== '') {
-      // Gateway: Ende einer Sitzung, die dieses Popup offen gesehen hat
+
       text = gwEnde;
       gelb = true;
     }
@@ -177,7 +160,7 @@
     q('[data-fw-warten-titel]').textContent = T(schliessen ? 'warten_schliessen' : 'warten_oeffnen');
     var ab = z.schritte.abgeschickt || 0, geholt = z.schritte.abgeholt || 0, n = jetzt();
     if (beschaeftigt) {
-      // Noch im Browser: Challenge holen, Schluessel ableiten, abschicken.
+
       schritt(1, T('schritt_abgeschickt'), 'laeuft', '');
       schritt(2, T('schritt_abgeholt'), 'offen', '');
       schritt(3, T(schliessen ? 'schritt_beendet' : 'schritt_aufbau'), 'offen', '');
@@ -190,9 +173,7 @@
       schritt(2, T('schritt_abgeholt'), 'laeuft', dauer(n - ab));
       schritt(3, T(schliessen ? 'schritt_beendet' : 'schritt_aufbau'), 'offen', '');
     }
-    // Der Balken laeuft nur, solange der Server antwortet - haengt die
-    // Abfrage, bleibt er stehen (sichtbar: nicht abgestuerzt, sondern
-    // ohne Verbindung).
+
     var balken = q('[data-fw-balken]');
     if (balken) { balken.classList.toggle('fm-fw-balken-steht', Date.now() - standZeit > STILLSTAND_S * 1000); }
   }
@@ -207,7 +188,7 @@
   function offenZeigen() {
     var z = zustand, a = q('[data-fw-link]'), u = q('[data-fw-unterbrochen]');
     if (a) { a.href = z.url; a.textContent = z.url; }
-    // Eine dauerhafte Verbindung kann Tage alt sein - dann mit Datum.
+
     q('[data-fw-geoeffnet]').textContent = geoeffnetText(z);
     var rest = Math.max(0, Math.round((z.ablauf - jetzt()) / 60));
     q('[data-fw-ablauf]').textContent = z.dauerhaft ? T('nicht_dauerhaft')
@@ -226,8 +207,7 @@
     if (beschaeftigt && teil === 'start') { teil = 'warten'; }
     teilZeigen(teil);
     var mitFehler = fehlerZeigen();
-    // Eine Hinweiszeile oben: blau (6 Stunden) oder, mit dem Schalter
-    // "dauerhaft", gelb. Ein Fehler verdraengt beide.
+
     var dauerhaft = !!(q('#fm-fw-dauerhaft') && q('#fm-fw-dauerhaft').checked);
     Array.prototype.forEach.call(document.querySelectorAll('[data-fw-hinweis]'), function (h) {
       h.hidden = mitFehler || h.getAttribute('data-fw-hinweis') !== (dauerhaft ? 'dauerhaft' : 'info');
@@ -249,22 +229,17 @@
     if (teil === 'offen') { offenZeigen(); }
   }
 
-  // Sekundentakt fuer die laufenden Zeiten im Warten-Teil.
   function tick() {
     if (popupOffen() && zustand && wartet()) { wartenZeigen(); }
     if (popupOffen() && zustand && zustand.zustand === 'offen') { offenZeigen(); }
   }
-
-  // --- Aktionen -------------------------------------------------------
 
   function fehlerSetzen(text) { eigenerFehler = text; zeigen(); }
 
   function challenge() {
     return api('challenge').then(function (r) {
       if (!r || !r.ok || !r.data || !r.data.nonce) { throw new Error(r && r.code ? r.code : 'challenge'); }
-      // ts aus der Serverzeit (Ablauf der Challenge minus 300 s), nicht aus
-      // der Uhr des Browsers: der Agent verwirft Auftraege, deren ts mehr als
-      // 5 Minuten von seiner Zeit abweicht.
+
       return { nonce: r.data.nonce, ts: r.data.expires - 300 };
     });
   }
@@ -281,13 +256,12 @@
   }
 
   function oeffnen() {
-    // Die Challenge-Antwort rechnet der Agent mit SEINER Kennung - beim ersten
-    // Gateway dieselbe wie die des Standorts, bei weiteren eine eigene.
+
     var pwFeld = q('#fm-fw-pw'), site = wurzel().getAttribute('data-fw-geraet') || wurzel().getAttribute('data-fw-site');
     var pw = pwFeld ? pwFeld.value : '';
     if (pw === '' || beschaeftigt) { return; }
     if (!window.FMTunnel || !window.FMTunnel.sichererKontextVorhanden()) { fehlerSetzen(T('kein_https')); return; }
-    // Gateway: der Tab muss im Klick aufgehen, sonst blockiert ihn der Browser
+
     if (istGw()) { tabOeffnen(true); }
     beschaeftigt = true;
     eigenerFehler = '';
@@ -317,7 +291,7 @@
     beschaeftigt = true;
     eigenerFehler = '';
     zeigen();
-    // Das Gateway beendet der Server selbst (kein Auftrag, keine Challenge).
+
     (istGw() ? api('schliessen') : challenge().then(function (c) {
       return api('schliessen', { nonce: c.nonce, ts: c.ts });
     })).then(auftragFertig, function (e) {
@@ -325,10 +299,6 @@
     });
   }
 
-  // --- Gateway: Sitzung im eigenen Tab (Spec 15) ----------------------
-
-  // Endet eine Sitzung, die dieses Popup offen gesehen hat, nennt die
-  // Fehlerzeile den Grund (ausser beim eigenen Beenden).
   function gwSitzungPruefen(z) {
     if (z.zustand === 'offen' && z.sitzung) { gwSitzung = z.sitzung; gwEnde = ''; return; }
     if (z.zustand !== 'offen' && gwSitzung && z.sitzung === gwSitzung) {
@@ -347,15 +317,12 @@
     return ('fm-fw-' + (r.getAttribute('data-fw-site') || '') + '-' + (r.getAttribute('data-fw-msno') || '0')).replace(/[^A-Za-z0-9_-]/g, '_');
   }
 
-  // "Sitzung oeffnen": einen offenen Tab nur nach vorn holen (nicht neu
-  // laden), sonst oeffnen. Beim Start (neu) immer neu laden - ein Tab der
-  // vorigen Sitzung zeigt sonst weiter "beendet".
   function tabOeffnen(neu) {
     var t = null;
     try { t = window.open('', tabName()); } catch (x) { t = null; }
     if (!t) { return null; }
-    try { if (neu || !t.location.href || t.location.href === 'about:blank') { t.location.href = tabAdresse(); } } catch (x) { /* fremd: lassen */ }
-    try { t.focus(); } catch (x) { /* Browser entscheidet */ }
+    try { if (neu || !t.location.href || t.location.href === 'about:blank') { t.location.href = tabAdresse(); } } catch (x) {  }
+    try { t.focus(); } catch (x) {  }
     return t;
   }
 
@@ -366,7 +333,6 @@
     return { fm: 'k', site: r.getAttribute('data-fw-site'), msno: parseInt(r.getAttribute('data-fw-msno') || '0', 10) || 0, k: btoa(b) };
   }
 
-  // K an den Tab, wenn er schon offen ist (sonst fragt er selbst nach)
   function kSenden() {
     if (!gwK) { return; }
     var t = null;
@@ -374,10 +340,9 @@
     try {
       if (t && t.location.href && t.location.href !== 'about:blank') { t.postMessage(kNachricht(), location.origin); }
       else if (t) { t.close(); }
-    } catch (x) { /* fremd */ }
+    } catch (x) {  }
   }
 
-  // Der Tab fragt nach K (beim Laden und beim Oeffnen der Sitzung)
   window.addEventListener('message', function (e) {
     var d = e.data || {}, r = wurzel();
     if (d.fm !== 'k-bitte' || e.origin !== location.origin || !gwK || !r || !istGw()) { return; }
@@ -386,8 +351,6 @@
     if (gwKVon !== geraet) { return; }
     if (e.source) { e.source.postMessage(kNachricht(), location.origin); }
   });
-
-  // --- Passwort Tresor ------------------------------------------------
 
   function passwortEintragen(pw) {
     var f = q('#fm-fw-pw');
@@ -413,8 +376,7 @@
   }
 
   function ausTresor() {
-    // Ist der Reiter "Passwort Tresor" in diesem Tab entsperrt, liefert er
-    // das Passwort direkt (vault-ui.js).
+
     if (window.FMVaultUi && window.FMVaultUi.tunnelPasswort) {
       var pw = window.FMVaultUi.tunnelPasswort();
       if (typeof pw === 'string' && pw !== '') { passwortEintragen(pw); return; }
@@ -432,11 +394,7 @@
     if (!f || f.value === '' || beschaeftigt) { return; }
     var master = f.value, site = w.getAttribute('data-fw-site'), tresor = null, eintraege = [];
     kryptoLaden().then(function () {
-      return fetch('vault.php', {
-        method: 'POST', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': w.getAttribute('data-fw-csrf') || '' },
-        body: JSON.stringify({ site: site, aktion: 'lesen', daten: {} })
-      }).then(function (r) { return r.json(); });
+      return FMApi.post('vault.php', { site: site, aktion: 'lesen', daten: {} }, w.getAttribute('data-fw-csrf') || '');
     }).then(function (r) {
       if (!r || !r.ok || !r.data || !r.data.tresor) { throw new Error('tresor'); }
       tresor = r.data.tresor;
@@ -452,9 +410,7 @@
         }));
       });
     }).then(function (klar) {
-      // Zuerst das Tunnel-Passwort DIESES Gateways (Eintrag "tunnel" beim
-      // ersten, "tunnel<Nummer>" bei weiteren); nur beim ersten Gateway ohne
-      // eigenen Eintrag ersatzweise irgendeins (Bestand).
+
       var key = w.getAttribute('data-fw-tunnelkey') || 'tunnel', i;
       for (i = 0; i < klar.length; i++) {
         if (eintraege[i] && eintraege[i].entry_key === key && klar[i] && klar[i].typ === 'tunnel' && klar[i].pass) {
@@ -472,13 +428,11 @@
     });
   }
 
-  // --- Ereignisse -----------------------------------------------------
-
   document.addEventListener('click', function (ev) {
     var t = ev.target;
     if (!t || !t.closest) { return; }
     if (t.closest('[data-fw-knopf]')) {
-      // Das Oeffnen selbst erledigt [data-modal-oeffnen] (fm.js).
+
       eigenerFehler = '';
       var pw = q('#fm-fw-pw'), mf = q('#fm-fw-master'), m = q('[data-fw-master]'), sw = q('#fm-fw-dauerhaft');
       if (pw) { pw.value = ''; }

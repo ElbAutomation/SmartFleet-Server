@@ -27,10 +27,7 @@ require_once __DIR__ . '/../lib/Ui/VaultApi.php';
 require_once __DIR__ . '/../lib/Ui/ChartsEinstellungen.php';
 require_once __DIR__ . '/../lib/Ui/ElementBanner.php';
 
-if (!defined('FM_LOGIN_NUR_FUNKTIONEN')) {
-    define('FM_LOGIN_NUR_FUNKTIONEN', true);
-}
-require_once __DIR__ . '/login.php';
+require_once __DIR__ . '/../lib/Mailcode.php';
 
 const SETTINGS_REITER = array('standort', 'nutzer', 'mail', 'lizenz', 'sicherheit', 'updates');
 
@@ -107,7 +104,7 @@ function settings_vorpruefung(array $chk, string $csrfSoll, string $csrfIst): st
     if (!FM\Ui\Layout::sessionOk($chk)) {
         return 'sitzung';
     }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) {
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) {
         return 'csrf';
     }
     return '';
@@ -671,8 +668,8 @@ function settings_eigenes_konto_email_aendern_bestaetigen(
         return array('ok' => false, 'fehlercode' => 'sitzung');
     }
 
-    $zielAdresse = login_mail_code_ziel($pdo, $sid);
-    if ($zielAdresse === '' || !login_mail_code_pruefen($pdo, $sid, $code, $now)) {
+    $zielAdresse = FM\Mailcode::ziel($pdo, $sid);
+    if ($zielAdresse === '' || !FM\Mailcode::pruefen($pdo, $sid, $code, $now)) {
         return array('ok' => false, 'fehlercode' => 'code');
     }
 
@@ -1131,7 +1128,7 @@ function settings_email_mfa_start(
 
     FM\Audit::log($pdo, $wer, 'mfa_email_start', '', 'user:' . $userId, $now);
 
-    login_mail_code_senden($pdo, $cfg, $user, $sid, $now, $sender);
+    FM\Mailcode::senden($pdo, $cfg, $user, $sid, $now, $sender);
 
     return array('ok' => true, 'fehlercode' => '');
 }
@@ -1167,7 +1164,7 @@ function settings_email_mfa_bestaetigen(
         return $leer;
     }
 
-    if (!login_mail_code_pruefen($pdo, $sid, $code, $now)) {
+    if (!FM\Mailcode::pruefen($pdo, $sid, $code, $now)) {
         $leer['fehlercode'] = 'code';
         return $leer;
     }
@@ -1378,10 +1375,9 @@ function settings_standorte_liste(PDO $pdo): array
     $tresorZuletzt = FM\Ui\Loeschfolgen::tresorZuletzt($pdo);
 
     $gateways = array();
-    $store = new FM\Store($pdo);
-    foreach ($pdo->query('SELECT id, site_id FROM fm_device ORDER BY created_at, id')->fetchAll() as $g) {
+    foreach ($pdo->query('SELECT id, site_id, name FROM fm_device ORDER BY created_at, id')->fetchAll() as $g) {
         $gateways[(string)$g['site_id']][] = array('id' => (string)$g['id'],
-            'name' => FM\Ui\Miniservers::loxberryName($store->siteById((string)$g['site_id'], (string)$g['id'])));
+            'name' => FM\Ui\Miniservers::loxberryName(array('loxberry_name' => $g['name'])));
     }
     foreach ($zeilen as $i => $z) {
         $zeilen[$i]['folgen'] = $folgen[(string)$z['id']];
@@ -2087,8 +2083,10 @@ function settings_vault_staerke(): string
 
 function settings_vault_bibliotheken(): void
 {
+
+    $async = array('vault-zxcvbn.js' => true, 'qrcode-generator-1.4.4.js' => true);
     foreach (array('vault-zxcvbn.js', 'vault-wortliste.js', 'vault-krypto.js', 'qrcode-generator-1.4.4.js', 'vault-wh.js') as $js) {
-        echo '<script src="assets/' . $js . '?v=' . FM\Ui\Layout::assetVersion($js) . '"></script>' . "\n";
+        echo '<script' . (isset($async[$js]) ? ' async' : '') . ' src="assets/' . $js . '?v=' . FM\Ui\Layout::assetVersion($js) . '"></script>' . "\n";
     }
 }
 
@@ -2124,15 +2122,6 @@ function settings_vault_notfallblatt(string $partnerName): string
         . '<p>' . $t('text') . '</p>'
         . '<ul><li>' . $t('aufbewahren') . '</li><li>' . $t('einloesen', $weg) . '</li><li>' . $t('neu') . '</li></ul>'
         . '<p class="fm-nb-fuss">' . $t('fuss') . '</p></div></template>' . "\n";
-}
-
-function settings_vault_pw_zeile(string $label, string $dataAttr, string $auto): string
-{
-    return '<label class="fm-form-label"><span class="fm-form-label-text">' . $label . '</span>'
-        . '<span class="fm-eingabe-mit-status">'
-        . '<input type="password" ' . $dataAttr . ' autocomplete="' . $auto . '">'
-        . '<span class="fm-status-icon" aria-hidden="true"></span>'
-        . '</span></label>' . "\n";
 }
 
 function settings_tresor_einrichten_popup(string $csrf, bool $voll = true): void
@@ -2412,6 +2401,27 @@ function settings_seite_rendern(
     }
     echo '</div>' . "\n";
 
+    settings_reiter_standort($user, $csrf, $tab, $einmalig, $offeneCodes, $partner, $standorteListe, $tresorErlaubt, $tresorVoll);
+
+    settings_reiter_nutzer($user, $csrf, $tab, $einmalig, $nutzerListe, $partner, $standorteListe, $bearbeitenOffen);
+
+    settings_reiter_sicherheit($user, $csrf, $tab, $securityCfgAnzeige, $securityGesperrt);
+
+    settings_reiter_mail($user, $csrf, $tab, $mailCfg, $mailGesperrt, $reiter);
+
+    settings_reiter_lizenz($user, $csrf, $tab, $partner, $aktivesZertifikat, $chartsAnzeige);
+
+    settings_reiter_updates($csrf, $tab, $reiter, $updatesAnzeige);
+
+    echo '</div>' . "\n";
+
+    echo FM\Ui\Layout::foot();
+}
+
+function settings_reiter_standort(
+    array $user, string $csrf, string $tab, ?array $einmalig, array $offeneCodes, array $partner, array $standorteListe, bool $tresorErlaubt, bool $tresorVoll
+): void
+{
     echo '<div class="fm-tabpanel' . ($tab === 'standort' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="standort">' . "\n";
 
     if (!FM\Rollen::darf($user, 'inhaber')) {
@@ -2665,7 +2675,12 @@ function settings_seite_rendern(
         }
     }
     echo '</div>' . "\n";
+}
 
+function settings_reiter_nutzer(
+    array $user, string $csrf, string $tab, ?array $einmalig, array $nutzerListe, array $partner, array $standorteListe, ?array $bearbeitenOffen
+): void
+{
     echo '<div class="fm-tabpanel' . ($tab === 'nutzer' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="nutzer">' . "\n";
 
     $tierCert = settings_partner_ca_payload($partner);
@@ -2977,6 +2992,12 @@ function settings_seite_rendern(
     }
 
     echo '</div>' . "\n";
+}
+
+function settings_reiter_sicherheit(
+    array $user, string $csrf, string $tab, array $securityCfgAnzeige, bool $securityGesperrt
+): void
+{
 
     echo '<div class="fm-tabpanel' . ($tab === 'sicherheit' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="sicherheit">' . "\n";
     if (!FM\Rollen::darf($user, 'inhaber')) {
@@ -3048,6 +3069,12 @@ function settings_seite_rendern(
             . '})();</script>' . "\n";
     }
     echo '</div>' . "\n";
+}
+
+function settings_reiter_mail(
+    array $user, string $csrf, string $tab, array $mailCfg, bool $mailGesperrt, array $reiter
+): void
+{
 
     if (FM\Rollen::darf($user, 'inhaber')) {
         echo '<div class="fm-tabpanel' . ($tab === 'mail' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="mail">' . "\n";
@@ -3132,7 +3159,12 @@ function settings_seite_rendern(
         }
         echo '</div>' . "\n";
     }
+}
 
+function settings_reiter_lizenz(
+    array $user, string $csrf, string $tab, array $partner, string $aktivesZertifikat, ?array $chartsAnzeige
+): void
+{
     echo '<div class="fm-tabpanel' . ($tab === 'lizenz' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="lizenz">' . "\n";
 
     if (!FM\Rollen::darf($user, 'inhaber')) {
@@ -3226,6 +3258,10 @@ function settings_seite_rendern(
         }
     }
     echo '</div>' . "\n";
+}
+
+function settings_reiter_updates(string $csrf, string $tab, array $reiter, ?array $updatesAnzeige): void
+{
 
     if (isset($reiter['updates'])) {
         echo '<div class="fm-tabpanel' . ($tab === 'updates' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="updates">' . "\n";
@@ -3237,22 +3273,26 @@ function settings_seite_rendern(
         echo '<script src="assets/updates.js?v=' . FM\Ui\Layout::assetVersion('updates.js') . '" defer data-fm-neu-binden></script>' . "\n";
         echo '</div>' . "\n";
     }
+}
 
-    echo '</div>' . "\n";
-
-    echo FM\Ui\Layout::foot();
+function settings_prg(PDO $pdo, string $sid, array $r, string $okMsg, string $tab): void
+{
+    $msg = $r['ok'] ? $okMsg : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
+    FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
+    header('Location: settings.php?tab=' . rawurlencode($tab));
+    exit;
 }
 
 if (!defined('FM_SETTINGS_TESTMODUS')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
 
-    FM\Db::migrate($pdo);
+    FM\Db::migrateWennNoetig($pdo);
 
     $chk  = FM\Ui\Layout::requireSession($pdo);
     $user = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$chk['user_id']), $pdo);
 
-    $sid  = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
+    $sid  = FM\Ui\Layout::sid();
     $csrf = FM\Ui\Layout::csrfToken($sid);
     $now  = time();
 
@@ -3398,7 +3438,7 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
                 $zurueckZiel = settings_zurueck_pfad((string)($_POST['zurueck'] ?? ''));
 
                 if (!empty($rEigen['email_bestaetigung_noetig'])) {
-                    login_mail_code_senden($pdo, $cfg, array('email' => $rEigen['email_bestaetigung_noetig']), $sid, $now);
+                    FM\Mailcode::senden($pdo, $cfg, array('email' => $rEigen['email_bestaetigung_noetig']), $sid, $now);
                     FM\Session::setFlash($pdo, $sid, array('offen' => true, 'schritt' => 'email_aendern_code'));
                     header('Location: ' . $zurueckZiel);
                     exit;
@@ -3439,10 +3479,7 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
                     $pdo, $chk, $csrf, $csrfIst, $wer, (int)($_POST['user_id'] ?? 0),
                     (string)($_POST['rolle'] ?? ''), $now
                 );
-                $msg = $r['ok'] ? 'rolle_gesetzt' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
-                header('Location: settings.php?tab=nutzer');
-                exit;
+                settings_prg($pdo, $sid, $r, 'rolle_gesetzt', 'nutzer');
 
             case 'nutzer_aktivieren':
                 $r = settings_nutzer_aktivieren($pdo, $chk, $csrf, $csrfIst, $wer, (int)($_POST['user_id'] ?? 0), $now, $cfg);
@@ -3466,27 +3503,18 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
 
             case 'nutzer_deaktivieren':
                 $r = settings_nutzer_deaktivieren($pdo, $chk, $csrf, $csrfIst, $wer, (int)($_POST['user_id'] ?? 0), $now);
-                $msg = $r['ok'] ? 'nutzer_deaktiviert' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
-                header('Location: settings.php?tab=nutzer');
-                exit;
+                settings_prg($pdo, $sid, $r, 'nutzer_deaktiviert', 'nutzer');
 
             case 'nutzer_loeschen':
                 $r = settings_nutzer_loeschen($pdo, $chk, $csrf, $csrfIst, $wer, (int)($_POST['user_id'] ?? 0), $now);
-                $msg = $r['ok'] ? 'nutzer_geloescht' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
-                header('Location: settings.php?tab=nutzer');
-                exit;
+                settings_prg($pdo, $sid, $r, 'nutzer_geloescht', 'nutzer');
 
             case 'passwort_aendern':
                 $r = settings_passwort_aendern(
                     $pdo, $chk, $csrf, $csrfIst, $wer, (int)($_POST['user_id'] ?? 0),
                     (string)($_POST['aktuelles'] ?? ''), (string)($_POST['neu'] ?? ''), $now
                 );
-                $msg = $r['ok'] ? 'passwort_geaendert' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
-                header('Location: settings.php?tab=nutzer');
-                exit;
+                settings_prg($pdo, $sid, $r, 'passwort_geaendert', 'nutzer');
 
             case 'totp_start':
                 $r = settings_totp_start($pdo, $chk, $csrf, $csrfIst, $wer, (int)($_POST['user_id'] ?? 0), $now, $cfg);
@@ -3620,10 +3648,7 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
 
             case 'security_config_speichern':
                 $r = settings_security_config_speichern($pdo, $chk, $csrf, $csrfIst, $wer, $_POST, $cfg, $now);
-                $msg = $r['ok'] ? 'security_config_gespeichert' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
-                header('Location: settings.php?tab=sicherheit');
-                exit;
+                settings_prg($pdo, $sid, $r, 'security_config_gespeichert', 'sicherheit');
 
             case 'charts_speichern':
                 $msg = settings_charts_speichern($pdo, $chk, $csrf, $csrfIst, $wer, $cfg, $_POST, $now);
@@ -3633,33 +3658,21 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
 
             case 'mail_config_speichern':
                 $r = settings_mail_config_speichern($pdo, $chk, $csrf, $csrfIst, $wer, $_POST, $cfg, $now);
-                $msg = $r['ok'] ? 'mail_config_gespeichert' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
-                header('Location: settings.php?tab=mail');
-                exit;
+                settings_prg($pdo, $sid, $r, 'mail_config_gespeichert', 'mail');
 
             case 'mail_testen':
                 $r = settings_mail_speichern_und_testen($pdo, $chk, $csrf, $csrfIst, $wer, $_POST, $cfg, $now);
-                $msg = $r['ok'] ? 'mail_ok' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
-                header('Location: settings.php?tab=mail');
-                exit;
+                settings_prg($pdo, $sid, $r, 'mail_ok', 'mail');
 
             case 'notzugang_beenden':
                 $r = settings_notzugang_beenden($pdo, $chk, $csrf, $csrfIst, $wer, $now);
-                $msg = $r['ok'] ? 'notzugang_beendet' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
-                header('Location: settings.php?tab=' . rawurlencode($tab));
-                exit;
+                settings_prg($pdo, $sid, $r, 'notzugang_beendet', $tab);
 
             case 'bereitstellungscode_loeschen':
                 $r = settings_bereitstellungscode_loeschen(
                     $pdo, $chk, $csrf, $csrfIst, $wer, (string)($_POST['token_hash'] ?? ''), $now
                 );
-                $msg = $r['ok'] ? 'bereitstellungscode_geloescht' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
-                header('Location: settings.php?tab=standort');
-                exit;
+                settings_prg($pdo, $sid, $r, 'bereitstellungscode_geloescht', 'standort');
 
             case 'standort_bearbeiten':
                 $r = settings_standort_bearbeiten(
@@ -3667,20 +3680,14 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
                     (string)($_POST['site'] ?? ''), (string)($_POST['name'] ?? ''),
                     (string)($_POST['aktiv'] ?? '') === '1', $now
                 );
-                $msg = $r['ok'] ? 'standort_bearbeitet' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
-                header('Location: settings.php?tab=standort');
-                exit;
+                settings_prg($pdo, $sid, $r, 'standort_bearbeitet', 'standort');
 
             case 'standort_loeschen':
                 $r = settings_standort_loeschen(
                     $pdo, $chk, $csrf, $csrfIst, $wer, (string)($_POST['site'] ?? ''),
                     isset($cfg['storage_dir']) ? (string)$cfg['storage_dir'] : '', $now
                 );
-                $msg = $r['ok'] ? 'standort_geloescht' : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-                FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
-                header('Location: settings.php?tab=standort');
-                exit;
+                settings_prg($pdo, $sid, $r, 'standort_geloescht', 'standort');
 
             case 'standort_code_neu':
 
@@ -3728,10 +3735,10 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
 
     $nutzerListe     = $pdo->query('SELECT id, name, email, mfa_typ, rolle, rolle_modus, state FROM fm_puser ORDER BY name')->fetchAll();
 
-    foreach ($nutzerListe as &$nZeile) {
-        $nZeile['_standort_rollen'] = FM\Rollen::standorteVon($nZeile, $pdo);
+    $stufeSeite = FM\Lizenz::stufeDesPartners($pdo);
+    foreach (FM\Rollen::standorteVieler($nutzerListe, $pdo, $stufeSeite) as $k => $rollen) {
+        $nutzerListe[$k]['_standort_rollen'] = $rollen;
     }
-    unset($nZeile);
 
     $mailCfg         = FM\MailConfig::loadEffective($pdo, $cfg);
     $mailGesperrt    = FM\MailConfig::locked($cfg);
@@ -3756,7 +3763,7 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
 
     $chartsAnzeige = null;
     try {
-        $cStufe = FM\Lizenz::stufeDesPartners($pdo);
+        $cStufe = $stufeSeite;
         if ($cStufe === 'enterprise' && FM\Rollen::darf($user, 'inhaber')) {
             $chartsAnzeige = array(
                 'werte'    => FM\Chart::wirksam($pdo, $cStufe, $cfg, ''),
@@ -3788,11 +3795,11 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
         $offeneCodes, $mailGesperrt, $bearbeitenOffen, $flash['konto'],
         FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg),
         FM\SecurityConfig::locked($cfg), $aktivesZertifikat, $standorteListe,
-        FM\Ui\VaultApi::einrichtenSichtbar($pdo, $user),
+        FM\Ui\VaultApi::einrichtenSichtbar($pdo, $user, $stufeSeite),
         $chartsAnzeige,
         FM\Ui\ElementBanner::html($pdo, $cfg, $user, $csrf),
         $updatesAnzeige,
-        FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'tresor')
+        FM\Lizenz::hat($stufeSeite, 'tresor')
     );
     exit;
 }

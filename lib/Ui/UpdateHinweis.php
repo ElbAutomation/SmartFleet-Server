@@ -12,17 +12,22 @@ use FM\Lang;
 use FM\Version;
 use PDO;
 
+require_once __DIR__ . '/../Meta.php';
+
 final class UpdateHinweis
 {
-    public static function html(PDO $pdo, int $userId, string $cookie): string
+
+    public static function html(PDO $pdo, int $userId, string $cookie, ?string $rolle = null): string
     {
-        $st = $pdo->prepare('SELECT rolle FROM fm_puser WHERE id = ?');
-        $st->execute(array($userId));
-        if ((string)$st->fetchColumn() !== 'inhaber') {
+        if ($rolle === null) {
+            $st = $pdo->prepare('SELECT rolle FROM fm_puser WHERE id = ?');
+            $st->execute(array($userId));
+            $rolle = (string)$st->fetchColumn();
+        }
+        if ($rolle !== 'inhaber') {
             return '';
         }
-        $v = $pdo->query("SELECT v FROM fm_meta WHERE k = 'update_index'")->fetchColumn();
-        $liste = json_decode($v === false ? '[]' : (string)$v, true);
+        $liste = json_decode(\FM\Meta::get($pdo, 'update_index') ?? '[]', true);
         if (!is_array($liste)) {
             return '';
         }

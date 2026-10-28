@@ -20,7 +20,7 @@ require_once __DIR__ . '/../lib/Ui/Layout.php';
 $cfg = FM\Config::load();
 $pdo = FM\Db::connect($cfg['db']);
 
-$sid = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
+$sid = FM\Ui\Layout::sid();
 $now = time();
 
 $chk = FM\Session::check($pdo, $sid, $now);

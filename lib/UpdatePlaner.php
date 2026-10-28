@@ -46,6 +46,16 @@ final class UpdatePlaner
         Lader::laden(__DIR__, $d !== '' ? $d . '/update/lauf' : __DIR__ . '/gibt-es-nicht');
     }
 
+    public static function frisch(array $cfg): bool
+    {
+
+        if (!method_exists(Lader::class, 'frisch')) {
+            return true;
+        }
+        $d = self::datenDir($cfg);
+        return Lader::frisch(__DIR__, $d !== '' ? $d . '/update/lauf' : __DIR__ . '/gibt-es-nicht');
+    }
+
     public static function ablauf(array $cfg, PDO $pdo, ?callable $holen = null): Ablauf
     {
         self::laden($cfg);
@@ -93,7 +103,7 @@ final class UpdatePlaner
             UpdateUpload::aufraeumen(self::datenDir($cfg) . '/update', $now);
             $ab = self::ablauf($cfg, $pdo, $holen);
             if ($ab->laeuft()) {
-                if (self::sollWeiter($pdo, $cfg, $ab, $now)) {
+                if (self::frisch($cfg) && self::sollWeiter($pdo, $cfg, $ab, $now)) {
                     $ab->schritt($now, max(1.0, self::POLL_BUDGET - (microtime(true) - $pollStart)));
                 }
                 return;
@@ -346,12 +356,21 @@ final class UpdatePlaner
         if ($z['lauf'] === 'auto' && $nachAenderung) {
             self::metaSetzen($pdo, 'update_fehlversion', (string)$z['ziel_v']);
         }
-        UpdateMail::senden($pdo, $cfg, function () use ($z) {
-            return array(Lang::t('update.mail.fehler_betreff', (string)$z['ziel_v']), array(
-                Lang::t('update.mail.fehler_text', (string)$z['ziel_v'], Lang::t('update.schritt.' . $z['fehler_schritt']), $z['fehler']),
-                Lang::t($z['schritt'] === 'zurueckgespielt' ? 'update.mail.zurueckgespielt' : 'update.mail.nicht_zurueckgespielt'),
-                Lang::t('update.mail.ort'),
-            ));
+        UpdateMail::senden($pdo, $cfg, function () use ($z, $nachAenderung) {
+            $absaetze = array(Lang::t('update.mail.fehler_text', (string)$z['ziel_v'], Lang::t('update.schritt.' . $z['fehler_schritt']), $z['fehler']));
+            if ($z['schritt'] === 'zurueckgespielt') {
+                $absaetze[] = Lang::t('update.mail.zurueckgespielt');
+            } elseif ($nachAenderung) {
+                $absaetze[] = Lang::t('update.mail.nicht_zurueckgespielt');
+            } else {
+
+                $absaetze[] = Lang::t('update.mail.unveraendert', Version::aktuell());
+                if ($z['lauf'] === 'auto') {
+                    $absaetze[] = Lang::t('update.mail.erneut');
+                }
+            }
+            $absaetze[] = Lang::t('update.mail.ort');
+            return array(Lang::t('update.mail.fehler_betreff', (string)$z['ziel_v']), $absaetze);
         }, $sender);
         return true;
     }

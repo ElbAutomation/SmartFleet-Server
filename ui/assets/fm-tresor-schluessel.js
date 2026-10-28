@@ -1,9 +1,3 @@
-// Popup "Masterpasswort" fuer verschluesselte Projektdateien
-// (FM\Ui\TresorSchluessel, Spec 2026-10-20 4.3): Tresor entsperren, Siegel
-// des Dateischluessels oeffnen, nur den Schluessel k an den Server geben.
-// Der Schluesselbund lebt nur innerhalb eines Vorgangs, das Masterpasswort
-// verlaesst den Browser nicht. Buttons mit data-tresordl-url laden direkt
-// herunter; andere Ablaeufe (Auschecken) rufen FMTresorDownload.anfordern().
 (function (g) {
   'use strict';
 
@@ -18,7 +12,7 @@
     if (!header) { return rueckfall; }
     var stern = header.match(/filename\*=UTF-8''([^;]+)/i);
     if (stern) {
-      try { return decodeURIComponent(stern[1]); } catch (e) { /* unten weiter */ }
+      try { return decodeURIComponent(stern[1]); } catch (e) {  }
     }
     var einfach = header.match(/filename="([^"]+)"/i);
     return einfach ? einfach[1] : rueckfall;
@@ -35,8 +29,6 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
 
-  // POST mit den Feldern; die Antwort wird zum Download. Ein Fehler traegt
-  // den HTTP-Status (409 = Schluessel passt nicht).
   function herunterladen(url, felder) {
     var body = new URLSearchParams();
     Object.keys(felder).forEach(function (k) { body.set(k, felder[k]); });
@@ -54,11 +46,6 @@
     if (!an && g.FMPopup) { g.FMPopup.auswerten(m.querySelector('.fm-modal-karte')); }
   }
 
-  /*
-   * o: site, siegel, titel, knopf, ort, geraet, csrf (sonst der des Popups),
-   * aktion(k) -> Promise. Schlaegt die Aktion mit Status 409 fehl, passt der
-   * Schluessel nicht zur Datei.
-   */
   function anfordern(o) {
     var m = modal();
     if (!m) { return; }
@@ -134,7 +121,6 @@
     }));
   });
 
-  /** Die Angaben eines Buttons (FM\Ui\TresorSchluessel::siegelAttr) plus Aktion. */
   function angaben(k, aktion) {
     return {
       site: k.getAttribute('data-tresordl-site') || '',
@@ -147,7 +133,6 @@
     };
   }
 
-  // Schliessen ohne Download: das Passwort nicht im Feld stehen lassen.
   new MutationObserver(function () {
     var m = modal();
     if (m && m.hidden) {

@@ -33,7 +33,6 @@ require_once __DIR__ . '/../lib/Ui/VaultPanel.php';
 require_once __DIR__ . '/../lib/Ui/ElementBanner.php';
 require_once __DIR__ . '/../lib/Ui/ChartsAuswahl.php';
 require_once __DIR__ . '/../lib/Lang.php';
-require_once __DIR__ . '/../lib/Projektmodell.php';
 
 function site_alter_text(?int $sekunden): string
 {
@@ -565,6 +564,8 @@ function site_seite_rendern(
         if (isset($schwereJeMsno[$msno])) {
             $zustand = FM\Ui\Miniservers::schlechterer($zustand, $schwereJeMsno[$msno]);
         }
+
+        require_once __DIR__ . '/../lib/Projektmodell.php';
         $msZeilen[] = array(
             'msno'      => $msno,
             'name'      => (string)$m['name'],
@@ -1213,7 +1214,9 @@ if (!defined('FM_UI_TESTMODUS')) {
     $pdo = FM\Db::connect($cfg['db']);
 
     $session = FM\Ui\Layout::requireSession($pdo);
-    $user    = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$session['user_id']), $pdo);
+
+    $stufeSeite = FM\Lizenz::stufeDesPartners($pdo);
+    $user    = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$session['user_id']), $pdo, $stufeSeite);
 
     $siteId = isset($_GET['id']) ? (string)$_GET['id'] : '';
     $tab    = isset($_GET['tab']) ? (string)$_GET['tab'] : 'live';
@@ -1236,28 +1239,20 @@ if (!defined('FM_UI_TESTMODUS')) {
 
     if (!empty($daten['site'])) {
         $bsGroesse = new FM\BackupStore(isset($cfg['storage_dir']) && is_string($cfg['storage_dir']) ? $cfg['storage_dir'] : '');
-        $daten['einstellungen']['belegt'] = $bsGroesse->sizeOf($siteId);
+        $daten['einstellungen']['belegt'] = FM\Storage::belegt($pdo, $bsGroesse, $siteId, $now);
     }
 
     if (empty($daten['site'])) {
-        http_response_code(404);
-        echo FM\Ui\Layout::head(FM\Lang::t('site.nicht_gefunden_titel'), 'fleet', $user, '', array(
-            array('label' => FM\Lang::t('nav.standorte'), 'href' => 'index.php'),
-            array('label' => FM\Lang::t('site.unbekannt')),
-        ), false, $flash['konto'], FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg));
-        echo '<div class="fm-card"><div class="fm-banner fm-banner-danger">' . FM\Ui\Layout::esc(FM\Lang::t('site.ist_unbekannt')) . '</div>'
-            . '<p><a href="index.php">' . FM\Ui\Layout::esc(FM\Lang::t('site.zurueck_zur_uebersicht')) . '</a></p></div>' . "\n";
-        echo FM\Ui\Layout::foot();
-        exit;
+        FM\Ui\Layout::nichtGefunden($pdo, $cfg, $user, 'site', $flash['konto']);
     }
 
-    $sid  = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
+    $sid  = FM\Ui\Layout::sid();
     $csrf = FM\Ui\Layout::csrfToken($sid);
 
     $userAmStandort = $user;
     $userAmStandort['rolle'] = FM\Rollen::rolleAmStandort($user, $siteId, $pdo);
 
-    $tresorSichtbar = FM\Ui\VaultApi::reiterSichtbar($pdo, $user, $siteId);
+    $tresorSichtbar = FM\Ui\VaultApi::reiterSichtbar($pdo, $user, $siteId, $stufeSeite);
     if ($tab === 'tresor' && $tresorSichtbar && isset($_GET['fenster']) && $_GET['fenster'] === '1') {
         site_tresor_fenster_rendern(
             $daten, $userAmStandort, $csrf, FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg)
@@ -1266,24 +1261,26 @@ if (!defined('FM_UI_TESTMODUS')) {
     }
 
     require_once __DIR__ . '/../lib/AlarmRegel.php';
-    $daten['alarm_vorgaben'] = FM\AlarmRegel::vorgaben($pdo, $siteId);
+    $daten['alarm_vorgaben'] = FM\AlarmRegel::vorgaben($pdo, $siteId, $daten['einstellungen']['config']);
 
     $daten['ms_folgen'] = FM\Ui\Loeschfolgen::miniserver($pdo, $siteId);
 
     $daten['tresor_da'] = FM\Vault::oeffentlich($pdo, $siteId) !== null;
 
-    $daten['gateways'] = FM\Ui\Gateways::zeilen($pdo, $siteId, $now);
+    $daten['gateways'] = FM\Ui\Gateways::zeilen($pdo, $siteId, $now, FM\Ui\Gateways::vorab(
+        $pdo, array($daten['site']), array($siteId => $daten['schwere_je_msno'])
+    )[$siteId]);
     $daten['ms_zuordnung'] = FM\Nummern::miniserverZuordnung($pdo, $siteId);
 
     site_seite_rendern(
         $daten, $tab, $msg, $csrf, $userAmStandort, $now, $msgAnzahl, $flash['konto'],
         FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg), $cfg,
-        FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'tresor'),
-        FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'alarme'),
-        FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'charts'),
+        FM\Lizenz::hat($stufeSeite, 'tresor'),
+        FM\Lizenz::hat($stufeSeite, 'alarme'),
+        FM\Lizenz::hat($stufeSeite, 'charts'),
         FM\Ui\ElementBanner::html($pdo, $cfg, $user, $csrf),
-        FM\Dashboard::erlaubt(FM\Lizenz::stufeDesPartners($pdo)),
-        FM\Schema::erlaubt(FM\Lizenz::stufeDesPartners($pdo))
+        FM\Dashboard::erlaubt($stufeSeite),
+        FM\Schema::erlaubt($stufeSeite)
     );
     exit;
 }

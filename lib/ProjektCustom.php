@@ -103,54 +103,7 @@ final class ProjektCustom
 
     public static function chunk(PDO $pdo, BackupStore $bs, string $siteId, array $in): array
     {
-        $id = self::feld($in, 'upload', '/\A[a-f0-9]{32}\z/');
-        $n  = isset($in['n']) && is_numeric($in['n']) ? (int)$in['n'] : -1;
-        if ($id === '' || $n < 0) {
-            return array('status' => 400, 'data' => array('error' => 'bad_request', 'message' => 'Angaben unbrauchbar.'));
-        }
-
-        $st = $pdo->prepare('SELECT * FROM fm_ms_projekt_custom_upload WHERE id = ? AND site_id = ?');
-        $st->execute(array($id, $siteId));
-        $u = $st->fetch(PDO::FETCH_ASSOC);
-        if (!$u) {
-            return array('status' => 404, 'data' => array('error' => 'unknown_upload', 'message' => 'Unbekannte Uebertragung.'));
-        }
-
-        $received = (int)$u['received'];
-        if ($n !== $received) {
-            return array('status' => 409, 'data' => array('error' => 'out_of_order', 'next' => $received));
-        }
-
-        $roh = isset($in['data']) && is_string($in['data']) ? base64_decode($in['data'], true) : false;
-        if ($roh === false) {
-            return array('status' => 400, 'data' => array('error' => 'bad_data', 'message' => 'Nutzdaten nicht lesbar.'));
-        }
-        if (strlen($roh) > self::CHUNK) {
-            return array('status' => 413, 'data' => array('error' => 'too_large', 'message' => 'Stueck zu gross.'));
-        }
-        if ($roh === '') {
-            return array('status' => 400, 'data' => array('error' => 'bad_data', 'message' => 'Nutzdaten nicht lesbar.'));
-        }
-        $k = ProjektAblage::schluessel($u['schluessel'] ?? null);
-        if ($k === null) {
-            $bs->remove((string)$u['tmp_name']);
-            $pdo->prepare('DELETE FROM fm_ms_projekt_custom_upload WHERE id = ?')->execute(array($id));
-            return array('status' => 404, 'data' => array('error' => 'unknown_upload', 'message' => 'Unbekannte Uebertragung.'));
-        }
-
-        $p = $bs->path((string)$u['tmp_name']);
-        if ($p === '') {
-            return array('status' => 500, 'data' => array('error' => 'store', 'message' => 'Ablage nicht nutzbar.'));
-        }
-        $r = Projekt::segmentAnhaengen($p, $k, $received, (int)$u['size'], $roh);
-        if ($r !== null) {
-            return $r;
-        }
-
-        $pdo->prepare('UPDATE fm_ms_projekt_custom_upload SET received = received + 1, updated_at = ? WHERE id = ?')
-            ->execute(array(time(), $id));
-
-        return array('status' => 200, 'data' => array('next' => $received + 1));
+        return Projekt::stueck($pdo, $bs, $siteId, $in, 'fm_ms_projekt_custom_upload');
     }
 
     public static function complete(PDO $pdo, BackupStore $bs, string $siteId, array $wer, array $in, int $now): array

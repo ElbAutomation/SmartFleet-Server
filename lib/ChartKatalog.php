@@ -10,6 +10,7 @@ namespace FM;
 
 use PDO;
 
+require_once __DIR__ . '/Meta.php';
 require_once __DIR__ . '/Elementkatalog.php';
 require_once __DIR__ . '/ChartProjekt.php';
 require_once __DIR__ . '/Chart.php';
@@ -230,11 +231,6 @@ final class ChartKatalog
         }
         $r['unbekannte'] = self::$unbekannte;
         return $r;
-    }
-
-    public static function unbekannteTypen(): array
-    {
-        return self::$unbekannte;
     }
 
     private static function merkeUnbekannt(array &$idx, array &$unb, array $b): void
@@ -470,9 +466,7 @@ final class ChartKatalog
 
     public static function bauGedrosselt(PDO $pdo, array $cfg, string $siteId, int $msno, int $now): ?string
     {
-        $st = $pdo->prepare('SELECT v FROM fm_meta WHERE k = ?');
-        $st->execute(array(self::bremseKey($siteId, $msno)));
-        $v = $st->fetchColumn();
+        $v = Meta::get($pdo, self::bremseKey($siteId, $msno));
         $m = is_string($v) ? json_decode($v, true) : null;
         if (!is_array($m) || !isset($m['t'], $m['q'], $m['e'], $m['s']) || !is_int($m['t'])
             || !in_array($m['s'], self::DROSSEL_STATUS, true)) {
@@ -495,11 +489,10 @@ final class ChartKatalog
         $key = self::bremseKey($siteId, $msno);
         $p = in_array($status, self::DROSSEL_STATUS, true) ? self::projektDatei($pdo, $cfg, $siteId, $msno) : null;
         if ($p === null) {
-            $pdo->prepare('DELETE FROM fm_meta WHERE k = ?')->execute(array($key));
+            Meta::loeschen($pdo, $key);
             return;
         }
-        $pdo->prepare('INSERT INTO fm_meta (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v = VALUES(v)')
-            ->execute(array($key, json_encode(array('t' => $now, 'q' => $p['sha256'], 'e' => self::baustand(), 's' => $status))));
+        Meta::set($pdo, $key, (string)json_encode(array('t' => $now, 'q' => $p['sha256'], 'e' => self::baustand(), 's' => $status)));
     }
 
     public static function klausel(string $siteId, ?int $msno, array $f, int $now): array

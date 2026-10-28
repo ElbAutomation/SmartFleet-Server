@@ -35,7 +35,7 @@ function projekt_custom_checkout_entscheiden(
     $leer = array('ok' => false, 'code' => '', 'pfad' => '', 'relativ' => '', 'dateiname' => '', 'verschluesselt' => false, 'k' => '', 'size' => 0);
 
     if (!FM\Ui\Layout::sessionOk($chk)) { $leer['code'] = 'sitzung'; return $leer; }
-    if ($csrfIst === '' || !hash_equals($csrfSoll, $csrfIst)) { $leer['code'] = 'csrf'; return $leer; }
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) { $leer['code'] = 'csrf'; return $leer; }
 
     $st = $pdo->prepare('SELECT * FROM fm_ms_projekt_custom WHERE id = ? AND site_id = ?');
     $st->execute(array($id, $siteId));
@@ -87,7 +87,7 @@ if (!defined('FM_PROJEKT_CUSTOM_CHECKOUT_TESTMODUS')) {
     }
 
     $now = time();
-    $sid = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
+    $sid = FM\Ui\Layout::sid();
 
     $chk = FM\Session::check($pdo, $sid, $now);
     $siteId = isset($_POST['site']) ? (string)$_POST['site'] : '';

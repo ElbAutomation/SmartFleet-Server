@@ -104,20 +104,19 @@ final class Rpc
             return self::ende($grund);
         }
 
-        $pdo->prepare("UPDATE fm_rpc SET state = 'verfallen' WHERE sitzung = ? AND state = 'neu' AND created_at < ?")
-            ->execute(array($id, $now - self::VERFALL));
-        $pdo->prepare("UPDATE fm_rpc SET state = 'ohne_antwort' WHERE sitzung = ? AND state = 'abgeholt' AND abgeholt_at < ?")
-            ->execute(array($id, $now - self::OHNE_ANTWORT));
+        $pdo->prepare("UPDATE fm_rpc SET state = IF(state = 'neu', 'verfallen', 'ohne_antwort') WHERE sitzung = ? "
+            . "AND ((state = 'neu' AND created_at < ?) OR (state = 'abgeholt' AND abgeholt_at < ?))")
+            ->execute(array($id, $now - self::VERFALL, $now - self::OHNE_ANTWORT));
 
         $aufrufe = array();
         $q = $pdo->prepare("SELECT id, methode, params FROM fm_rpc WHERE sitzung = ? AND state = 'neu' ORDER BY id LIMIT " . self::MAX_AUFRUFE);
         $q->execute(array($id));
+        $abgeholt = $pdo->prepare("UPDATE fm_rpc SET state = 'abgeholt', abgeholt_at = ? WHERE id = ? AND state = 'neu'");
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
 
             $p = json_decode((string)$r['params']);
             $p = is_object($p) ? $p : new \stdClass();
-            $pdo->prepare("UPDATE fm_rpc SET state = 'abgeholt', abgeholt_at = ? WHERE id = ? AND state = 'neu'")
-                ->execute(array($now, (int)$r['id']));
+            $abgeholt->execute(array($now, (int)$r['id']));
             $a = array('id' => (int)$r['id'], 'm' => (string)$r['methode']);
             if (count(get_object_vars($p)) > 0) {
                 $a['p'] = $p;
