@@ -20,7 +20,7 @@ require_once __DIR__ . '/ProjektAblage.php';
 final class ChartKatalog
 {
 
-    const LESER = 2;
+    const LESER = 3;
 
     public static function baustand(): string
     {

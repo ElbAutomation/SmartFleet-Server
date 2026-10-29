@@ -48,20 +48,42 @@ final class XmlQuelle
         return is_string($u) && $u !== '' ? $u : "\u{FFFD}";
     }
 
-    public static function offenesEnde(string $s): int
+    public static function doppelteAttributeWeg(string $s): string
     {
-        $n = strlen($s);
-        for ($i = 1; $i <= 3 && $i <= $n; $i++) {
-            $b = ord($s[$n - $i]);
-            if ($b < 0x80) {
-                return 0;
-            }
-            if ($b >= 0xC0) {
-                $laenge = $b >= 0xF0 ? 4 : ($b >= 0xE0 ? 3 : 2);
-                return $laenge > $i ? $i : 0;
-            }
-        }
-        return 0;
+        $r = preg_replace_callback(
+            '/<[A-Za-z_][^\s\/>]*(?:\s+[^\s=\/>]+\s*=\s*(?:"[^"]*"|\'[^\']*\'))+\s*\/?>/',
+            function (array $m): string {
+                $tag = $m[0];
+                preg_match_all('/\s+([^\s=\/>]+)\s*=\s*(?:"[^"]*"|\'[^\']*\')/', $tag, $a, PREG_OFFSET_CAPTURE | PREG_SET_ORDER);
+                $namen = array();
+                foreach ($a as $x) {
+                    $namen[] = $x[1][0];
+                }
+                if (count($namen) === count(array_unique($namen))) {
+                    return $tag;
+                }
+                $gesehen = array();
+                $neu = '';
+                $pos = 0;
+                foreach ($a as $x) {
+                    $neu .= substr($tag, $pos, $x[0][1] - $pos);
+                    $pos = $x[0][1] + strlen($x[0][0]);
+                    if (!isset($gesehen[$x[1][0]])) {
+                        $gesehen[$x[1][0]] = true;
+                        $neu .= $x[0][0];
+                    }
+                }
+                return $neu . substr($tag, $pos);
+            },
+            $s
+        );
+        return $r === null ? $s : $r;
+    }
+
+    public static function haltAb(string $daten, int $neuAb): int
+    {
+        $p = strrpos($daten, '<', $neuAb);
+        return $p === false ? 0 : $p;
     }
 }
 
@@ -73,15 +95,22 @@ final class Utf8ReparaturFilter extends \php_user_filter
     public function filter($in, $out, &$consumed, $closing): int
     {
         $daten = $this->rest;
+        $neuAb = strlen($daten);
         while ($bucket = stream_bucket_make_writeable($in)) {
             $daten .= $bucket->data;
             $consumed += $bucket->datalen;
         }
-        $offen = $closing ? 0 : XmlQuelle::offenesEnde($daten);
-        $this->rest = $offen > 0 ? substr($daten, -$offen) : '';
-        $fertig = $offen > 0 ? substr($daten, 0, -$offen) : $daten;
+        if ($closing) {
+            $halt = strlen($daten);
+        } elseif ($neuAb >= strlen($daten)) {
+            $halt = 0;
+        } else {
+            $halt = XmlQuelle::haltAb($daten, $neuAb);
+        }
+        $this->rest = (string)substr($daten, $halt);
+        $fertig = (string)substr($daten, 0, $halt);
         if ($fertig !== '') {
-            $bucket = stream_bucket_new($this->stream, XmlQuelle::reparieren($fertig));
+            $bucket = stream_bucket_new($this->stream, XmlQuelle::doppelteAttributeWeg(XmlQuelle::reparieren($fertig)));
             stream_bucket_append($out, $bucket);
         }
         return PSFS_PASS_ON;

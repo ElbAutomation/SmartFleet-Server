@@ -23,7 +23,7 @@ final class ProjektAblage
 
     const NEU_PAUSE = 86400;
 
-    const VORSCHAU_VERSION = 1;
+    const VORSCHAU_VERSION = 2;
 
     const VORSCHAU_LAUF_MAX = 120;
 
