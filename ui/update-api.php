@@ -181,6 +181,10 @@ function update_api_entscheiden(PDO $pdo, array $cfg, array $chk, string $csrfSo
             $r = FM\GeraeteUpdate::speichern($pdo, $cfg, !empty($d['auto']),
                 (isset($d['fenster']) && is_string($d['fenster'])) ? $d['fenster'] : '');
             return $r['ok'] ? update_api_ok(FM\GeraeteUpdate::anzeige($pdo, $cfg)) : update_api_fehler($r['code']);
+        case 'statistik':
+
+            $r = FM\Statistik::speichern($pdo, $cfg, !empty($d['an']));
+            return $r['ok'] ? update_api_ok(FM\UpdatePlaner::uebersicht($pdo, $cfg, $now)) : update_api_fehler('statistik_gesperrt');
         case 'erneut':
             FM\UpdatePlaner::erneutVersuchen($pdo);
             return update_api_ok(FM\UpdatePlaner::uebersicht($pdo, $cfg, $now));

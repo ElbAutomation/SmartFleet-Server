@@ -430,6 +430,21 @@
         });
     }
 
+    var statistikForm = $('fm-statistik');
+    if (statistikForm) {
+        statistikForm.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            api('statistik', { an: $('fm-statistik-an').checked })
+                .then(function (r) {
+                    if (r.ok) {
+                        meldung(text('gespeichert'), 'ok');
+                    } else {
+                        fehler(r);
+                    }
+                });
+        });
+    }
+
     var dateiFeld = $('fm-update-datei');
     $('fm-update-datei-knopf').addEventListener('click', function () { dateiFeld.click(); });
     dateiFeld.addEventListener('change', function () {

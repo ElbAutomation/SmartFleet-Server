@@ -19,6 +19,7 @@ require_once __DIR__ . '/Metrics.php';
 require_once __DIR__ . '/Store.php';
 require_once __DIR__ . '/Systemmetriken.php';
 require_once __DIR__ . '/Ui/Geraetebox.php';
+require_once __DIR__ . '/Ui/Firmware.php';
 require_once __DIR__ . '/Ui/Miniservers.php';
 
 final class DashboardDaten
@@ -321,7 +322,7 @@ final class DashboardDaten
         $meta = $geraet['ist_loxberry']
             ? array(array(Lang::t('ms.spalte_version'), '-'))
             : array(
-                array(Lang::t('ms.spalte_firmware'), $firmware !== '' ? $firmware : '-'),
+                array(Lang::t('ms.spalte_firmware'), Ui\Firmware::html($firmware), true),
                 array(Lang::t('ms.spalte_seriennummer'), $serial !== '' ? $serial : '-'),
             );
         $html = Ui\Geraetebox::statusbox(

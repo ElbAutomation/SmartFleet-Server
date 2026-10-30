@@ -25,7 +25,7 @@ final class UpdatesReiter
         'update.code.fenster', 'update.code.nichts', 'update.code.rueckfall', 'update.code.sitzung',
         'update.code.berechtigung', 'update.code.intern', 'update.code.lizenz', 'update.code.rueckfall_offen', 'update.paket_version',
         'update.meldung_schliessen', 'update.pruefung_neu', 'update.pruefung_keine', 'update.code.pruefung',
-        'update.code.gesperrt',
+        'update.code.gesperrt', 'update.code.statistik_gesperrt',
     );
 
     public static function html(array $d, string $csrf): string
@@ -203,6 +203,32 @@ final class UpdatesReiter
             }
             $h .= '</select></span></label></div>' . "\n";
             if ($sperrA === '' || $sperrF === '') {
+                $h .= '<p class="fm-update-knoepfe"><button type="submit" class="fm-btn">' . $t('update.speichern') . '</button></p>' . "\n";
+            }
+            $h .= '</form>' . "\n";
+        }
+
+        if (isset($d['statistik']) && is_array($d['statistik'])) {
+            $s = $d['statistik'];
+            $sperr = !empty($s['gesperrt']) ? ' disabled' : '';
+            $h .= '<hr>' . "\n" . '<h3>' . $t('statistik.titel') . '</h3>' . "\n";
+            $h .= '<p>' . $t('statistik.hinweis') . '</p>' . "\n";
+            $h .= '<form class="fm-update-auto" id="fm-statistik">' . "\n";
+            $h .= '<div class="fm-form-row"><label class="fm-form-label"><span class="fm-form-label-text">' . $t('statistik.schalter')
+                . ($sperr !== '' ? ' (' . $t('update.gesperrt_config') . ')' : '') . '</span><span class="fm-form-control">'
+                . '<label class="fm-switch"><input type="checkbox" id="fm-statistik-an"' . (!empty($s['an']) ? ' checked' : '') . $sperr . '>'
+                . '<span class="fm-switch-track"></span></label></span></label></div>' . "\n";
+            if (!empty($s['an']) && (int)$s['zuletzt'] > 0) {
+                $h .= '<p>' . $t('statistik.zuletzt') . ': ' . Layout::zeit((int)$s['zuletzt']) . '</p>' . "\n";
+            }
+            $h .= '<p><strong>' . $t('statistik.werte_titel') . '</strong></p>' . "\n"
+                . '<table class="fm-table fm-table-eigenschaften fm-statistik-werte">' . "\n";
+            foreach (array('id', 'version', 'lizenz', 'standorte', 'gateways', 'miniserver', 'php') as $feld) {
+                $wert = isset($s['daten'][$feld]) ? (string)$s['daten'][$feld] : '';
+                $h .= '<tr><td>' . $t('statistik.feld.' . $feld) . '</td><td><code>' . Layout::esc($wert) . '</code></td></tr>' . "\n";
+            }
+            $h .= '</table>' . "\n";
+            if ($sperr === '') {
                 $h .= '<p class="fm-update-knoepfe"><button type="submit" class="fm-btn">' . $t('update.speichern') . '</button></p>' . "\n";
             }
             $h .= '</form>' . "\n";

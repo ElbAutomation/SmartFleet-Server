@@ -54,6 +54,8 @@ $e = array(
     'lizenz_art'   => $s('lizenz_art') === 'frei' ? 'frei' : 'partner',
     'frei_kennung' => $s('frei_kennung'),
     'frei_name'    => $s('frei_name'),
+
+    'statistik'    => isset($daten['statistik']) && $daten['statistik'] === true ? '1' : '',
 );
 if (isset($daten['mail']) && is_array($daten['mail'])) {
     $e['mail'] = $daten['mail'];

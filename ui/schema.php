@@ -18,6 +18,7 @@ foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Ro
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
+require_once __DIR__ . '/../lib/Ui/Firmware.php';
 require_once __DIR__ . '/../lib/Ui/SchemaApi.php';
 require_once __DIR__ . '/../lib/SchemaIconKatalog.php';
 require_once __DIR__ . '/../lib/Ui/FreigabeModal.php';
@@ -621,6 +622,7 @@ function schema_fehlerseite_rendern(
 if (!defined('FM_UI_TESTMODUS')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
+    FM\Ui\Firmware::vorbereiten($pdo, $cfg);
 
     $session = FM\Ui\Layout::requireSession($pdo);
     $user    = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$session['user_id']), $pdo);

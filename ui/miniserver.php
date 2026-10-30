@@ -17,6 +17,7 @@ foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Ro
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
+require_once __DIR__ . '/../lib/Ui/Firmware.php';
 require_once __DIR__ . '/../lib/Ui/Popup.php';
 require_once __DIR__ . '/../lib/Ui/Miniservers.php';
 require_once __DIR__ . '/../lib/Ui/Fleet.php';
@@ -87,7 +88,7 @@ function ms_liste_zeile_html(array $r): string
     $h .= '<td><a href="site.php?' . FM\Ui\Layout::esc(http_build_query(array('id' => $r['site_id']))) . '">'
         . FM\Ui\Layout::esc($r['site_name']) . '</a></td>' . "\n";
     $h .= '<td class="fm-col-serial">' . FM\Ui\Layout::esc($r['serial']) . '</td>' . "\n";
-    $h .= '<td class="fm-col-firmware">' . FM\Ui\Layout::esc($r['firmware']) . '</td>' . "\n";
+    $h .= '<td class="fm-col-firmware">' . FM\Ui\Firmware::html((string)$r['firmware']) . '</td>' . "\n";
     $h .= '<td class="fm-col-projekt">' . FM\Ui\Layout::esc($r['project']) . '</td>' . "\n";
     $h .= '<td>' . FM\Ui\Layout::esc(ms_alter_text($r['alter_s'])) . '</td>' . "\n";
     $h .= '</tr>' . "\n";
@@ -689,7 +690,7 @@ function ms_uebersicht_miniserver_rendern(array $geraet, array $uebersicht, arra
     echo '<div class="fm-geraet-uebersicht-grid">' . "\n";
 
     ms_uebersicht_statusbox_rendern($geraet, $status, array(
-        array(FM\Lang::t('ms.spalte_firmware'), $geraet['firmware'] !== '' ? $geraet['firmware'] : '-'),
+        array(FM\Lang::t('ms.spalte_firmware'), FM\Ui\Firmware::html((string)$geraet['firmware']), true),
         array(FM\Lang::t('ms.spalte_seriennummer'), $geraet['serial'] !== '' ? $geraet['serial'] : '-'),
         array(FM\Lang::t('common.zuletzt_gesehen'), ms_alter_text($geraet['alter_s'])),
     ));
@@ -1126,11 +1127,15 @@ function ms_geraet_seite_rendern(
         $mac = ms_deep_link_mac($geraet['serial']);
         if ($mac !== '') {
             $externIcon = ms_extern_icon_svg();
+
+            $rcHinweis = FM\Ui\Firmware::rcKopfHinweis((string)($geraet['firmware'] ?? ''));
+            $rcKlasse = $rcHinweis !== '' ? ' fm-btn-rc-abgelaufen' : '';
             echo '<div class="fm-geraet-links">' . "\n";
-            echo '<a class="fm-btn fm-btn-sekundaer fm-btn-geraet-link" href="' . FM\Ui\Layout::esc('loxone://ms?mac=' . $mac) . '">'
+            echo '<a class="fm-btn fm-btn-sekundaer fm-btn-geraet-link' . $rcKlasse . '" href="' . FM\Ui\Layout::esc('loxone://ms?mac=' . $mac) . '">'
                 . $externIcon . FM\Ui\Layout::esc(FM\Lang::t('ms.link_loxoneapp')) . '</a>' . "\n";
-            echo '<a class="fm-btn fm-btn-sekundaer fm-btn-geraet-link" href="' . FM\Ui\Layout::esc('loxoneconfig.document://connect/' . $mac) . '">'
+            echo '<a class="fm-btn fm-btn-sekundaer fm-btn-geraet-link' . $rcKlasse . '" href="' . FM\Ui\Layout::esc('loxoneconfig.document://connect/' . $mac) . '">'
                 . $externIcon . FM\Ui\Layout::esc(FM\Lang::t('ms.link_loxoneconfig')) . '</a>' . "\n";
+            echo $rcHinweis;
             echo '</div>' . "\n";
         }
     }
@@ -1352,6 +1357,8 @@ if (!defined('FM_UI_TESTMODUS')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
 
+    FM\Ui\Firmware::vorbereiten($pdo, $cfg);
+
     $session = FM\Ui\Layout::requireSession($pdo);
     $user    = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$session['user_id']), $pdo);
 
@@ -1462,7 +1469,7 @@ if (!defined('FM_UI_TESTMODUS')) {
             . FM\Lang::t('fleet.spalte_standort') . ': ' . FM\Ui\Layout::esc($r['site_name']) . '<br>'
             . FM\Lang::t('common.label_zustand') . ': ' . FM\Ui\Layout::esc(ms_zustand_label($r['zustand'])) . '<br>'
             . FM\Lang::t('ms.spalte_seriennummer') . ': ' . FM\Ui\Layout::esc($r['serial']) . '<br>'
-            . FM\Lang::t('ms.spalte_firmware') . ': ' . FM\Ui\Layout::esc($r['firmware']) . '<br>'
+            . FM\Lang::t('ms.spalte_firmware') . ': ' . FM\Ui\Firmware::html((string)$r['firmware']) . '<br>'
             . FM\Lang::t('ms.spalte_projekt') . ': ' . FM\Ui\Layout::esc($r['project']) . '<br>'
             . FM\Lang::t('common.zuletzt_gesehen') . ': ' . FM\Ui\Layout::esc(ms_alter_text($r['alter_s']));
 

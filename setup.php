@@ -131,6 +131,8 @@ $e = array(
     'lizenz_art'   => post('lizenz_art') === 'frei' ? 'frei' : 'partner',
     'frei_kennung' => post('frei_kennung'),
     'frei_name'    => post('frei_name'),
+
+    'statistik'    => $_SERVER['REQUEST_METHOD'] === 'POST' ? (post('statistik') === '1' ? '1' : '') : '1',
 );
 if (!$schonInstalliert && $bereit && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
@@ -201,6 +203,10 @@ input[type=text],input[type=password],input[type=email],textarea,select{
 .fm-lizenzart-auswahl{display:flex;gap:22px;margin:0 0 4px}
 .fm-radio{display:inline-flex;align-items:center;gap:7px;font-weight:400;margin:0}
 .fm-radio input{width:auto}
+.fm-statistik-liste{margin:0 0 14px;padding-left:20px}
+.fm-statistik-liste li{margin:2px 0}
+.fm-check{display:flex;align-items:flex-start;gap:9px;margin:18px 0 0}
+.fm-check input{margin-top:5px;width:auto}
 button{margin-top:26px;padding:11px 22px;border:none;border-radius:8px;
        background:var(--schwarz);color:#fff;font-size:15px;font-weight:600}
 button:disabled{opacity:.45}
@@ -430,6 +436,23 @@ if ($icon !== false) {
       <label for="base_url"><?= h(FM\Lang::t('setup.kennung.base_url_label')) ?></label>
       <input type="text" id="base_url" name="base_url" value="<?= h($e['base_url']) ?>">
       <p class="hinweis"><?= FM\Lang::t('setup.kennung.base_url_hinweis') ?></p>
+    </div>
+
+    <div class="karte">
+      <h2 style="margin-top:0"><?= h(FM\Lang::t('setup.statistik.titel')) ?></h2>
+      <p><?= h(FM\Lang::t('setup.statistik.text')) ?></p>
+      <p><?= h(FM\Lang::t('setup.statistik.liste_titel')) ?></p>
+      <ul class="fm-statistik-liste">
+        <?php foreach (array('id', 'version', 'lizenz', 'anzahl', 'php') as $punkt): ?>
+        <li><?= h(FM\Lang::t('setup.statistik.punkt_' . $punkt)) ?></li>
+        <?php endforeach; ?>
+      </ul>
+      <p class="gedaempft"><?= h(FM\Lang::t('setup.statistik.nicht')) ?></p>
+      <label class="fm-check">
+        <input type="checkbox" id="statistik" name="statistik" value="1"<?= $e['statistik'] === '1' ? ' checked' : '' ?>>
+        <?= h(FM\Lang::t('setup.statistik.haken')) ?>
+      </label>
+      <p class="hinweis"><?= h(FM\Lang::t('setup.statistik.hinweis')) ?></p>
     </div>
 
     <button type="submit" id="fm-einrichten" disabled><?= h(FM\Lang::t('setup.knopf')) ?></button>

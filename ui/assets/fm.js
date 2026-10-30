@@ -1271,7 +1271,19 @@
             var raumText = zeile.getAttribute('data-raum');
             raum.textContent = (raumText && raumText !== '-') ? raumText : '-';
 
-            beschreibung.textContent = zeile.getAttribute('data-beschreibung') || '';
+            beschreibung.textContent = '';
+            (zeile.getAttribute('data-beschreibung') || '').split(/(https:\/\/[^\s]+)/).forEach(function (teil, i) {
+                if (i % 2 === 1) {
+                    var link = document.createElement('a');
+                    link.href = teil;
+                    link.target = '_blank';
+                    link.rel = 'noopener';
+                    link.textContent = teil;
+                    beschreibung.appendChild(link);
+                } else if (teil !== '') {
+                    beschreibung.appendChild(document.createTextNode(teil));
+                }
+            });
 
             verknuepfeAktion(aktionErfolg, zeile, '.fm-btn-erfolg, .fm-btn-sekundaer');
             verknuepfeAktion(aktionLoeschen, zeile, '.fm-btn-loeschen');
@@ -1860,6 +1872,13 @@
                         var ziel = bearbeitenModal.querySelector('[data-ms-wert="' + w + '"]');
                         if (ziel) { ziel.textContent = knopf.getAttribute(werte[w]) || '-'; }
                     });
+
+                    var fwZiel = bearbeitenModal.querySelector('[data-ms-wert="firmware"]');
+                    var fwSymbol = knopf.getAttribute('data-ms-firmware-symbol') || '';
+                    if (fwZiel && fwSymbol !== '') {
+                        fwZiel.classList.add('fm-firmware');
+                        fwZiel.insertAdjacentHTML('beforeend', fwSymbol);
+                    }
                     var loeschenImPopup = document.getElementById('fm-ms-bearbeiten-loeschen');
                     if (loeschenImPopup) { loeschenImPopup.setAttribute('data-ms-msno', feldMsno.value); }
                     bearbeitenModal.removeAttribute('hidden');

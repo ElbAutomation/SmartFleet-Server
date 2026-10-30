@@ -48,6 +48,8 @@ final class Meldungen
             Metrics::EVENT_SRC_BUS_PARITY  => 'site.quelle_ms_bus_parity',
 
             'alarm_backup'   => 'site.quelle_backup',
+
+            'alarm_firmware' => 'site.quelle_firmware',
             'tunnel_error'   => 'site.quelle_tunnel',
 
             'projekt'        => 'site.quelle_projekt',

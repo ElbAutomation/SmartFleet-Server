@@ -14,6 +14,7 @@ require_once __DIR__ . '/Meta.php';
 require_once __DIR__ . '/Cert.php';
 require_once __DIR__ . '/Events.php';
 require_once __DIR__ . '/Lang.php';
+require_once __DIR__ . '/LoxoneFirmware.php';
 require_once __DIR__ . '/Meldungstext.php';
 require_once __DIR__ . '/Store.php';
 require_once __DIR__ . '/Ui/Fleet.php';
@@ -35,7 +36,7 @@ final class AlarmPruefung
     const SRC_PLATTE = 'alarm_platte';
     const SRC_ZERT   = 'alarm_zert';
 
-    public static function laufen(PDO $pdo, int $now, ?array $fleetRows = null): void
+    public static function laufen(PDO $pdo, int $now, ?array $fleetRows = null, array $cfg = array()): void
     {
         $rows = $fleetRows !== null ? $fleetRows : \FM\Ui\Fleet::rows($pdo, $now);
 
@@ -53,6 +54,9 @@ final class AlarmPruefung
             $zertKeys[] = $checkKey;
         }
         $zertMeta = Meta::viele($pdo, $zertKeys);
+
+        $fwStand = LoxoneFirmware::stand($pdo, $cfg);
+        $fwJeSite = $fwStand !== null ? self::firmwareJeSite($pdo, $siteIds) : array();
 
         foreach ($rows as $row) {
             if (!isset($row['id'])) {
@@ -81,6 +85,21 @@ final class AlarmPruefung
                 if ($sev !== '') {
                     Events::note($pdo, $siteId, $sev, self::SRC_ZERT, self::gespeicherterText(self::SRC_ZERT, $sev),
                         $now, Events::MSNO_SERVER);
+                }
+            }
+
+            foreach (isset($fwJeSite[$siteId]) ? $fwJeSite[$siteId] : array() as $msno => $firmware) {
+                $stufe = LoxoneFirmware::stufe($firmware, $fwStand, $now);
+                if ($stufe === '') {
+                    continue;
+                }
+                list($code, $args) = LoxoneFirmware::meldung($stufe, $fwStand);
+
+                $msg = (string)Lang::mitSprache('de', function () use ($code, $args) {
+                    return Meldungstext::text($code, $args, '');
+                });
+                if ($msg !== '') {
+                    Events::note($pdo, $siteId, $stufe, LoxoneFirmware::SRC, $msg, $now, (int)$msno, $code, $args);
                 }
             }
         }
@@ -165,6 +184,21 @@ final class AlarmPruefung
             if ($r[1] !== null) {
                 $aus[(string)$r[0]] = (float)$r[1];
             }
+        }
+        return $aus;
+    }
+
+    private static function firmwareJeSite(PDO $pdo, array $siteIds): array
+    {
+        if (!$siteIds) {
+            return array();
+        }
+        $st = $pdo->prepare('SELECT site_id, msno, firmware FROM fm_miniserver WHERE site_id IN ('
+            . implode(',', array_fill(0, count($siteIds), '?')) . ') AND firmware IS NOT NULL AND firmware <> \'\'');
+        $st->execute(array_values($siteIds));
+        $aus = array();
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $z) {
+            $aus[(string)$z['site_id']][(int)$z['msno']] = (string)$z['firmware'];
         }
         return $aus;
     }

@@ -3287,6 +3287,20 @@ code + .fm-btn-icon {
 
 .fm-update-knoepfe [hidden] { display: none; }
 
+.fm-statistik-werte code { word-break: break-all; }
+
+.fm-firmware { white-space: nowrap; }
+.fm-firmware-update { display: inline-block; width: 16px; height: 16px; margin-left: 6px; vertical-align: -3px; color: var(--fm-info); }
+.fm-firmware-update svg { display: block; width: 16px; height: 16px; }
+.fm-firmware-update.fm-firmware-warn { color: var(--fm-warn); }
+.fm-firmware-update.fm-firmware-error,
+.fm-firmware.fm-firmware-abgelaufen > span:first-child { color: var(--fm-danger); }
+.fm-firmware.fm-firmware-abgelaufen > span:first-child { font-weight: 600; }
+
+.fm-geraet-links .fm-btn.fm-btn-rc-abgelaufen { border-color: var(--fm-danger); color: var(--fm-danger); }
+.fm-rc-hinweis { flex-basis: 100%; margin: 6px 0 0; font-size: 13px; color: var(--fm-danger); text-align: right; }
+.fm-rc-hinweis a { color: inherit; }
+
 .fm-update-bereit {
   display: flex;
   flex-wrap: wrap;

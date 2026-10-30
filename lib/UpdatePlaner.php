@@ -28,6 +28,7 @@ require_once __DIR__ . '/Wartung.php';
 require_once __DIR__ . '/UpdateUpload.php';
 require_once __DIR__ . '/Update/Lader.php';
 require_once __DIR__ . '/GeraeteUpdate.php';
+require_once __DIR__ . '/Statistik.php';
 
 final class UpdatePlaner
 {
@@ -421,6 +422,8 @@ final class UpdatePlaner
             'wartung_aktiv' => Wartung::aktiv($now),
 
             'geraete' => GeraeteUpdate::anzeige($pdo, $cfg),
+
+            'statistik' => Statistik::einstellungen($pdo, $cfg) + array('daten' => Statistik::daten($pdo)),
         );
     }
 

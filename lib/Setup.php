@@ -286,7 +286,11 @@ final class Setup
             'table_prefix' => $e['table_prefix'],
         );
         try {
-            Db::migrate(Db::connect($dbCfg));
+            $pdo = Db::connect($dbCfg);
+            Db::migrate($pdo);
+
+            require_once __DIR__ . '/Statistik.php';
+            Statistik::setzen($pdo, !empty($e['statistik']));
         } catch (\Throwable $ex) {
             return array('fehler' => array(Lang::t('setup.ablauf.db_antwortet_nicht', $ex->getMessage())),
                 'config_text' => null);

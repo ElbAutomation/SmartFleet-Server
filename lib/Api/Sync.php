@@ -19,6 +19,8 @@ require_once __DIR__ . '/../ElementkatalogUpdate.php';
 require_once __DIR__ . '/../ElementAnalyse.php';
 require_once __DIR__ . '/../ProjektAblage.php';
 require_once __DIR__ . '/../UpdatePlaner.php';
+require_once __DIR__ . '/../Statistik.php';
+require_once __DIR__ . '/../LoxoneFirmware.php';
 require_once __DIR__ . '/../Version.php';
 require_once __DIR__ . '/../Geraet.php';
 require_once __DIR__ . '/../Nummern.php';
@@ -43,6 +45,7 @@ use FM\ElementAnalyse;
 use FM\ElementkatalogUpdate;
 use FM\Events;
 use FM\Lizenz;
+use FM\LoxoneFirmware;
 use FM\Meta;
 use FM\UpdatePlaner;
 use FM\Metrics;
@@ -54,12 +57,14 @@ use FM\Request;
 use FM\Session;
 use FM\Sig;
 use FM\SigException;
+use FM\Statistik;
 use FM\Store;
 use FM\Geraet;
 use FM\Nummern;
 use FM\Uebersetzung;
 use FM\GeraeteUpdate;
 use FM\Version;
+use FM\Wartung;
 use FM\Ui\Fleet;
 use FM\Vault;
 use PDO;
@@ -367,7 +372,7 @@ final class Sync
                 $alarmStart = microtime(true);
 
                 $fleetRows = Fleet::rows($pdo, $now);
-                AlarmPruefung::laufen($pdo, $now, $fleetRows);
+                AlarmPruefung::laufen($pdo, $now, $fleetRows, $cfg);
 
                 $versandDauer = 0.0;
                 if (Lizenz::hat($stufe, 'alarme')) {
@@ -409,6 +414,22 @@ final class Sync
             UpdatePlaner::imPoll($pdo, $cfg, $now, $pollStart);
         } catch (Throwable $e) {
             error_log('fm sync: Update-Planer fehlgeschlagen: ' . $e->getMessage());
+        }
+
+        try {
+            if (microtime(true) - $pollStart < UpdatePlaner::POLL_START_BIS && !Wartung::aktiv($now)) {
+                Statistik::imPoll($pdo, $cfg, $now);
+            }
+        } catch (Throwable $e) {
+            error_log('fm sync: Statistik fehlgeschlagen: ' . $e->getMessage());
+        }
+
+        try {
+            if (microtime(true) - $pollStart < UpdatePlaner::POLL_START_BIS && !Wartung::aktiv($now)) {
+                LoxoneFirmware::imPoll($pdo, $cfg, $now);
+            }
+        } catch (Throwable $e) {
+            error_log('fm sync: Loxone-Firmware fehlgeschlagen: ' . $e->getMessage());
         }
 
         $elementPruefung = null;

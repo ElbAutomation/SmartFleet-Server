@@ -17,6 +17,7 @@ foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Me
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
+require_once __DIR__ . '/../lib/Ui/Firmware.php';
 require_once __DIR__ . '/../lib/Ui/Popup.php';
 require_once __DIR__ . '/../lib/Ui/Loeschfolgen.php';
 require_once __DIR__ . '/../lib/Ui/Site.php';
@@ -714,7 +715,7 @@ function site_seite_rendern(
                 . '</td>';
             echo '<td class="fm-col-msnr fm-num">' . (int)$msZeile['msno'] . '</td>';
             echo '<td class="fm-col-serial">' . FM\Ui\Layout::esc($msZeile['serial']) . '</td>';
-            echo '<td class="fm-col-firmware">' . FM\Ui\Layout::esc($msZeile['firmware']) . '</td>';
+            echo '<td class="fm-col-firmware">' . FM\Ui\Firmware::html((string)$msZeile['firmware']) . '</td>';
             echo '<td class="fm-col-projekt">' . FM\Ui\Layout::esc($msZeile['project']) . '</td>';
             echo '<td class="fm-col-zuletzt">' . FM\Ui\Layout::esc(site_alter_text($msZeile['alter_s'])) . '</td>';
             echo '</tr>' . "\n";
@@ -909,7 +910,7 @@ function site_seite_rendern(
             echo '<td class="fm-col-geraet">' . FM\Ui\Layout::esc($msZeile['name']) . '</td>';
             echo '<td class="fm-col-msnr fm-num">' . (int)$msZeile['msno'] . '</td>';
             echo '<td class="fm-col-serial">' . FM\Ui\Layout::esc($msZeile['serial']) . '</td>';
-            echo '<td class="fm-col-firmware">' . FM\Ui\Layout::esc($msZeile['firmware']) . '</td>';
+            echo '<td class="fm-col-firmware">' . FM\Ui\Firmware::html((string)$msZeile['firmware']) . '</td>';
             echo '<td class="fm-col-projekt">' . FM\Ui\Layout::esc($msZeile['project']) . '</td>';
             echo '<td class="fm-col-zuletzt">' . FM\Ui\Layout::esc(site_alter_text($msZeile['alter_s'])) . '</td>';
             if ($msDarfBearbeiten || $msDarfLoeschen) {
@@ -922,6 +923,7 @@ function site_seite_rendern(
                         . ' data-ms-typ="' . FM\Ui\Layout::esc($msZeile['mstype']) . '"'
                         . ' data-ms-serial="' . FM\Ui\Layout::esc($msZeile['serial']) . '"'
                         . ' data-ms-firmware="' . FM\Ui\Layout::esc($msZeile['firmware']) . '"'
+                        . ' data-ms-firmware-symbol="' . FM\Ui\Layout::esc(FM\Ui\Firmware::nurSymbol((string)$msZeile['firmware'])) . '"'
                         . ' aria-label="' . $msBearbeitenAria . '" title="' . $msBearbeitenAria . '">'
                         . FM\Ui\Layout::iconEdit() . '</button>' . "\n";
                 }
@@ -1212,6 +1214,8 @@ function site_seite_rendern(
 if (!defined('FM_UI_TESTMODUS')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
+
+    FM\Ui\Firmware::vorbereiten($pdo, $cfg);
 
     $session = FM\Ui\Layout::requireSession($pdo);
 

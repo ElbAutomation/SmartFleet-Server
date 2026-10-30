@@ -104,7 +104,9 @@ final class Geraetebox
         $html .= '<span class="fm-systemstatus-text">' . Layout::esc(self::zustandLabel($status['zustand'])) . '</span>' . "\n";
         $html .= '<div class="fm-systemstatus-meta">' . "\n";
         foreach ($metaZeilen as $z) {
-            $html .= '<p>' . Layout::esc($z[0]) . ': <strong>' . Layout::esc($z[1]) . '</strong></p>' . "\n";
+
+            $wert = !empty($z[2]) ? $z[1] : Layout::esc($z[1]);
+            $html .= '<p>' . Layout::esc($z[0]) . ': <strong>' . $wert . '</strong></p>' . "\n";
         }
 
         $html .= $zusatzHtml;

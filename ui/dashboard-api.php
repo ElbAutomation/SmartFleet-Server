@@ -18,6 +18,7 @@ foreach (array('Config', 'Db', 'B64', 'Ed', 'Auth', 'Session', 'Store', 'Rollen'
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
+require_once __DIR__ . '/../lib/Ui/Firmware.php';
 require_once __DIR__ . '/../lib/Ui/Anfrage.php';
 require_once __DIR__ . '/../lib/Ui/DashboardApi.php';
 
@@ -30,6 +31,7 @@ if (!defined('FM_DASHBOARD_API_TESTMODUS')) {
 
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
+    FM\Ui\Firmware::vorbereiten($pdo, $cfg);
 
     $sid = FM\Ui\Layout::sid();
     $now = time();
