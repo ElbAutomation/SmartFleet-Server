@@ -221,7 +221,7 @@
     var lab = el('label', 'fm-form-label');
     lab.appendChild(el('span', null, L('passwort')));
     var pw = el('input', 'fm-input');
-    pw.type = 'password'; pw.autocomplete = 'off'; pw.required = true;
+    pw.type = 'password'; pw.autocomplete = 'new-password'; pw.required = true;
     lab.appendChild(pw);
     f.appendChild(lab);
     var zeile = el('div', 'fm-vault-entsperren-zeile');
@@ -292,13 +292,20 @@
       var name = String(e.klar.name || (tunnel ? L('tunnel-name') : ''));
       var note = String(e.klar.note || (tunnel ? L('tunnel-notiz') : ''));
       var user = String(e.klar.user || ''), pass = String(e.klar.pass || '');
-      tr.appendChild(el('td', null, name));
-      tr.appendChild(wertZelle(null, user, user).td);
+
+      tr.appendChild(el('td', 'fm-vault-name', name));
+      var uz = wertZelle(null, user, user).td;
+      uz.setAttribute('data-label', L('benutzer'));
+      if (user === '') { uz.setAttribute('data-leer', ''); }
+      tr.appendChild(uz);
       var pz = wertZelle('fm-vault-pass', sichtbar[e.entry_key] ? pass : PUNKTE, pass);
       pz.wert.className = 'fm-vault-wert fm-vault-pass-wert';
+      pz.td.setAttribute('data-label', L('kennwort'));
       wertSpan = pz.wert;
       tr.appendChild(pz.td);
-      tr.appendChild(el('td', 'fm-vault-notiz', note));
+      var nz = el('td', 'fm-vault-notiz', note);
+      nz.setAttribute('data-label', L('notiz'));
+      tr.appendChild(nz);
       tr.setAttribute('data-suche', (name + ' ' + user).toLowerCase());
     }
     tr.appendChild(autoZelle(e));

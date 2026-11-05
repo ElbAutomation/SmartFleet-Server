@@ -192,6 +192,17 @@ final class Popup
             'fm-pop-kleinform" role="dialog" aria-modal="true" style="height: ' . $hoehe . 'px">', $karte);
     }
 
+    public static function alleFreigabenAbfrage(string $id, string $knopfAttr, string $frageSchluessel): string
+    {
+        return self::loeschabfrage($id, array(
+            'titel' => \FM\Lang::t('freigabe.alle_loeschen_titel'),
+            'frage' => \FM\Lang::t($frageSchluessel),
+            'folgen' => array('links' => \FM\Lang::t('loeschen.folge_links')),
+            'knopf' => \FM\Lang::t('freigabe.endgueltig_loeschen_knopf'),
+            'knopfAttr' => $knopfAttr,
+        ));
+    }
+
     public static function loeschabfrage(string $id, array $o): string
     {
         $warn = isset($o['art']) && $o['art'] === 'warn';

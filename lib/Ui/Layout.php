@@ -813,6 +813,12 @@ final class Layout
         );
     }
 
+    public static function alleFreigabenKnopf(string $attr): string
+    {
+        return '<button type="button" class="fm-btn-alle-freigaben"' . $attr . ' hidden>'
+            . self::iconTeilen() . '<span>' . self::esc(Lang::t('freigabe.alle_loeschen')) . '</span></button>' . "\n";
+    }
+
     public static function iconTeilen(): string
     {
         return self::aktionIconSvg(
@@ -876,6 +882,16 @@ final class Layout
     public static function iconChevronUnten(): string
     {
         return self::aktionIconSvg('<path d="M6 9l6 6 6-6"/>');
+    }
+
+    public static function iconChevronLinks(): string
+    {
+        return self::aktionIconSvg('<path d="M15 6l-6 6 6 6"/>');
+    }
+
+    public static function iconChevronRechts(): string
+    {
+        return self::aktionIconSvg('<path d="M9 6l6 6-6 6"/>');
     }
 
     public static function iconPlus(): string

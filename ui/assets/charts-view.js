@@ -519,7 +519,7 @@
             alleLoeschenKnopf.addEventListener('click', function () { alleLoeschenModal.hidden = false; });
             alleLoeschenModal.querySelector('[data-cv-alle-freigaben-ja]').addEventListener('click', function () {
 
-                FMApi.post('freigabe.php', { site: site, aktion: 'alle_loeschen', daten: alleMs ? {} : { msno: msno } }, csrf).then(function (j) {
+                FMApi.post('freigabe.php', { site: site, aktion: 'alle_loeschen', daten: alleMs ? { bereich: 'charts' } : { msno: msno, bereich: 'charts' } }, csrf).then(function (j) {
                     alleLoeschenModal.hidden = true;
                     if (j.ohneAntwort) { return; }
                     grid.innerHTML = '';
@@ -529,7 +529,41 @@
             });
         }
 
-        wennSichtbar(wurzel, function () { blockLaden(0); });
+        var gestartet = false;
+        wennSichtbar(wurzel, function () { gestartet = true; blockLaden(0); });
+
+        var panel = wurzel.closest ? wurzel.closest('.fm-tabpanel') : null;
+        var veraltet = false;
+        function neuLaden() {
+            veraltet = false;
+            grid.innerHTML = '';
+            geladen = [];
+            blockLaden(0);
+        }
+        function aufAenderung() {
+
+            if (!document.body.contains(wurzel)) {
+                document.removeEventListener('fm:systemwerte-geaendert', aufAenderung);
+                if (beobachter) { beobachter.disconnect(); }
+                return;
+            }
+            if (!gestartet) { return; }
+            if (!panel || panel.classList.contains('fm-tabpanel-active')) {
+                neuLaden();
+            } else {
+                veraltet = true;
+            }
+        }
+        document.addEventListener('fm:systemwerte-geaendert', aufAenderung);
+        var beobachter = null;
+        if (panel && typeof MutationObserver !== 'undefined') {
+            beobachter = new MutationObserver(function () {
+                if (veraltet && panel.classList.contains('fm-tabpanel-active')) {
+                    neuLaden();
+                }
+            });
+            beobachter.observe(panel, { attributes: true, attributeFilter: ['class'] });
+        }
     }
 
     function wennSichtbar(wurzel, fn) {

@@ -108,6 +108,8 @@
 
             tr.setAttribute('data-row-target', '_blank');
 
+            tr.setAttribute('data-liste-id', z.id);
+
             var tdName = doc.createElement('td');
             var a = doc.createElement('a');
             a.href = ziel;
@@ -275,6 +277,35 @@
                         return;
                     }
                     if (delModal) { delModal.hidden = true; }
+                    listeLaden();
+                });
+            });
+        }
+
+        var alleKnopf = teil('alle-freigaben');
+        var alleModal = doc.getElementById(cfg.modal + 'alle-freigaben-modal');
+        var alleJa = teil('alle-freigaben-ja');
+        var FREI = 'fm-verlauf-icon-knopf-freigabe-aktiv';
+        function alleKnopfStellen() {
+            if (alleKnopf && tbody) { alleKnopf.hidden = !tbody.querySelector('.' + FREI); }
+        }
+        if (alleKnopf && tbody) {
+            if (typeof MutationObserver !== 'undefined') {
+                new MutationObserver(alleKnopfStellen).observe(tbody, {
+                    subtree: true, childList: true, attributes: true, attributeFilter: ['class']
+                });
+            }
+            alleKnopf.addEventListener('click', function () { if (alleModal) { alleModal.hidden = false; } });
+        }
+        if (alleJa) {
+            alleJa.addEventListener('click', function () {
+                var ziele = [];
+                Array.prototype.forEach.call(tbody.querySelectorAll('[data-liste-id]'), function (tr) {
+                    ziele.push(tr.getAttribute('data-liste-id'));
+                });
+                global.FMApi.post('freigabe.php', { site: site, aktion: 'alle_loeschen', daten: { bereich: cfg.art, ziele: ziele } }, csrf).then(function (res) {
+                    if (alleModal) { alleModal.hidden = true; }
+                    if (!res || !res.ok) { meldungZeigen(fehlertext(res && res.code ? res.code : 'antwort')); return; }
                     listeLaden();
                 });
             });

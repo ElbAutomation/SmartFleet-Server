@@ -1049,12 +1049,17 @@
             meldung.removeAttribute('hidden');
         }
 
-        function senden(aktion) {
-            sperren(true);
-            if (meldung) {
-                meldung.setAttribute('hidden', 'hidden');
-            }
-            fetch('elemente.php', {
+        var textFeld = wurzel.querySelector('[data-elemente="text"]');
+        var textVorher = textFeld ? textFeld.innerHTML : '';
+        var inhaltKnopf = wurzel.querySelector('[data-elemente="inhalt"]');
+        var inhaltText = wurzel.querySelector('[data-elemente="inhalt-text"]');
+
+        function T(k, wert) {
+            return String(texte[k] || '').replace('%s', wert === undefined ? '' : String(wert));
+        }
+
+        function anfrage(aktion) {
+            return fetch('elemente.php', {
                 method: 'POST',
                 credentials: 'same-origin',
                 cache: 'no-store',
@@ -1062,37 +1067,120 @@
                 body: JSON.stringify({ aktion: aktion })
             }).then(function (r) {
                 return r.json().catch(function () { return null; });
-            }).then(function (antwort) {
+            });
+        }
+
+        function fertig(text) {
+            while (wurzel.firstChild) {
+                wurzel.removeChild(wurzel.firstChild);
+            }
+            wurzel.classList.add('fm-elemente-banner-fertig');
+            var p = document.createElement('p');
+            p.className = 'fm-elemente-ok-text';
+            p.textContent = text;
+            wurzel.appendChild(p);
+            var zu = document.createElement('button');
+            zu.type = 'button';
+            zu.className = 'fm-banner-close';
+            var vorlage = document.getElementById('fm-icon-x');
+            zu.setAttribute('aria-label', (vorlage && vorlage.getAttribute('data-label')) || '×');
+            zu.innerHTML = schliessenSymbol();
+            zu.addEventListener('click', function () {
+                var streifen = wurzel.parentNode;
+                if (streifen && streifen.parentNode) {
+                    streifen.parentNode.removeChild(streifen);
+                }
+            });
+            wurzel.appendChild(zu);
+        }
+
+        function mailprogramm(d) {
+
+            window.location.href = d.mailto;
+            if (d.export) {
+                window.setTimeout(function () {
+                    var l = document.createElement('a');
+                    l.href = 'elemente-export.php';
+                    l.setAttribute('download', '');
+                    document.body.appendChild(l);
+                    l.click();
+                    document.body.removeChild(l);
+                }, 500);
+            }
+        }
+
+        function senden(aktion) {
+            sperren(true);
+            if (meldung) {
+                meldung.setAttribute('hidden', 'hidden');
+            }
+            if (aktion === 'ja' && textFeld) {
+                textFeld.textContent = T('sendet');
+            }
+            anfrage(aktion).then(function (antwort) {
                 if (!antwort || !antwort.ok) {
+                    if (textFeld) { textFeld.innerHTML = textVorher; }
                     fehler(antwort && antwort.code ? antwort.code : '');
                     return;
                 }
-                if (aktion === 'ja' && antwort.data && antwort.data.mailto) {
-
-                    window.location.href = antwort.data.mailto;
-                    if (antwort.data.export) {
-                        window.setTimeout(function () {
-                            var l = document.createElement('a');
-                            l.href = 'elemente-export.php';
-                            l.setAttribute('download', '');
-                            document.body.appendChild(l);
-                            l.click();
-                            document.body.removeChild(l);
-                        }, 500);
-                    }
+                var d = antwort.data || {};
+                if (aktion === 'ja' && d.gesendet) {
+                    fertig(T('gesendet', d.an || ''));
+                    return;
+                }
+                if (aktion === 'ja' && d.mailto) {
+                    mailprogramm(d);
+                    fertig(d.grund ? T('rueckfall', d.grund) : T('rueckfall_ohne_grund'));
+                    return;
                 }
                 var streifen = wurzel.parentNode;
                 if (streifen && streifen.parentNode) {
                     streifen.parentNode.removeChild(streifen);
                 }
             }).catch(function () {
+                if (textFeld) { textFeld.innerHTML = textVorher; }
                 fehler('');
             });
         }
 
+        function inhaltZeigen(zeigen) {
+            inhaltText.hidden = !zeigen;
+            inhaltKnopf.textContent = T(zeigen ? 'inhalt_ausblenden' : 'inhalt_anzeigen');
+            inhaltKnopf.setAttribute('aria-expanded', zeigen ? 'true' : 'false');
+        }
+        if (inhaltKnopf && inhaltText) {
+            inhaltKnopf.addEventListener('click', function () {
+                if (!inhaltText.hidden) {
+                    inhaltZeigen(false);
+                    return;
+                }
+                if (inhaltText.textContent !== '') {
+                    inhaltZeigen(true);
+                    return;
+                }
+                inhaltKnopf.disabled = true;
+                anfrage('vorschau').then(function (antwort) {
+                    inhaltKnopf.disabled = false;
+                    if (!antwort || !antwort.ok || !antwort.data || typeof antwort.data.text !== 'string') {
+                        fehler(antwort && antwort.code ? antwort.code : '');
+                        return;
+                    }
+                    inhaltText.textContent = antwort.data.text;
+                    inhaltZeigen(true);
+                }).catch(function () {
+                    inhaltKnopf.disabled = false;
+                    fehler('');
+                });
+            });
+        }
+
         Array.prototype.forEach.call(knoepfe, function (k) {
+            var aktion = k.getAttribute('data-elemente');
+            if (aktion !== 'ja' && aktion !== 'nein') {
+                return;
+            }
             k.addEventListener('click', function () {
-                senden(k.getAttribute('data-elemente'));
+                senden(aktion);
             });
         });
     }

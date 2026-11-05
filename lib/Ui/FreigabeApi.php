@@ -55,12 +55,31 @@ final class FreigabeApi
 
             $msnoAlle = (isset($daten['msno']) && is_int($daten['msno']) && $daten['msno'] >= 0 && $daten['msno'] <= 999)
                 ? $daten['msno'] : null;
+            $bereich = isset($daten['bereich']) ? $daten['bereich'] : 'charts';
+            if (!is_string($bereich) || !isset(ChartFreigabe::BEREICHE[$bereich])) {
+                return $fehl('ungueltig');
+            }
+
+            if ($bereich !== 'charts') {
+                $ziele = isset($daten['ziele']) ? $daten['ziele'] : null;
+                if (!is_array($ziele) || count($ziele) > 1000) {
+                    return $fehl('ungueltig');
+                }
+                foreach ($ziele as $z) {
+                    if (!is_string($z) || $z === '' || strlen($z) > 190) {
+                        return $fehl('ungueltig');
+                    }
+                }
+                Audit::log($pdo, $wer, 'freigabe_alle_loeschen', $siteId, $bereich . ' ' . count($ziele), $now);
+                $n = ChartFreigabe::alleLoeschenFuerZiele($pdo, $siteId, $bereich, $ziele);
+                return array('ok' => true, 'code' => '', 'data' => array('anzahl' => $n));
+            }
             if ($msnoAlle !== null) {
-                Audit::log($pdo, $wer, 'freigabe_alle_loeschen', $siteId, 'ms' . $msnoAlle, $now);
-                $n = ChartFreigabe::alleLoeschenFuerMiniserver($pdo, $siteId, $msnoAlle);
+                Audit::log($pdo, $wer, 'freigabe_alle_loeschen', $siteId, $bereich . ' ms' . $msnoAlle, $now);
+                $n = ChartFreigabe::alleLoeschenFuerMiniserver($pdo, $siteId, $msnoAlle, $bereich);
             } else {
-                Audit::log($pdo, $wer, 'freigabe_alle_loeschen', $siteId, 'standort', $now);
-                $n = ChartFreigabe::alleLoeschenFuerStandort($pdo, $siteId);
+                Audit::log($pdo, $wer, 'freigabe_alle_loeschen', $siteId, $bereich . ' standort', $now);
+                $n = ChartFreigabe::alleLoeschenFuerStandort($pdo, $siteId, $bereich);
             }
             return array('ok' => true, 'code' => '', 'data' => array('anzahl' => $n));
         }

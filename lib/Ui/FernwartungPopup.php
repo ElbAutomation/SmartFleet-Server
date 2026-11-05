@@ -74,7 +74,8 @@ final class FernwartungPopup
                        'schritt_abgeschickt', 'schritt_abgeholt', 'schritt_aufbau', 'schritt_beendet',
                        'noch_min', 'tresor_kein_eintrag', 'tresor_falsch', 'tresor_fehler', 'netz_fehler',
                        'kein_https', 'nicht_dauerhaft') as $k) {
-            $texte[$k] = Lang::t('fernwartung.' . $k);
+
+            $texte[$k] = Lang::t('fernwartung.' . ($gw && Lang::hat('fernwartung.gw_' . $k) ? 'gw_' . $k : $k));
         }
         $json = json_encode($texte, JSON_UNESCAPED_UNICODE);
 
@@ -101,7 +102,7 @@ final class FernwartungPopup
         $i .= '<div class="fm-banner fm-banner-info fm-fw-hinweis" data-fw-hinweis="info"><span>' . $t($gw ? 'hinweis_gateway' : 'hinweis') . '</span></div>' . "\n";
         $i .= '<div class="fm-banner fm-banner-warn fm-fw-hinweis" data-fw-hinweis="dauerhaft" hidden><span>' . $t('hinweis_dauerhaft') . '</span></div>' . "\n";
         $i .= '<label class="fm-pop-feld-oben"><span>' . $t('passwort') . ' ' . Popup::pflicht() . '</span>'
-            . '<span class="fm-pop-kombi"><input type="password" id="fm-fw-pw" autocomplete="off" spellcheck="false">'
+            . '<span class="fm-pop-kombi"><input type="password" id="fm-fw-pw" autocomplete="new-password" spellcheck="false">'
             . $auge('fm-fw-pw');
         if ($mitTresor) {
             $i .= '<button type="button" class="fm-btn-icon fm-fw-tresor-knopf" data-fw-tresor title="' . $t('aus_tresor')
@@ -114,7 +115,7 @@ final class FernwartungPopup
         if ($mitTresor) {
             $i .= '<div class="fm-fw-master" data-fw-master hidden><hr class="fm-fw-trenn">'
                 . '<label class="fm-pop-feld-oben"><span>' . $t('masterpasswort') . '</span>'
-                . '<span class="fm-pop-kombi"><input type="password" id="fm-fw-master" autocomplete="off" spellcheck="false">'
+                . '<span class="fm-pop-kombi"><input type="password" id="fm-fw-master" autocomplete="new-password" spellcheck="false">'
                 . $auge('fm-fw-master')
                 . '<button type="button" class="fm-btn-icon" data-fw-entsperren title="' . $t('entsperren') . '" aria-label="'
                 . $t('entsperren') . '">' . Layout::iconUnlock() . '</button></span></label></div>' . "\n";

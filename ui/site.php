@@ -803,6 +803,12 @@ function site_seite_rendern(
     }
 
     $freigabeModalDa = false;
+    if (FM\Rollen::darf($user, 'administrator') && ($dashboardsErlaubt || $schemaErlaubt)) {
+        require_once __DIR__ . '/../lib/Ui/FreigabeModal.php';
+        echo FM\Ui\FreigabeModal::html($csrf);
+        echo '<script src="assets/freigabe.js?v=' . FM\Ui\Layout::assetVersion('freigabe.js') . '"></script>' . "\n";
+        $freigabeModalDa = true;
+    }
     echo '<div class="fm-tabpanel' . ($tab === 'dashboards' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="dashboards">' . "\n";
     if (!$dashboardsErlaubt) {
         echo FM\Ui\Layout::funktionHinweise(false, true, 'betrachter', 'lizenz.nur_silver');

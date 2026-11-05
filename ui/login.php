@@ -598,12 +598,12 @@ function login_seite_ausgeben(array $ergebnis, array $post, string $formAction =
         echo '<label>' . FM\Ui\Layout::esc(FM\Lang::t('login.label_email')) . '<input type="email" name="email" value="' . $emailVorschlag . '" required></label>' . "\n";
         echo '<label>' . FM\Ui\Layout::esc(FM\Lang::t('login.label_passwort_mind', FM\Auth::MIN_LEN))
             . '<span class="fm-eingabe-mit-status">'
-            . '<input type="password" id="fm-passwort" name="passwort" required>'
+            . '<input type="password" id="fm-passwort" name="passwort" autocomplete="new-password" required>'
             . '<span class="fm-status-icon" aria-hidden="true"></span>'
             . '</span></label>' . "\n";
         echo '<label>' . FM\Ui\Layout::esc(FM\Lang::t('kopf.passwort_wiederholen'))
             . '<span class="fm-eingabe-mit-status">'
-            . '<input type="password" id="fm-passwort-wdh" name="passwort_wiederholen" required>'
+            . '<input type="password" id="fm-passwort-wdh" name="passwort_wiederholen" autocomplete="new-password" required>'
             . '<span class="fm-status-icon" aria-hidden="true"></span>'
             . '</span></label>' . "\n";
         echo '<button type="submit">' . FM\Ui\Layout::esc(FM\Lang::t('login.knopf_konto_anlegen')) . '</button>' . "\n";
@@ -620,7 +620,7 @@ function login_seite_ausgeben(array $ergebnis, array $post, string $formAction =
         echo '<h1>' . FM\Ui\Layout::esc(FM\Lang::t('login.anmeldung_titel')) . '</h1>' . "\n";
         echo '<form method="post" action="' . $action . '">' . "\n";
         echo '<label>' . FM\Ui\Layout::esc(FM\Lang::t('login.label_email')) . '<input type="email" name="email" value="' . $email . '" required autofocus></label>' . "\n";
-        echo '<label>' . FM\Ui\Layout::esc(FM\Lang::t('login.label_passwort')) . '<input type="password" name="passwort" required></label>' . "\n";
+        echo '<label>' . FM\Ui\Layout::esc(FM\Lang::t('login.label_passwort')) . '<input type="password" name="passwort" autocomplete="current-password" required></label>' . "\n";
         echo '<button type="submit">' . FM\Ui\Layout::esc(FM\Lang::t('login.anmelden_knopf')) . '</button>' . "\n";
         echo '</form>' . "\n";
 

@@ -29,7 +29,7 @@ final class TresorSchluessel
         $inhalt = '<p class="fm-pop-untertitel" data-tresordl-untertitel hidden></p>' . "\n"
             . '<form class="fm-pop-felder" autocomplete="off"><label class="fm-pop-feld-oben"><span>'
             . Layout::esc(Lang::t('site.vault_passwort')) . ' ' . Popup::pflicht() . '</span>'
-            . '<span class="fm-pop-kombi"><input type="password" id="fm-tresordl-pw" autocomplete="off" data-pop-pflicht>'
+            . '<span class="fm-pop-kombi"><input type="password" id="fm-tresordl-pw" autocomplete="new-password" data-pop-pflicht>'
             . '<button type="button" class="fm-btn-icon" data-pop-auge="fm-tresordl-pw" title="' . $auge . '" aria-label="' . $auge . '">'
             . Layout::iconEye() . '</button></span></label>'
             . '<p class="fm-form-help" data-tresordl-laeuft hidden>' . Layout::esc(Lang::t('tresordl.laeuft')) . '</p></form>' . "\n";

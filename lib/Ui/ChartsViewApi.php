@@ -80,7 +80,7 @@ final class ChartsViewApi
                 $antwort = array(
                     'zeilen' => $seite, 'gesamt' => count($alle), 'offset' => $offset,
 
-                    'hat_aktive_freigaben' => ChartFreigabe::gibtEsFreigaben($pdo, $siteId, $msno),
+                    'hat_aktive_freigaben' => ChartFreigabe::gibtEsFreigaben($pdo, $siteId, $msno, 'charts'),
                 );
 
                 if ($offset === 0) {

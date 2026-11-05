@@ -152,21 +152,54 @@ final class ChartFreigabe
         return $st->rowCount() > 0;
     }
 
-    public static function alleLoeschenFuerStandort(PDO $pdo, string $siteId): int
+    const BEREICHE = array(
+        'charts' => array('wert'),
+        'dash'   => array('dash'),
+        'schema' => array('schema'),
+    );
+
+    private static function artBedingung(string $bereich, array &$params): string
     {
-        $st = $pdo->prepare('DELETE FROM fm_chart_freigabe WHERE site_id = ?');
-        $st->execute(array($siteId));
+        if (!isset(self::BEREICHE[$bereich])) {
+            throw new \InvalidArgumentException('unbekannter Bereich: ' . $bereich);
+        }
+        foreach (self::BEREICHE[$bereich] as $art) {
+            $params[] = $art;
+        }
+        return ' AND art IN (' . implode(', ', array_fill(0, count(self::BEREICHE[$bereich]), '?')) . ')';
+    }
+
+    public static function alleLoeschenFuerZiele(PDO $pdo, string $siteId, string $bereich, array $ziele): int
+    {
+        $ziele = array_values(array_unique(array_filter($ziele, 'is_string')));
+        if ($ziele === array()) {
+            return 0;
+        }
+        $params = array($siteId);
+        $sql = 'DELETE FROM fm_chart_freigabe WHERE site_id = ?' . self::artBedingung($bereich, $params)
+            . ' AND ziel IN (' . implode(', ', array_fill(0, count($ziele), '?')) . ')';
+        $st = $pdo->prepare($sql);
+        $st->execute(array_merge($params, $ziele));
         return $st->rowCount();
     }
 
-    public static function alleLoeschenFuerMiniserver(PDO $pdo, string $siteId, int $msno): int
+    public static function alleLoeschenFuerStandort(PDO $pdo, string $siteId, string $bereich): int
     {
-        $st = $pdo->prepare('DELETE FROM fm_chart_freigabe WHERE site_id = ? AND msno = ?');
-        $st->execute(array($siteId, $msno));
+        $params = array($siteId);
+        $st = $pdo->prepare('DELETE FROM fm_chart_freigabe WHERE site_id = ?' . self::artBedingung($bereich, $params));
+        $st->execute($params);
         return $st->rowCount();
     }
 
-    public static function gibtEsFreigaben(PDO $pdo, string $siteId, ?int $msno): bool
+    public static function alleLoeschenFuerMiniserver(PDO $pdo, string $siteId, int $msno, string $bereich): int
+    {
+        $params = array($siteId, $msno);
+        $st = $pdo->prepare('DELETE FROM fm_chart_freigabe WHERE site_id = ? AND msno = ?' . self::artBedingung($bereich, $params));
+        $st->execute($params);
+        return $st->rowCount();
+    }
+
+    public static function gibtEsFreigaben(PDO $pdo, string $siteId, ?int $msno, string $bereich): bool
     {
         $sql = 'SELECT 1 FROM fm_chart_freigabe WHERE site_id = ?';
         $params = array($siteId);
@@ -174,7 +207,7 @@ final class ChartFreigabe
             $sql .= ' AND msno = ?';
             $params[] = $msno;
         }
-        $sql .= ' LIMIT 1';
+        $sql .= self::artBedingung($bereich, $params) . ' LIMIT 1';
         $st = $pdo->prepare($sql);
         $st->execute($params);
         return $st->fetch() !== false;

@@ -53,6 +53,8 @@ final class DashboardListe
         $html .= '</div></div>' . "\n";
         if ($darfAendern) {
             $html .= '<div class="fm-charts-werkzeug-rechts">' . "\n";
+
+            $html .= Layout::alleFreigabenKnopf(' data-dl="alle-freigaben"');
             $html .= '<button type="button" class="fm-btn" data-dl="neu">' . $t('dashboard.neu') . '</button>' . "\n";
             $html .= '</div>' . "\n";
         }
@@ -70,6 +72,8 @@ final class DashboardListe
 
         if ($darfAendern) {
             $html .= self::popups($t);
+            $html .= Popup::alleFreigabenAbfrage('fm-dashboard-alle-freigaben-modal', ' data-dl="alle-freigaben-ja"',
+                $msno === null ? 'loeschen.frage_alle_freigaben_dash_standort' : 'loeschen.frage_alle_freigaben_dash_geraet');
         }
 
         $html .= '</div>' . "\n";

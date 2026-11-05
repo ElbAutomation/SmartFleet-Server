@@ -1722,8 +1722,12 @@ function settings_lizenz_aktivieren(
     return array('ok' => true, 'fehlercode' => '', 'manuell' => null);
 }
 
-function settings_msg_banner(string $code): array
+function settings_msg_banner(string $code, string $zusatz = ''): array
 {
+
+    if ($code === 'versand' && $zusatz !== '') {
+        return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('einstellungen.banner.versand_grund', $zusatz));
+    }
 
     switch ($code) {
         case 'ok':
@@ -1809,7 +1813,7 @@ function settings_nutzer_aktiviert_popup(string $passwort, string $email): strin
         . '<div class="fm-form-row">'
         . FM\Ui\Popup::zeile(FM\Lang::t('einstellungen.gemeinsam.email'), '<input type="email" value="' . $esc($email) . '" readonly>')
         . FM\Ui\Popup::zeile(FM\Lang::t('einstellungen.nutzer.neues_passwort_label'), '<span class="fm-pop-kombi">'
-            . '<input type="password" id="fm-nutzer-passwort-modal" value="' . $esc($passwort) . '" readonly class="fm-pop-ergebnis">'
+            . '<input type="password" id="fm-nutzer-passwort-modal" autocomplete="new-password" value="' . $esc($passwort) . '" readonly class="fm-pop-ergebnis">'
             . '<button type="button" class="fm-btn-icon" data-pop-auge="fm-nutzer-passwort-modal" title="' . $esc(FM\Lang::t('site.vault_anzeigen')) . '" aria-label="'
             . $esc(FM\Lang::t('site.vault_anzeigen')) . '">' . FM\Ui\Layout::iconEye() . '</button>'
             . settings_kopieren_knopf('fm-nutzer-passwort-modal') . '</span>', array('tag' => 'div'))
@@ -2182,7 +2186,7 @@ function settings_tresor_verwalten_popup(string $csrf, bool $voll = true): void
     ));
     $pwTeil = '<form id="fm-vv-form" class="fm-form-row" autocomplete="off" data-vault-pw-form>' . "\n"
         . FM\Ui\Popup::zeile(FM\Lang::t('einstellungen.vault_pw_alt'), '<span class="fm-pop-kombi"><input type="password" id="fm-vv-alt" data-vault-alt'
-            . ' autocomplete="current-password" data-pop-pflicht>'
+            . ' autocomplete="new-password" data-pop-pflicht>'
             . '<button type="button" class="fm-btn-icon" data-pop-auge="fm-vv-alt" title="' . FM\Ui\Layout::esc(FM\Lang::t('site.vault_anzeigen'))
             . '" aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('site.vault_anzeigen')) . '">' . FM\Ui\Layout::iconEye() . '</button></span>',
             array('pflicht' => true))
@@ -2259,7 +2263,7 @@ function settings_tresor_wh_popup(string $csrf): void
             . ' placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" data-vw-code data-pop-pflicht>',
             array('pflicht' => true, 'attr' => ' data-vw-nur="wiederherstellen"'))
         . FM\Ui\Popup::zeile(FM\Lang::t('einstellungen.vault_masterpasswort'), '<span class="fm-pop-kombi"><input type="password" id="fm-vw-alt" data-vw-alt'
-            . ' autocomplete="current-password" data-pop-pflicht>'
+            . ' autocomplete="new-password" data-pop-pflicht>'
             . '<button type="button" class="fm-btn-icon" data-pop-auge="fm-vw-alt" title="' . $auge . '" aria-label="' . $auge . '">'
             . FM\Ui\Layout::iconEye() . '</button></span>', array('pflicht' => true, 'attr' => ' data-vw-nur="neu"'))
         . settings_vault_pw_feld(FM\Lang::t('einstellungen.vault_pw_neu'), 'data-vault-pw', 'fm-vw-pw', 'new-password',
@@ -2306,7 +2310,9 @@ function settings_seite_rendern(
 
     ?array $updatesAnzeige = null,
 
-    bool $tresorVoll = true
+    bool $tresorVoll = true,
+
+    string $msgZusatz = ''
 ): void {
     echo FM\Ui\Layout::head(
         FM\Lang::t('einstellungen.titel'), 'settings', $user, '', array(), false,
@@ -2320,7 +2326,7 @@ function settings_seite_rendern(
     echo '<div class="fm-card">' . "\n";
     echo '<div class="fm-card-title">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.titel')) . '</div>' . "\n";
 
-    $banner = settings_msg_banner($msg);
+    $banner = settings_msg_banner($msg, $msgZusatz);
 
     echo '<div id="fm-meldung-oben" class="fm-meldung-oben">';
     if ($banner['text'] !== '') {
@@ -3278,7 +3284,12 @@ function settings_reiter_updates(string $csrf, string $tab, array $reiter, ?arra
 function settings_prg(PDO $pdo, string $sid, array $r, string $okMsg, string $tab): void
 {
     $msg = $r['ok'] ? $okMsg : (($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler');
-    FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
+    $flash = array('banner_msg' => $msg);
+
+    if (!$r['ok'] && $msg === 'versand' && isset($r['error']) && (string)$r['error'] !== '') {
+        $flash['banner_name'] = (string)$r['error'];
+    }
+    FM\Session::setFlash($pdo, $sid, $flash);
     header('Location: settings.php?tab=' . rawurlencode($tab));
     exit;
 }
@@ -3799,7 +3810,8 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
         $chartsAnzeige,
         FM\Ui\ElementBanner::html($pdo, $cfg, $user, $csrf),
         $updatesAnzeige,
-        FM\Lizenz::hat($stufeSeite, 'tresor')
+        FM\Lizenz::hat($stufeSeite, 'tresor'),
+        $msg === 'versand' ? $flash['name'] : ''
     );
     exit;
 }

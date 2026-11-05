@@ -15,7 +15,8 @@ FM\Wartung::sperre('ui');
 date_default_timezone_set('UTC');
 
 foreach (array('Config', 'Db', 'B64', 'Ed', 'Auth', 'Session', 'Rollen', 'Lizenz', 'Lang', 'Audit',
-               'Elementkatalog', 'Chart', 'ChartProjekt', 'ChartKatalog', 'ElementAnalyse') as $m) {
+               'Elementkatalog', 'Chart', 'ChartProjekt', 'ChartKatalog', 'ElementAnalyse', 'Version',
+               'MailConfig', 'Mailer') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -31,7 +32,8 @@ function elemente_entscheiden(
     string $csrf,
     string $csrfIst,
     string $aktion,
-    int $now
+    int $now,
+    ?callable $sender = null
 ): array {
     $leer = array('ok' => false, 'code' => '', 'data' => array());
 
@@ -51,9 +53,23 @@ function elemente_entscheiden(
         $leer['code'] = 'berechtigung';
         return $leer;
     }
-    if ($aktion !== 'ja' && $aktion !== 'nein') {
+    if ($aktion !== 'ja' && $aktion !== 'nein' && $aktion !== 'vorschau') {
         $leer['code'] = 'ungueltig';
         return $leer;
+    }
+
+    if ($aktion === 'vorschau') {
+
+        $eintraege = FM\Ui\ElementBanner::auswahl($cfg, $now);
+        if (count($eintraege) === 0) {
+            $leer['code'] = 'leer';
+            return $leer;
+        }
+        $m = FM\Ui\ElementBanner::serverMail($cfg, $eintraege);
+        return array('ok' => true, 'code' => '', 'data' => array(
+            'text' => FM\Lang::t('elemente.vorschau_an', $m['an']) . "\n"
+                . FM\Lang::t('elemente.vorschau_betreff', $m['betreff']) . "\n\n" . $m['text'],
+        ));
     }
 
     if ($aktion === 'nein') {
@@ -105,21 +121,33 @@ function elemente_entscheiden(
         }
     }
 
-    $to      = FM\Ui\ElementBanner::empfaenger($cfg);
-    $betreff = FM\Lang::t('elemente.mail_betreff');
+    $m = FM\Ui\ElementBanner::serverMail($cfg, $eintraege);
+    $versand = ($sender !== null) ? $sender : array('FM\\Mailer', 'send');
+    $ergebnis = call_user_func($versand, FM\MailConfig::effective($pdo, $cfg), $m['an'], $m['betreff'], $m['text']);
+    if (is_array($ergebnis) && !empty($ergebnis['ok'])) {
+        return array('ok' => true, 'code' => '', 'data' => array('gesendet' => true, 'an' => $m['an']));
+    }
+    $grund = (is_array($ergebnis) && isset($ergebnis['error']) && is_string($ergebnis['error'])) ? $ergebnis['error'] : '';
+
+    $version = FM\Version::aktuell();
     $mailto  = FM\Ui\ElementBanner::mailto(
-        $to, $betreff, FM\Ui\ElementBanner::berichtJson(FM\Ui\ElementBanner::bericht($eintraege))
+        $m['an'], $m['betreff'], FM\Ui\ElementBanner::mailText(
+            $version, FM\Ui\ElementBanner::berichtJson(FM\Ui\ElementBanner::bericht($eintraege))
+        )
     );
     $export = false;
     if (strlen($mailto) > FM\Ui\ElementBanner::MAILTO_MAX) {
-
         $export = true;
         $mailto = FM\Ui\ElementBanner::mailto(
-            $to, $betreff, FM\Lang::t('elemente.mail_hinweis', FM\Ui\ElementBanner::dateiname($now))
+            $m['an'], $m['betreff'], FM\Ui\ElementBanner::mailText(
+                $version, FM\Lang::t('elemente.mail_hinweis', FM\Ui\ElementBanner::dateiname($now))
+            )
         );
     }
 
-    return array('ok' => true, 'code' => '', 'data' => array('mailto' => $mailto, 'export' => $export));
+    return array('ok' => true, 'code' => '', 'data' => array(
+        'gesendet' => false, 'grund' => $grund, 'mailto' => $mailto, 'export' => $export,
+    ));
 }
 
 function elemente_status(string $code): int

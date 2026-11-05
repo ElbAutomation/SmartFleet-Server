@@ -191,12 +191,12 @@ function pwv_seite_ausgeben(array $ergebnis, array $post, string $token = ''): v
         echo '<form method="post" action="passwort-vergessen.php?t=' . FM\Ui\Layout::esc($token) . '">' . "\n";
         echo '<label>' . FM\Ui\Layout::esc(FM\Lang::t('passwortvergessen.label_passwort_mind', FM\Auth::MIN_LEN))
             . '<span class="fm-eingabe-mit-status">'
-            . '<input type="password" id="fm-pwv-pw" name="passwort" required>'
+            . '<input type="password" id="fm-pwv-pw" name="passwort" autocomplete="new-password" required>'
             . '<span class="fm-status-icon" aria-hidden="true"></span>'
             . '</span></label>' . "\n";
         echo '<label>' . FM\Ui\Layout::esc(FM\Lang::t('kopf.passwort_wiederholen'))
             . '<span class="fm-eingabe-mit-status">'
-            . '<input type="password" id="fm-pwv-pw-wdh" name="passwort_wiederholen" required>'
+            . '<input type="password" id="fm-pwv-pw-wdh" name="passwort_wiederholen" autocomplete="new-password" required>'
             . '<span class="fm-status-icon" aria-hidden="true"></span>'
             . '</span></label>' . "\n";
         echo '<button type="submit">' . FM\Ui\Layout::esc(FM\Lang::t('passwortvergessen.knopf_speichern')) . '</button>' . "\n";

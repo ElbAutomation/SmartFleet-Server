@@ -116,8 +116,9 @@ final class Setup
         }
 
         if ($antwort === null) {
-            $urlEsc = htmlspecialchars(self::FREE_LIZENZ_URL, ENT_QUOTES, 'UTF-8');
-            return array('', Lang::t('setup.frei.keine_verbindung', $urlEsc, $urlEsc));
+
+            return array('', Lang::t('setup.frei.keine_verbindung', self::FREE_LIZENZ_URL,
+                Lang::t('setup.kennung.partner_radio')));
         }
 
         $daten = json_decode($antwort, true);
@@ -127,9 +128,11 @@ final class Setup
         if (isset($daten['code']) && is_string($daten['code']) && strpos($daten['code'], 'PM1-') === 0) {
             return array($daten['code'], '');
         }
-        $fehlertext = isset($daten['error']) && is_string($daten['error']) && $daten['error'] !== ''
-            ? $daten['error'] : Lang::t('setup.frei.kein_code');
-        return array('', $fehlertext);
+
+        if (isset($daten['error']) && is_string($daten['error']) && $daten['error'] !== '') {
+            return array('', Lang::t('setup.frei.aussteller', $daten['error']));
+        }
+        return array('', Lang::t('setup.frei.kein_code'));
     }
 
     public static function erzeugeSrvZertifikat(string $partnerId, string $caSeedB64, string $caCert): array
@@ -241,6 +244,46 @@ final class Setup
         return $dsn . ';dbname=' . $name . ';charset=utf8mb4';
     }
 
+    const KENNUNG_MUSTER = '/\A[a-z0-9]+(?:[._-][a-z0-9]+)*\z/';
+    const KENNUNG_MIN = 2;
+    const KENNUNG_MAX = 61;
+
+    public static function kennungNormalisieren(string $k): string
+    {
+        $k = strtolower(trim($k));
+        $k = (string)preg_replace('/[^a-z0-9_.-]/', '', $k);
+
+        $k = (string)preg_replace('/([._-])[._-]+/', '$1', $k);
+        return trim($k, '_.-');
+    }
+
+    public static function prefixNormalisieren(string $p): string
+    {
+        return (string)preg_replace('/[^a-z0-9_]/', '', strtolower(trim($p)));
+    }
+
+    public static function fehlerDerLizenz(array $e, string $partnerCode): array
+    {
+        $f = array();
+        if ((isset($e['lizenz_art']) ? $e['lizenz_art'] : '') === 'frei') {
+            $k = isset($e['frei_kennung']) ? (string)$e['frei_kennung'] : '';
+            if ($k === '') {
+                $f[] = Lang::t('setup.frei.kennung_fehlt');
+            } elseif (strlen($k) < self::KENNUNG_MIN || strlen($k) > self::KENNUNG_MAX
+                || !preg_match(self::KENNUNG_MUSTER, $k)) {
+                $f[] = Lang::t('setup.fehler.frei_kennung');
+            }
+            if (trim(isset($e['frei_name']) ? (string)$e['frei_name'] : '') === '') {
+                $f[] = Lang::t('setup.frei.name_fehlt');
+            }
+        } elseif (trim($partnerCode) === '') {
+            $f[] = Lang::t('setup.fehler.partner_code');
+        } elseif (self::partnerCodeEntpacken($partnerCode) === null) {
+            $f[] = Lang::t('setup.ablauf.code_ungueltig');
+        }
+        return $f;
+    }
+
     public static function fehlerDerEingaben(array $e): array
     {
         $f = array();
@@ -273,7 +316,10 @@ final class Setup
 
     public static function einrichten(array $e, string $wurzel, string $partnerCode, callable $freeLizenz): array
     {
-        $fehler = self::fehlerDerEingaben($e);
+
+        $e['frei_kennung'] = self::kennungNormalisieren(isset($e['frei_kennung']) ? (string)$e['frei_kennung'] : '');
+        $e['table_prefix'] = self::prefixNormalisieren(isset($e['table_prefix']) ? (string)$e['table_prefix'] : '');
+        $fehler = array_merge(self::fehlerDerEingaben($e), self::fehlerDerLizenz($e, $partnerCode));
         $e['dsn'] = self::baueDsn($e['db_host'], $e['db_port'], $e['db_name']);
         if ($fehler) {
             return array('fehler' => $fehler, 'config_text' => null);

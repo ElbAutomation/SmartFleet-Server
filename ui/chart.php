@@ -122,7 +122,8 @@ function chart_wert_seite_rendern(
     $hatDaten = count($daten['fein']) > 0 || count($daten['grob']) > 0;
     if ($hatDaten) {
         echo '<div class="fm-verlauf-vollbild-chart" id="fm-verlauf-vollbild"></div>' . "\n";
-        echo '<p class="fm-verlauf-vollbild-hinweis">' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_hinweis')) . '</p>' . "\n";
+        echo '<p class="fm-verlauf-vollbild-hinweis fm-verlauf-hinweis-maus">' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_hinweis')) . '</p>' . "\n";
+        echo '<p class="fm-verlauf-vollbild-hinweis fm-verlauf-hinweis-touch">' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_hinweis_touch')) . '</p>' . "\n";
     } else {
         echo '<div class="fm-banner fm-banner-info">' . FM\Ui\Layout::esc(FM\Lang::t('ms.chart_keine_daten')) . '</div>' . "\n";
     }

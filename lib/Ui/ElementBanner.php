@@ -18,6 +18,7 @@ require_once __DIR__ . '/Layout.php';
 require_once __DIR__ . '/../Lang.php';
 require_once __DIR__ . '/../Rollen.php';
 require_once __DIR__ . '/../ElementAnalyse.php';
+require_once __DIR__ . '/../Version.php';
 
 final class ElementBanner
 {
@@ -39,7 +40,9 @@ final class ElementBanner
     private static $logText = '';
 
     const TEXTE = array(
-        'banner_text', 'ja', 'nein', 'mail_betreff', 'mail_hinweis',
+        'banner_text', 'banner_ziel', 'ja', 'nein', 'inhalt_anzeigen', 'inhalt_ausblenden',
+        'sendet', 'gesendet', 'rueckfall', 'rueckfall_ohne_grund', 'vorschau_an', 'vorschau_betreff',
+        'mail_betreff', 'mail_text', 'mail_text_server', 'mail_hinweis',
         'fehler', 'fehler_methode', 'fehler_sitzung', 'fehler_csrf',
         'fehler_berechtigung', 'fehler_ungueltig', 'fehler_leer', 'fehler_schreibfehler',
         'fehler_nicht_abgeschlossen', 'fehler_bereits_gemeldet',
@@ -228,21 +231,31 @@ final class ElementBanner
             foreach (self::CODES as $c) {
                 $texte[$c] = Lang::t('elemente.fehler_' . $c);
             }
+            foreach (array('inhalt_anzeigen', 'inhalt_ausblenden', 'sendet', 'gesendet', 'rueckfall',
+                           'rueckfall_ohne_grund') as $k) {
+                $texte[$k] = Lang::t('elemente.' . $k);
+            }
             $json = json_encode($texte, JSON_UNESCAPED_UNICODE);
 
             $html  = '<div class="fm-elemente-streifen">' . "\n";
             $html .= '<div class="fm-elemente-banner" id="fm-elemente-banner" role="status"'
                 . ' data-csrf="' . Layout::esc($csrf) . '"'
                 . ' data-texte="' . Layout::esc($json === false ? '{}' : $json) . '">' . "\n";
-            $html .= '<p class="fm-elemente-banner-text">'
-                . Layout::esc(Lang::t('elemente.banner_text', $z['n'])) . '</p>' . "\n";
-            $html .= '<div class="fm-elemente-banner-knoepfe">' . "\n";
+            $html .= '<div class="fm-elemente-banner-text" data-elemente="text">'
+                . '<p>' . Layout::esc(Lang::t('elemente.banner_text', $z['n'])) . '</p>'
+                . '<p class="fm-elemente-banner-ziel">' . Layout::esc(Lang::t('elemente.banner_ziel', self::empfaenger($cfg))) . '</p>'
+                . '</div>' . "\n";
+
+            $html .= '<div class="fm-elemente-banner-knoepfe" data-elemente="knoepfe">' . "\n";
             $html .= '<button type="button" class="fm-btn" data-elemente="ja">'
                 . Layout::esc(Lang::t('elemente.ja')) . '</button>' . "\n";
             $html .= '<button type="button" class="fm-btn fm-btn-sekundaer" data-elemente="nein">'
                 . Layout::esc(Lang::t('elemente.nein')) . '</button>' . "\n";
+            $html .= '<button type="button" class="fm-btn fm-btn-sekundaer" data-elemente="inhalt" aria-expanded="false">'
+                . Layout::esc(Lang::t('elemente.inhalt_anzeigen')) . '</button>' . "\n";
             $html .= '</div>' . "\n";
             $html .= '<p class="fm-elemente-banner-meldung" data-elemente="meldung" hidden></p>' . "\n";
+            $html .= '<pre class="fm-elemente-banner-inhalt" data-elemente="inhalt-text" hidden></pre>' . "\n";
             $html .= '</div>' . "\n";
             $html .= '</div>' . "\n";
             return $html;
@@ -264,6 +277,21 @@ final class ElementBanner
         self::$logZeit = $now;
         self::$logText = $text;
         error_log('FM ElementBanner: ' . $text);
+    }
+
+    public static function mailText(string $version, string $nutzlast): string
+    {
+        return Lang::t('elemente.mail_text', $version) . "\n\n" . $nutzlast;
+    }
+
+    public static function serverMail(array $cfg, array $eintraege): array
+    {
+        return array(
+            'an'      => self::empfaenger($cfg),
+            'betreff' => Lang::t('elemente.mail_betreff'),
+            'text'    => Lang::t('elemente.mail_text_server', \FM\Version::aktuell()) . "\n\n"
+                . self::berichtJson(self::bericht($eintraege)),
+        );
     }
 
     public static function mailto(string $to, string $betreff, string $text): string

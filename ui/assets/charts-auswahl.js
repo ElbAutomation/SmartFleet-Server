@@ -167,6 +167,17 @@
 
     function jetzt() { return Date.now ? Date.now() : new Date().getTime(); }
 
+    function geaendertMelden() {
+        var e;
+        try {
+            e = new global.CustomEvent('fm:systemwerte-geaendert');
+        } catch (x) {
+            e = doc.createEvent('Event');
+            e.initEvent('fm:systemwerte-geaendert', false, false);
+        }
+        doc.dispatchEvent(e);
+    }
+
     function anruf(aktion, nutzdaten) {
         return fetch('charts-auswahl.php', {
             method: 'POST',
@@ -743,6 +754,7 @@
                     if (daten.nicht_mehr_da.length !== vorher) { extra(); }
                 }
                 meldung('');
+                geaendertMelden();
             }
             betroffen.forEach(function (k) {
                 if (!reihen[k]) { return; }
@@ -805,6 +817,7 @@
             neuLaden();
             popupSchliessen(modal);
             meldung(T.gespeichert, false);
+            geaendertMelden();
         });
     }
 

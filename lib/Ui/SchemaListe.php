@@ -52,6 +52,8 @@ final class SchemaListe
         $html .= '</div></div>' . "\n";
         if ($darfAendern) {
             $html .= '<div class="fm-charts-werkzeug-rechts">' . "\n";
+
+            $html .= Layout::alleFreigabenKnopf(' data-sl="alle-freigaben"');
             $html .= '<button type="button" class="fm-btn" data-sl="neu">' . $t('schema.neu') . '</button>' . "\n";
             $html .= '</div>' . "\n";
         }
@@ -70,6 +72,8 @@ final class SchemaListe
 
         if ($darfAendern) {
             $html .= self::popups($t);
+            $html .= Popup::alleFreigabenAbfrage('fm-schema-alle-freigaben-modal', ' data-sl="alle-freigaben-ja"',
+                $msno === null ? 'loeschen.frage_alle_freigaben_schema_standort' : 'loeschen.frage_alle_freigaben_schema_geraet');
         }
 
         $html .= '</div>' . "\n";

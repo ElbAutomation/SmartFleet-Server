@@ -315,7 +315,24 @@
       }
    },
    "CENTRALGATE" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Nc",
+            "text" : {
+               "de" : "Anzahl der geschlossenen Tore",
+               "en" : "Number of closed gates"
+            }
+         },
+         {
+            "live" : "No",
+            "text" : {
+               "de" : "Anzahl der offenen Tore",
+               "en" : "Number of open gates"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-11-02",
       "name" : {
          "de" : "Tor Zentral",
          "en" : "Garage / Gate Central"
@@ -356,7 +373,45 @@
       }
    },
    "CENTRALPRESENCE" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Absent",
+            "text" : {
+               "de" : "Impuls, wenn \"P\" länger als die in Parameter \"Ta\" angegebene Zeit inaktiv ist.",
+               "en" : "Pulse when P is inactive for longer than the time specified by parameter Ta."
+            }
+         },
+         {
+            "live" : "P",
+            "text" : {
+               "de" : "Präsenz",
+               "en" : "Presence"
+            }
+         },
+         {
+            "live" : "Pd",
+            "text" : {
+               "de" : "Dauer der aktuellen Präsenzphase.",
+               "en" : "Duration of the current presence period."
+            }
+         },
+         {
+            "live" : "Poff",
+            "text" : {
+               "de" : "Impuls bei Präsenzende",
+               "en" : "Pulse on presence end"
+            }
+         },
+         {
+            "live" : "Pon",
+            "text" : {
+               "de" : "Impuls bei Präsenzstart",
+               "en" : "Pulse on presence start"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-10-31",
       "name" : {
          "de" : "Präsenz Zentral",
          "en" : "Presence Central"
@@ -452,6 +507,57 @@
          "en" : "Current output (20mA)"
       }
    },
+   "DALIACTOR" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {
+               "de" : "Dimmwert, bei Farbgeräten Farbwert",
+               "en" : "Dimming value, colour value on colour devices"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-10-30",
+      "name" : {
+         "de" : "DALI Aktor",
+         "en" : "DALI actuator"
+      }
+   },
+   "DALIGROUP" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {
+               "de" : "Dimmwert, bei Farbgeräten Farbwert",
+               "en" : "Dimming value, colour value on colour devices"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-10-30",
+      "name" : {
+         "de" : "DALI Gruppe",
+         "en" : "DALI group"
+      }
+   },
+   "DALISENSOR" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Störung des DALI-Geräts",
+               "en" : "Fault of the DALI device"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-10-30",
+      "name" : {
+         "de" : "DALI Störung",
+         "en" : "DALI fault"
+      }
+   },
    "DATETIME" : {
       "art" : "ignorieren"
    },
@@ -519,7 +625,17 @@
       "art" : "ignorieren"
    },
    "DEWPOINT" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "ϑd",
+            "text" : {
+               "de" : "Berechnete Taupunkttemperatur",
+               "en" : "Calculated Dew Point Temperature"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-10-31",
       "name" : {
          "de" : "Taupunktrechner",
          "en" : "Dewpoint Calculator"
@@ -550,14 +666,38 @@
       }
    },
    "DIMCURRENTIN" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "AQ",
+            "text" : {
+               "de" : "Korrigierter Eingangswert",
+               "en" : "Corrected input value"
+            }
+         },
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Fehlerausgang",
+               "en" : "Error output"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-11-02",
       "name" : {
          "de" : "Strommessung (A)",
          "en" : "Current measurement (A)"
       }
    },
    "DIMMER" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-10-30",
       "name" : {
          "de" : "Dimmerausgang",
          "en" : "Dimmer output"
@@ -1022,6 +1162,26 @@
    "GEIGERJALOUSIE" : {
       "art" : "ignorieren"
    },
+   "GENAACTOR" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-10-31"
+   },
+   "GENACTOR" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-10-31"
+   },
    "GENASENSOR" : {
       "art" : "ignorieren"
    },
@@ -1239,10 +1399,76 @@
       }
    },
    "HVACCONTROLLER" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Ah",
+            "text" : {
+               "de" : "Zusatzheizung",
+               "en" : "Additional heating"
+            }
+         },
+         {
+            "live" : "C",
+            "text" : {
+               "de" : "Kühlen",
+               "en" : "Cooling"
+            }
+         },
+         {
+            "live" : "C2",
+            "text" : {
+               "de" : "Kühlen Stufe 2",
+               "en" : "Cooling stage 2"
+            }
+         },
+         {
+            "live" : "F",
+            "text" : {
+               "de" : "Ventilator",
+               "en" : "Fan"
+            }
+         },
+         {
+            "live" : "Fc",
+            "text" : {
+               "de" : "Filterwechsel fällig",
+               "en" : "Filter change due"
+            }
+         },
+         {
+            "live" : "H",
+            "text" : {
+               "de" : "Heizen",
+               "en" : "Heating"
+            }
+         },
+         {
+            "live" : "H2",
+            "text" : {
+               "de" : "Heizen Stufe 2",
+               "en" : "Heating stage 2"
+            }
+         },
+         {
+            "live" : "Sv",
+            "text" : {
+               "de" : "Umschaltventil (Heizen = 0, Kühlen = 1)",
+               "en" : "Switching valve (0 = heating, 1 = cooling)"
+            }
+         },
+         {
+            "live" : "ϑoa",
+            "text" : {
+               "de" : "Durchschnittliche Außentemperatur der letzten 48 Stunden",
+               "en" : "Average outdoor temperature of the last 48 hours"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-11-02",
       "name" : {
-         "de" : "Klima Controller",
-         "en" : "Climate Controller (HVAC)"
+         "de" : "Heiz- und Kühlsteuerung",
+         "en" : "Heating and Cooling Controller"
       }
    },
    "ICONCAPTIONCAT" : {
@@ -1303,7 +1529,45 @@
       "art" : "ignorieren"
    },
    "INTERCOM" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Bell",
+            "text" : {
+               "de" : "Ausgang zur Ansteuerung einer Türklingel.",
+               "en" : "Output for controlling a doorbell."
+            }
+         },
+         {
+            "live" : "Mute",
+            "text" : {
+               "de" : "Ausgang zur Ansteuerung einer Alternative, wird aktiviert, wenn die Türklingel stummgeschaltet ist und geklingelt wird.",
+               "en" : "Output for controlling an alternative, activated when the doorbell is muted and the bell is rung."
+            }
+         },
+         {
+            "live" : "O1",
+            "text" : {
+               "de" : "Ausgang wird in den Einstellungen benannt und über die Visualisierung angesteuert.",
+               "en" : "Output is named in the settings and triggered from the user interface."
+            }
+         },
+         {
+            "live" : "O2",
+            "text" : {
+               "de" : "Ausgang wird in den Einstellungen benannt und über die Visualisierung angesteuert.",
+               "en" : "Output is named in the settings and triggered from the user interface."
+            }
+         },
+         {
+            "live" : "O3",
+            "text" : {
+               "de" : "Ausgang wird in den Einstellungen benannt und über die Visualisierung angesteuert.",
+               "en" : "Output is named in the settings and triggered from the user interface."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-11-02",
       "name" : {
          "de" : "Sprechanlage",
          "en" : "Intercom"
@@ -1320,7 +1584,129 @@
       "art" : "ignorieren"
    },
    "IROOMCONTROL" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "AQ",
+            "text" : {
+               "de" : "Analoger Ausgang Heizen Bereich 1 (stetige Ventile 0-10V)",
+               "en" : "Analog Output - Value to indicate heating demand for use with proportional valves (0-10V)"
+            }
+         },
+         {
+            "live" : "AQ2",
+            "text" : {
+               "de" : "Analoger Ausgang Heizen Bereich 2 (stetige Ventile 0-10V)",
+               "en" : "Analog Output - Value to indicate supplementary heating demand for use with proportional valves (0-10V)"
+            }
+         },
+         {
+            "live" : "AQc",
+            "text" : {
+               "de" : "Analoger Ausgang Kühlen Bereich 1 (stetige Ventile 0-10V)",
+               "en" : "Analog output cooling area 1 (for proportional valves 0-10V)"
+            }
+         },
+         {
+            "live" : "AQc2",
+            "text" : {
+               "de" : "Analoger Ausgang Kühlen Bereich 2 (stetige Ventile 0-10V)",
+               "en" : "Analog Output - Value to indicate supplementary cooling demand for use with proportional valves (0-10V)"
+            }
+         },
+         {
+            "live" : "AQcm",
+            "text" : {
+               "de" : "Analoger Ausgang aktueller Modus Schaltuhr für Kühlen",
+               "en" : "Analog Output - Value indicating current mode of cooling schedule"
+            }
+         },
+         {
+            "live" : "AQhm",
+            "text" : {
+               "de" : "Analoger Ausgang aktueller Modus Schaltuhr für Heizen",
+               "en" : "Analog Output - Value indicating current mode of heating schedule"
+            }
+         },
+         {
+            "live" : "AQs",
+            "text" : {
+               "de" : "Analoger Ausgang aktueller Modus:",
+               "en" : "Analog Output - Value indicating current mode:"
+            }
+         },
+         {
+            "live" : "AQss",
+            "text" : {
+               "de" : "Analoger Ausgang aktueller Servicemodus: 0=Servicemode AUS, 1=Heizen und Kühlen AUS, 2=Heizen EIN / Kühlen AUS, 3=Heizen AUS / Kühlen EIN, 4=Heizen und Kühlen EIN",
+               "en" : "Analog Output - Value indicating current service mode:: 0=Service mode OFF, 1=Heating and cooling OFF, 2=Heating ON / Cooling OFF, 3=Heating OFF / Cooling ON, 4=Heating and cooling ON"
+            }
+         },
+         {
+            "live" : "AQt",
+            "text" : {
+               "de" : "Analoger Ausgang aktuelle Zieltemperatur",
+               "en" : "Analog Output - Value indicating current target temperature"
+            }
+         },
+         {
+            "live" : "AQtr",
+            "text" : {
+               "de" : "Analoger Ausgang für die Restzeit des Temperatur Timers in Sekunden. Der Temperatur Timer kann über Eingänge (Ic,Is,Mv) oder über die Visualisierung gestartet werden.",
+               "en" : "Analog output providing the time remaining on the temperature timer in seconds. The timer can be started with inputs (Ic, Is, Mv) or in the user interface."
+            }
+         },
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Digitaler Ausgang Heizen Bereich 1 (für EIN/Aus-Ventile)",
+               "en" : "Digital Output - Provides PWM signal proportional to heating demand for use with digital valves"
+            }
+         },
+         {
+            "live" : "Q2",
+            "text" : {
+               "de" : "Digitaler Ausgang Heizen Bereich 2 (für EIN/Aus-Ventile)",
+               "en" : "Digital Output - Provides PWM signal proportional to supplementary heating demand for use with digital valves"
+            }
+         },
+         {
+            "live" : "Qc",
+            "text" : {
+               "de" : "Digitaler Ausgang Kühlen Bereich 1 (für EIN/Aus-Ventile)",
+               "en" : "Digital Output - Provides PWM signal proportional to cooling demand for use with digital valves"
+            }
+         },
+         {
+            "live" : "Qc2",
+            "text" : {
+               "de" : "Digitaler Ausgang Kühlen Bereich 2 (für EIN/Aus-Ventile)",
+               "en" : "Digital Output - Provides PWM signal proportional to supplementary cooling demand for use with digital valves"
+            }
+         },
+         {
+            "live" : "Qe",
+            "text" : {
+               "de" : "Fehler Ausgang - EIN solange der Fehler präsent ist",
+               "en" : "Digital Output - ON when error is present"
+            }
+         },
+         {
+            "live" : "Qp",
+            "text" : {
+               "de" : "Digitaler Ausgang Aufheizphase oder Abkühlphase",
+               "en" : "Digital output for heating up or cooling down phases"
+            }
+         },
+         {
+            "live" : "Qs",
+            "text" : {
+               "de" : "Digitaler Ausgang für Beschattung - Dauerschaltung",
+               "en" : "Digital output for shading - permanent operation"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-10-30",
       "name" : {
          "de" : "Intelligente Raumregelung Gen 1",
          "en" : "Intelligent Room Controller V1"
@@ -1500,14 +1886,35 @@
       }
    },
    "LOX232ACTOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-11-02",
       "name" : {
          "de" : "Aktor",
          "en" : "Actuator"
       }
    },
    "LOX232SENSOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "AQ",
+            "text" : {
+               "de" : "Korrigierter Eingangswert.",
+               "en" : "Corrected input value."
+            }
+         },
+         {
+            "live" : "Q",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-11-02",
       "name" : {
          "de" : "Sensor",
          "en" : "Sensor"
@@ -1521,14 +1928,38 @@
       }
    },
    "LOX485ACTOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-11-02",
       "name" : {
          "de" : "Aktor",
          "en" : "Actuator"
       }
    },
    "LOX485SENSOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "AQ",
+            "text" : {
+               "de" : "Korrigierter Eingangswert",
+               "en" : "Corrected input value"
+            }
+         },
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Fehlerausgang",
+               "en" : "Error output"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-11-02",
       "name" : {
          "de" : "Sensor",
          "en" : "Sensor"
@@ -1562,14 +1993,38 @@
       }
    },
    "LOXAIRACTOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-10-31",
       "name" : {
          "de" : "Aktor",
          "en" : "Actuator"
       }
    },
    "LOXAIRASENSOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "AQ",
+            "text" : {
+               "de" : "Korrigierter Eingangswert",
+               "en" : "Corrected input value"
+            }
+         },
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Fehlerausgang",
+               "en" : "Error output"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-10-31",
       "name" : {
          "de" : "Analogsensor",
          "en" : "Analog sensor"
@@ -1579,7 +2034,17 @@
       "art" : "ignorieren"
    },
    "LOXAIRSENSOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Eingangswert",
+               "en" : "Input Value"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-10-31",
       "name" : {
          "de" : "Sensor",
          "en" : "Sensor"
@@ -1762,7 +2227,24 @@
       }
    },
    "LOXOCEANASENSOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "AQ",
+            "text" : {
+               "de" : "Korrigierter Eingangswert",
+               "en" : "Corrected input value"
+            }
+         },
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Fehlerausgang",
+               "en" : "Error output"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-11-02",
       "name" : {
          "de" : "Analogsensor",
          "en" : "Analog sensor"
@@ -1772,7 +2254,17 @@
       "art" : "ignorieren"
    },
    "LOXOCEANSENSOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Eingangswert",
+               "en" : "Input Value"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-10-31",
       "name" : {
          "de" : "Sensor",
          "en" : "Sensor"
@@ -1788,7 +2280,52 @@
       "art" : "ignorieren"
    },
    "MAILBOX" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "M",
+            "text" : {
+               "de" : "EIN, wenn sich Post im Briefkasten befindet.",
+               "en" : "ON when there is mail in the mailbox."
+            }
+         },
+         {
+            "live" : "Moff",
+            "text" : {
+               "de" : "Impuls bei Post bestätigt",
+               "en" : "Pulse on mail confirmed"
+            }
+         },
+         {
+            "live" : "Mon",
+            "text" : {
+               "de" : "Impuls bei Post zugestellt",
+               "en" : "Pulse on mail received"
+            }
+         },
+         {
+            "live" : "P",
+            "text" : {
+               "de" : "EIN, wenn sich ein Paket in der Paketablage befindet.",
+               "en" : "ON when a package is in the drop box."
+            }
+         },
+         {
+            "live" : "Poff",
+            "text" : {
+               "de" : "Impuls bei Paket bestätigt",
+               "en" : "Pulse on package confirmed"
+            }
+         },
+         {
+            "live" : "Pon",
+            "text" : {
+               "de" : "Impuls bei Paket zugestellt",
+               "en" : "Pulse on package received"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-11-02",
       "name" : {
          "de" : "Post- und Paketkasten",
          "en" : "Mail and Parcel Box"
@@ -2855,7 +3392,129 @@
       }
    },
    "SAUNAVAPOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Dry",
+            "text" : {
+               "de" : "Nachtrocknungsphase",
+               "en" : "Drying phase"
+            }
+         },
+         {
+            "live" : "Ev",
+            "text" : {
+               "de" : "Analoger Ausgang 0-10V für Verdampfersteuerung.",
+               "en" : "Analog output 0-10V for Evaporator control."
+            }
+         },
+         {
+            "live" : "Evd",
+            "text" : {
+               "de" : "Digitaler Ausgang für Verdampfersteuerung.",
+               "en" : "Digital output for Evaporator control."
+            }
+         },
+         {
+            "live" : "Fan",
+            "text" : {
+               "de" : "Ausgang zur Ansteuerung des Lüfters.",
+               "en" : "Output for fan control."
+            }
+         },
+         {
+            "live" : "Ht",
+            "text" : {
+               "de" : "Gibt die Zielfeuchtigkeit aus.",
+               "en" : "Outputs the target humidity."
+            }
+         },
+         {
+            "live" : "L1",
+            "text" : {
+               "de" : "Phasenausgang (L1) für die Saunasteuerung.",
+               "en" : "Phase output (L1) for sauna control."
+            }
+         },
+         {
+            "live" : "L2",
+            "text" : {
+               "de" : "Phasenausgang (L2) für die Saunasteuerung.",
+               "en" : "Phase output (L2) for sauna control."
+            }
+         },
+         {
+            "live" : "L3",
+            "text" : {
+               "de" : "Phasenausgang (L3) für die Saunasteuerung.",
+               "en" : "Phase output (L3) for sauna control."
+            }
+         },
+         {
+            "live" : "Mode",
+            "text" : {
+               "de" : "0 = Aus / Manuell",
+               "en" : "0 = Off / Manual"
+            }
+         },
+         {
+            "live" : "On",
+            "text" : {
+               "de" : "An, solange Sauna und Trocknungsphase aktiv sind.",
+               "en" : "On as long as sauna and drying phase are active."
+            }
+         },
+         {
+            "live" : "Ready",
+            "text" : {
+               "de" : "Impuls, wenn die Zieltemperatur erreicht ist.",
+               "en" : "Pulse when target temperature is reached."
+            }
+         },
+         {
+            "live" : "So",
+            "text" : {
+               "de" : "Analoger Ausgang 0-10V für die Saunasteuerung.",
+               "en" : "Analog output 0-10V for sauna control."
+            }
+         },
+         {
+            "live" : "Ssd",
+            "text" : {
+               "de" : "Impuls, wenn die aktuelle Temperatur den im Parameter (Ssdϑ) eingestellten Wert überschreitet.",
+               "en" : "Pulse when the temperature exceeds the value set in parameter (Ssdϑ)."
+            }
+         },
+         {
+            "live" : "St",
+            "text" : {
+               "de" : "Ein wenn die Sanduhr aktiv ist.",
+               "en" : "On when sand timer is active."
+            }
+         },
+         {
+            "live" : "Stoff",
+            "text" : {
+               "de" : "Impuls, wenn die Sanduhr abgelaufen ist.",
+               "en" : "Pulse when the sand timer ends."
+            }
+         },
+         {
+            "live" : "Stt",
+            "text" : {
+               "de" : "Sanduhr Restzeit",
+               "en" : "Sand timer remaining time"
+            }
+         },
+         {
+            "live" : "ϑt",
+            "text" : {
+               "de" : "Gibt die Zieltemperatur aus.",
+               "en" : "Outputs the target temperature."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-11-02",
       "name" : {
          "de" : "Saunasteuerung Verdampfer",
          "en" : "Sauna Controller With Evaporator"
@@ -3217,6 +3876,13 @@
          "en" : "Tablet"
       }
    },
+   "TABLETDEVICE" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Wall Display 10\"",
+         "en" : "Wall Display 10\""
+      }
+   },
    "TASKCAPTION" : {
       "art" : "ignorieren"
    },
@@ -3263,14 +3929,76 @@
       }
    },
    "TPDC" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "2C",
+            "text" : {
+               "de" : "Impuls-Ausgang, ausgelöst durch einen Doppelklick mit zwei Fingern gleichzeitig auf einem verbundenen Touch Pure Display.",
+               "en" : "Pulse output triggered by a double-click with two fingers simultaneously on a connected Touch Pure Display."
+            }
+         },
+         {
+            "live" : "3C",
+            "text" : {
+               "de" : "Impuls-Ausgang, ausgelöst durch einen Dreifachklick mit zwei Fingern gleichzeitig auf einem verbundenen Touch Pure Display.",
+               "en" : "Pulse output triggered by a triple-click with two fingers simultaneously on a connected Touch Pure Display."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-10-31",
       "name" : {
          "de" : "Touch Pure Display Controller",
          "en" : "Touch Pure Display Controller"
       }
    },
    "TPFCONTROLLER" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "B",
+            "text" : {
+               "de" : "Aktiv, wenn die Raumhelligkeit über dem Schwellenwert liegt.",
+               "en" : "Active when room brightness is above the threshold."
+            }
+         },
+         {
+            "live" : "Br",
+            "text" : {
+               "de" : "Aktuelle Raumhelligkeit.",
+               "en" : "Current room brightness."
+            }
+         },
+         {
+            "live" : "BrD",
+            "text" : {
+               "de" : "Helligkeit für das Display, wenn es aktiv ist, sowie für die Status-LEDs, wenn eine LED aktiv ist. Die Helligkeit entspricht &apos;CBrB&apos;. Ist &apos;CBrB&apos; = 0, wird &apos;BrDef&apos; verwendet. Dadurch bleiben Display und LEDs auch dann sich",
+               "en" : "Brightness used for the display when the display is active, and for the status LEDs when any LED is active. Brightness equals CBrB. If CBrB is 0, BrDef is used. Ensures the display and LEDs remain visible even when the backlight is inactive."
+            }
+         },
+         {
+            "live" : "CBrB",
+            "text" : {
+               "de" : "Aktuelle Hintergrundbeleuchtungshelligkeit für verbundene Geräte. Wenn die Hintergrundbeleuchtung (Bl) aktiv ist, wird &apos;BrDef&apos; als Fallback verwendet, wenn der Wert 0 ist.",
+               "en" : "Current Backlight brightness for connected devices. When Backlight Bl is active, BrDef is used as fallback if the value is 0."
+            }
+         },
+         {
+            "live" : "L",
+            "text" : {
+               "de" : "Beleuchtung ist aktiv.",
+               "en" : "Lighting is active."
+            }
+         },
+         {
+            "live" : "P",
+            "text" : {
+               "de" : "Präsenz ist aktiv.",
+               "en" : "Presence is active."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-10-31",
       "name" : {
          "de" : "Touch Pure Flex Controller",
          "en" : "Touch Pure Flex Controller"
@@ -3290,14 +4018,38 @@
       }
    },
    "TREEACTOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-10-30",
       "name" : {
          "de" : "Aktor",
          "en" : "Actuator"
       }
    },
    "TREEASENSOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "AQ",
+            "text" : {
+               "de" : "Korrigierter Eingangswert",
+               "en" : "Corrected input value"
+            }
+         },
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Fehlerausgang",
+               "en" : "Error output"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-10-30",
       "name" : {
          "de" : "Analogsensor",
          "en" : "Analog sensor"
@@ -3307,7 +4059,17 @@
       "art" : "ignorieren"
    },
    "TREESENSOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Eingangswert",
+               "en" : "Input Value"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-10-30",
       "name" : {
          "de" : "Sensor",
          "en" : "Sensor"
@@ -3360,7 +4122,24 @@
       "art" : "ignorieren"
    },
    "VALIDATOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "E",
+            "text" : {
+               "de" : "Ausgang ist aktiv, wenn der Eingangswert ungültig oder $$B::Minimum Change Interval$$ abgelaufen ist.",
+               "en" : "Output is active when input value is not valid or $$B::Minimum Change Interval$$ timed out."
+            }
+         },
+         {
+            "live" : "V",
+            "text" : {
+               "de" : "Validierter Ausgangswert",
+               "en" : "Validated output value"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-10-31",
       "name" : {
          "de" : "Analogwertvalidierung",
          "en" : "Value Validator"
@@ -3542,8 +4321,8 @@
          {
             "live" : "Ca",
             "text" : {
-               "de" : "Laden ist erlaubt, wenn:\\n-Ec (Enable Charging) aktiv ist\\n-Ec invertiert und nicht verbunden ist\\n-Das Laden nicht über Ls oder Off deaktiviert wurde\\n-Die Ladegrenze nicht unter der minimalen Ladeleistung liegt.",
-               "en" : "Charging is allowed when:\\n-Ec (Enable Charging) is active\\n-Ec is inverted and not connected\\n-Charging is not disabled via Ls or Off\\n-Charging limit is not below minimal charging power."
+               "de" : "Laden ist erlaubt, wenn: -Ec (Enable Charging) aktiv ist -Ec invertiert und nicht verbunden ist -Das Laden nicht über Ls oder Off deaktiviert wurde -Die Ladegrenze nicht unter der minimalen Ladeleistung liegt.",
+               "en" : "Charging is allowed when: -Ec (Enable Charging) is active -Ec is inverted and not connected -Charging is not disabled via Ls or Off -Charging limit is not below minimal charging power."
             }
          },
          {
@@ -3668,8 +4447,8 @@
          {
             "live" : "Tp",
             "text" : {
-               "de" : "Ziel Ladeleistung des aktuellen Modus.\\nAusgang ist 0, wenn die Ladegrenze unter der minimalen Ladeleistung liegt oder der Ausgang Ca 0 ist.",
-               "en" : "Target charging power according to current mode.\\nOutput is 0 if charging Limit is below minimal charging power or output Ca is 0."
+               "de" : "Ziel Ladeleistung des aktuellen Modus. Ausgang ist 0, wenn die Ladegrenze unter der minimalen Ladeleistung liegt oder der Ausgang Ca 0 ist.",
+               "en" : "Target charging power according to current mode. Output is 0 if charging Limit is below minimal charging power or output Ca is 0."
             }
          },
          {

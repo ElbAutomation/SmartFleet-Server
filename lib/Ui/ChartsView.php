@@ -52,10 +52,7 @@ final class ChartsView
         if ($darfAendern) {
 
             $html .= '<div class="fm-charts-werkzeug-rechts">' . "\n";
-            $html .= '<button type="button" class="fm-charts-alle-freigaben-loeschen" '
-                . 'data-cv-alle-freigaben-loeschen hidden '
-                . 'aria-label="' . Layout::esc(\FM\Lang::t('freigabe.alle_loeschen')) . '" '
-                . 'title="' . Layout::esc(\FM\Lang::t('freigabe.alle_loeschen')) . '">' . Layout::iconTeilen() . '</button>' . "\n";
+            $html .= Layout::alleFreigabenKnopf(' data-cv-alle-freigaben-loeschen');
             $html .= '<button type="button" class="fm-btn fm-btn-sekundaer" data-ch-reihenfolge>'
                 . $t('chartview.reihenfolge_knopf') . '</button>' . "\n";
             $html .= '</div>' . "\n";
@@ -96,13 +93,8 @@ final class ChartsView
             Popup::fuss('<button type="button" class="fm-btn" data-cv="reihenfolge-speichern">' . $t('chartview.reihenfolge_speichern') . '</button>'),
             array('meldung' => Popup::meldung(' data-cv="reihenfolge-fehler"')));
 
-        $html .= Popup::loeschabfrage('fm-charts-alle-freigaben-modal', array(
-            'titel' => \FM\Lang::t('freigabe.alle_loeschen_titel'),
-            'frage' => \FM\Lang::t($alleMs ? 'loeschen.frage_alle_freigaben_standort' : 'loeschen.frage_alle_freigaben_miniserver'),
-            'folgen' => array('links' => \FM\Lang::t('loeschen.folge_links')),
-            'knopf' => \FM\Lang::t('freigabe.endgueltig_loeschen_knopf'),
-            'knopfAttr' => ' data-cv-alle-freigaben-ja',
-        ));
+        $html .= Popup::alleFreigabenAbfrage('fm-charts-alle-freigaben-modal', ' data-cv-alle-freigaben-ja',
+            $alleMs ? 'loeschen.frage_alle_freigaben_standort' : 'loeschen.frage_alle_freigaben_miniserver');
 
         $html .= '<template id="fm-charts-icon-zahnrad">' . Layout::iconZahnrad() . '</template>' . "\n";
         $html .= '</div>' . "\n";

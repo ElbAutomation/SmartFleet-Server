@@ -32,6 +32,7 @@ require_once __DIR__ . '/../lib/Ui/VaultApi.php';
 require_once __DIR__ . '/../lib/Ui/VaultPanel.php';
 require_once __DIR__ . '/../lib/Ui/ElementBanner.php';
 require_once __DIR__ . '/../lib/Ui/Geraetebox.php';
+require_once __DIR__ . '/../lib/Ui/MsTabs.php';
 require_once __DIR__ . '/../lib/Fernwartung.php';
 require_once __DIR__ . '/../lib/Ui/FernwartungPopup.php';
 require_once __DIR__ . '/../lib/Ui/GeraeteUpdateUi.php';
@@ -1116,6 +1117,8 @@ function ms_geraet_seite_rendern(
         $kontoFlash, $remoteSupportAktiv, $securityCfg, false, $elementBanner
     );
 
+    echo FM\Ui\MsTabs::html(isset($geraet['ms_tabs']) ? $geraet['ms_tabs'] : array(),
+        (string)$geraet['site_id'], (int)$geraet['msno'], $tab);
     echo '<div class="fm-card">' . "\n";
     echo '<div class="fm-card-titelzeile">' . "\n";
     echo '<div class="fm-card-title">' . FM\Ui\Layout::esc($geraet['name']) . '</div>' . "\n";
@@ -1166,6 +1169,13 @@ function ms_geraet_seite_rendern(
     echo '</div>' . "\n";
 
     $freigabeModalDa = false;
+    if (FM\Rollen::darf($user, 'administrator')
+        && ((isset($reiter['dashboards']) && $dashboardsErlaubt) || (isset($reiter['systemschema']) && $schemaErlaubt))) {
+        require_once __DIR__ . '/../lib/Ui/FreigabeModal.php';
+        echo FM\Ui\FreigabeModal::html($csrf);
+        echo '<script src="assets/freigabe.js?v=' . FM\Ui\Layout::assetVersion('freigabe.js') . '"></script>' . "\n";
+        $freigabeModalDa = true;
+    }
     foreach (array_keys($reiter) as $key) {
 
         if ($key === 'tresor' && !($tresorSichtbar && FM\Rollen::darf($user, 'betrachter_backup'))) {
@@ -1436,6 +1446,7 @@ if (!defined('FM_UI_TESTMODUS')) {
             'ort'    => (string)$geraet['site_name'],
             'geraet' => (string)$geraet['name'],
         );
+        $geraet['ms_tabs'] = FM\Ui\MsTabs::liste($pdo, (string)$geraet['site_id'], $jetzt);
         $geraet['fernwartung'] = $geraet['ist_loxberry']
             ? FM\Ui\FernwartungPopup::fuerSeite($pdo, $user, (string)$geraet['site_id'], $csrf, $jetzt, (int)$geraet['msno']) : null;
         ms_geraet_seite_rendern(

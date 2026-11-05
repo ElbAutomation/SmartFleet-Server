@@ -88,6 +88,12 @@ function h(string $s): string
     return htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 }
 
+function h_mit_links(string $s): string
+{
+    return (string)preg_replace('~https://[^\s<>"\']+[^\s<>"\'.,;:)]~',
+        '<a href="$0" target="_blank" rel="noopener">$0</a>', h($s));
+}
+
 function basis_url_vorschlag(): string
 {
     $https = ist_https();
@@ -124,12 +130,13 @@ $e = array(
     'db_name'      => post('db_name'),
     'db_user'      => post('db_user'),
     'db_pass'      => post('db_pass', false),
-    'table_prefix' => post('table_prefix') !== '' ? post('table_prefix') : 'smartfleet_',
+    'table_prefix' => post('table_prefix') !== '' ? FM\Setup::prefixNormalisieren(post('table_prefix')) : 'smartfleet_',
     'admin_mail'   => post('admin_mail'),
     'base_url'     => post('base_url') !== '' ? post('base_url') : basis_url_vorschlag(),
 
     'lizenz_art'   => post('lizenz_art') === 'frei' ? 'frei' : 'partner',
-    'frei_kennung' => post('frei_kennung'),
+
+    'frei_kennung' => FM\Setup::kennungNormalisieren(post('frei_kennung')),
     'frei_name'    => post('frei_name'),
 
     'statistik'    => $_SERVER['REQUEST_METHOD'] === 'POST' ? (post('statistik') === '1' ? '1' : '') : '1',
@@ -137,7 +144,7 @@ $e = array(
 if (!$schonInstalliert && $bereit && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (post('sperre_ok') !== '1') {
-        $fehler = FM\Setup::fehlerDerEingaben($e);
+        $fehler = array_merge(FM\Setup::fehlerDerEingaben($e), FM\Setup::fehlerDerLizenz($e, post('partner_code')));
         array_unshift($fehler, FM\Lang::t('setup.ablauf.sperre_fehlt'));
     } else {
 
@@ -213,6 +220,9 @@ button:disabled{opacity:.45}
 .fehler{background:#fdecea;border:1px solid #f3c0b8;border-radius:10px;padding:14px 18px;
         margin-bottom:18px;color:#7c2b1c}
 .fehler ul{margin:6px 0 0;padding-left:20px}
+.fm-feldfehler{font-size:13.5px;color:var(--rot);font-weight:600;margin:5px 0 0}
+.fm-feldfehler[hidden]{display:none}
+input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--rot);box-shadow:0 0 0 1px var(--rot)}
 .gut{background:#e9f6ee;border:1px solid #b9e0c8;border-radius:10px;padding:16px 20px;
      margin-bottom:18px}
 pre{background:#0f130f;color:#dfe8e0;padding:16px;border-radius:9px;overflow-x:auto;
@@ -312,7 +322,7 @@ if ($icon !== false) {
   <?php if ($fehler): ?>
     <div class="fehler">
       <strong><?= h(FM\Lang::t('setup.fehlerliste_titel')) ?></strong>
-      <ul><?php foreach ($fehler as $f): ?><li><?= h($f) ?></li><?php endforeach; ?></ul>
+      <ul><?php foreach ($fehler as $f): ?><li><?= h_mit_links($f) ?></li><?php endforeach; ?></ul>
     </div>
   <?php endif; ?>
 
@@ -347,7 +357,7 @@ if ($icon !== false) {
     </noscript>
   </div>
 
-  <form method="post" action="setup.php">
+  <form method="post" action="setup.php" id="fm-setup-form" novalidate>
     <input type="hidden" name="sperre_ok" id="fm-sperre-ok" value="">
     <div class="karte">
       <h2 style="margin-top:0"><?= h(FM\Lang::t('setup.db.titel')) ?></h2>
@@ -369,10 +379,10 @@ if ($icon !== false) {
       <input type="text" id="db_user" name="db_user" value="<?= h($e['db_user']) ?>">
 
       <label for="db_pass"><?= h(FM\Lang::t('setup.db.pass_label')) ?></label>
-      <input type="password" id="db_pass" name="db_pass" value="<?= h($e['db_pass']) ?>">
+      <input type="password" id="db_pass" name="db_pass" autocomplete="new-password" value="<?= h($e['db_pass']) ?>">
 
       <label for="table_prefix"><?= h(FM\Lang::t('setup.db.prefix_label')) ?></label>
-      <input type="text" id="table_prefix" name="table_prefix" value="<?= h($e['table_prefix']) ?>">
+      <input type="text" id="table_prefix" name="table_prefix" maxlength="32" value="<?= h($e['table_prefix']) ?>">
       <p class="hinweis"><?= h(FM\Lang::t('setup.db.prefix_hinweis')) ?></p>
     </div>
 
@@ -395,7 +405,7 @@ if ($icon !== false) {
 
       <div id="fm-frei-feld"<?= $e['lizenz_art'] === 'frei' ? '' : ' hidden' ?>>
         <label for="frei_kennung"><?= h(FM\Lang::t('setup.kennung.frei_kennung_label')) ?></label>
-        <input type="text" id="frei_kennung" name="frei_kennung"
+        <input type="text" id="frei_kennung" name="frei_kennung" maxlength="61"
                value="<?= h($e['frei_kennung']) ?>" placeholder="mustermann-elektro">
         <p class="hinweis"><?= FM\Lang::t('setup.kennung.frei_kennung_hinweis1') ?></p>
         <p class="hinweis"><?= h(FM\Lang::t('setup.kennung.frei_kennung_hinweis2')) ?></p>
@@ -457,6 +467,123 @@ if ($icon !== false) {
 
     <button type="submit" id="fm-einrichten" disabled><?= h(FM\Lang::t('setup.knopf')) ?></button>
   </form>
+
+  <script>(function () {
+    // Pruefung VOR dem Absenden: Falsche Angaben gehen gar nicht erst an den
+    // Server - sonst legte ein Versuch mit falscher Kennung schon die
+    // Tabellen an (Forumsfund 2026-10-31). Dieselben Regeln wie
+    // FM\Setup::fehlerDerEingaben()/fehlerDerLizenz(), die auf dem Server
+    // trotzdem gelten (ohne JavaScript, setup-cli). Die Meldung steht am
+    // Feld, nicht oben auf der Seite.
+    var form = document.getElementById('fm-setup-form');
+    if (!form) { return; }
+    var t = <?= json_encode(array(
+        'db_host'      => FM\Lang::t('setup.fehler.db_host'),
+        'db_port'      => FM\Lang::t('setup.fehler.db_port'),
+        'db_name'      => FM\Lang::t('setup.fehler.db_name'),
+        'db_user'      => FM\Lang::t('setup.fehler.db_user'),
+        'table_prefix' => FM\Lang::t('setup.fehler.table_prefix'),
+        'kennung_leer' => FM\Lang::t('setup.frei.kennung_fehlt'),
+        'kennung_form' => FM\Lang::t('setup.fehler.frei_kennung'),
+        'frei_name'    => FM\Lang::t('setup.frei.name_fehlt'),
+        'code_leer'    => FM\Lang::t('setup.fehler.partner_code'),
+        'code_form'    => FM\Lang::t('setup.ablauf.code_ungueltig'),
+        'admin_mail'   => FM\Lang::t('setup.fehler.admin_mail'),
+        'base_url'     => FM\Lang::t('setup.fehler.base_url'),
+    ), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    function feld(id) { return document.getElementById(id); }
+    function wert(id) { var f = feld(id); return f ? f.value.trim() : ''; }
+    function istFrei() { var r = feld('fm-lizenzart-frei'); return !!(r && r.checked); }
+
+    // Zwangsweise Form, schon beim Tippen (dieselbe Regel wie
+    // FM\Setup::kennungNormalisieren()/prefixNormalisieren()).
+    var normal = {
+      // Ein Trennzeichen am ENDE bleibt beim Tippen stehen (sonst liesse
+      // sich "a-b" nicht eingeben) und faellt beim Verlassen des Feldes weg.
+      frei_kennung: function (v) {
+        return v.toLowerCase().replace(/[^a-z0-9_.-]/g, '').replace(/([._-])[._-]+/g, '$1').replace(/^[_.-]+/, '');
+      },
+      table_prefix: function (v) { return v.toLowerCase().replace(/[^a-z0-9_]/g, ''); }
+    };
+
+    // Je Feld: Fehlertext oder ''.
+    var regeln = {
+      db_host: function () { return wert('db_host') === '' ? t.db_host : ''; },
+      db_port: function () { var v = wert('db_port'); return v !== '' && !/^[0-9]{1,5}$/.test(v) ? t.db_port : ''; },
+      db_name: function () { return wert('db_name') === '' ? t.db_name : ''; },
+      db_user: function () { return wert('db_user') === '' ? t.db_user : ''; },
+      table_prefix: function () { return /^[a-z][a-z0-9_]{0,30}_$/.test(wert('table_prefix')) ? '' : t.table_prefix; },
+      frei_kennung: function () {
+        if (!istFrei()) { return ''; }
+        var v = wert('frei_kennung');
+        if (v === '') { return t.kennung_leer; }
+        return v.length >= 2 && v.length <= 61 && /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/.test(v) ? '' : t.kennung_form;
+      },
+      frei_name: function () { return istFrei() && wert('frei_name') === '' ? t.frei_name : ''; },
+      partner_code: function () {
+        if (istFrei()) { return ''; }
+        var v = wert('partner_code');
+        if (v === '') { return t.code_leer; }
+        return v.indexOf('PM1-') === 0 ? '' : t.code_form;
+      },
+      admin_mail: function () { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(wert('admin_mail')) ? '' : t.admin_mail; },
+      base_url: function () { return /^https?:\/\//.test(wert('base_url')) ? '' : t.base_url; }
+    };
+
+    function zeigen(id, text) {
+      var f = feld(id);
+      if (!f) { return; }
+      var p = feld('fm-fehler-' + id);
+      if (!p) {
+        p = document.createElement('p');
+        p.className = 'fm-feldfehler';
+        p.id = 'fm-fehler-' + id;
+        f.insertAdjacentElement('afterend', p);
+      }
+      p.textContent = text;
+      p.hidden = text === '';
+      if (text === '') { f.removeAttribute('aria-invalid'); } else { f.setAttribute('aria-invalid', 'true'); }
+    }
+
+    Object.keys(regeln).forEach(function (id) {
+      var f = feld(id);
+      if (!f) { return; }
+      f.addEventListener('input', function () {
+        if (normal[id]) {
+          var n = normal[id](f.value);
+          if (n !== f.value) { f.value = n; }
+        }
+        // Ein angezeigter Fehler verschwindet, sobald das Feld stimmt -
+        // neue Fehler erst beim Verlassen oder Absenden, nicht beim Tippen.
+        if (f.getAttribute('aria-invalid') === 'true') { zeigen(id, regeln[id]()); }
+      });
+      f.addEventListener('blur', function () {
+        if (id === 'frei_kennung') { f.value = f.value.replace(/[_.-]+$/, ''); }
+        if (f.value.trim() !== '') { zeigen(id, regeln[id]()); }
+      });
+    });
+    // Beim Wechsel der Lizenzart gelten die Pflichtfelder der anderen Art nicht mehr.
+    ['fm-lizenzart-frei', 'fm-lizenzart-partner'].forEach(function (id) {
+      var r = feld(id);
+      if (r) { r.addEventListener('change', function () { ['frei_kennung', 'frei_name', 'partner_code'].forEach(function (k) { zeigen(k, ''); }); }); }
+    });
+
+    form.addEventListener('submit', function (ev) {
+      var erstes = null;
+      var kf = feld('frei_kennung');
+      if (kf) { kf.value = kf.value.replace(/[_.-]+$/, ''); }
+      Object.keys(regeln).forEach(function (id) {
+        var text = regeln[id]();
+        zeigen(id, text);
+        if (text !== '' && !erstes) { erstes = feld(id); }
+      });
+      if (erstes) {
+        ev.preventDefault();
+        erstes.focus();
+        erstes.scrollIntoView({block: 'center'});
+      }
+    });
+  })();</script>
 
 <?php endif; ?>
 
