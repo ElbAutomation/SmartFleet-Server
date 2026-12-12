@@ -1,9 +1,9 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
+
+// JSON-Endpunkt des Popups "Fernwartung" (assets/fernwartung.js). Die
+// Entscheidungen stehen in FM\Ui\FernwartungApi, hier nur die Verkabelung -
+// Verkabelung ueber FM\Ui\Anfrage. CSRF im Kopf X-CSRF-Token.
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
 FM\ErrorHandler::install('html');
@@ -12,6 +12,8 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
+// Kein Autoloader - jede benutzte Klasse explizit (siehe challenge.php: B64
+// braucht Challenge::erzeugen()).
 foreach (array('Config', 'Db', 'B64', 'Auth', 'Session', 'Store', 'Rollen', 'Audit', 'Challenge',
                'Events', 'Lang', 'Fernwartung', 'Nummern', 'Rpc') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
@@ -39,7 +41,7 @@ if (!defined('FM_FERNWARTUNG_API_TESTMODUS')) {
     $erg = FM\Ui\FernwartungApi::entscheiden(
         $pdo, $chk, $wer, $req['site'], $req['aktion'],
         isset($req['daten']) ? $req['daten'] : array(), $now,
-
+        // Gateway-Nummer (mehrere Gateways je Standort); fehlt sie, das erste.
         (isset($req['msno']) && is_int($req['msno']) && $req['msno'] >= 0) ? $req['msno'] : 0,
         $cfg
     );

@@ -1,9 +1,11 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Dashboards: frei zusammengestellte Kachelansichten. Diese Klasse kennt
+// weder HTTP noch Markup - Rechte und Audit liegen in FM\Ui\DashboardApi,
+// die Ausgabe in FM\Ui\DashboardListe und ui/dashboard.php.
+//
+// Aufbau der Grenzen-Methoden bewusst Wort fuer Wort nach FM\Chart: dieselbe
+// Rangfolge, dieselbe Rueckfallvorgabe, dieselbe fail-closed-Auslegung. Zwei
+// Fassungen derselben Regel wuerden auseinanderlaufen.
 declare(strict_types=1);
 
 namespace FM;
@@ -19,6 +21,11 @@ final class Dashboard
     const FELDER     = array('max_dashboards');
     const MAX_OBERGRENZE = 1000;
 
+    /**
+     * Vorgaben je Stufe; 0 = unbegrenzt. Sie gelten, wenn die signierte
+     * Matrix keinen Block "limits" fuer "dashboards" traegt, und entsprechen
+     * den Werten der Spec.
+     */
     const STANDARD = array(
         'free'       => array('max_dashboards' => 2),
         'silver'     => array('max_dashboards' => 2),
@@ -26,11 +33,13 @@ final class Dashboard
         'enterprise' => array('max_dashboards' => 0),
     );
 
+    /** Ist config.php[dashboards] gesetzt (auch als leeres array()), gewinnt es bedingungslos. */
     public static function locked(array $cfg): bool
     {
         return array_key_exists(self::CONFIG_KEY, $cfg) && is_array($cfg[self::CONFIG_KEY]);
     }
 
+    /** Alles-oder-nichts: bekannte Schluessel, ganze Zahlen im erlaubten Bereich. */
     public static function gueltigeGrenze($a): bool
     {
         if (!is_array($a)) {
@@ -62,6 +71,16 @@ final class Dashboard
         return $basis;
     }
 
+    /**
+     * Wirksame Grenze. Rangfolge: config.php (gesperrt) vor Stufenvorgabe.
+     * Unterhalb Enterprise kann config.php nur EINSCHRAENKEN - "unbegrenzt"
+     * (0) gibt es dort nicht, sonst waere die Sperre ein Freibrief.
+     *
+     * Kein Inhaber- und kein Standort-Formular, anders als bei den
+     * Chart-Grenzen (Spec 4.2): Stufe und config.php genuegen.
+     *
+     * @return array{max_dashboards: ?int, gesperrt: bool}
+     */
     public static function wirksam(
         array $cfg, string $tier, string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null
     ): array {
@@ -75,7 +94,8 @@ final class Dashboard
                 if ($tier === 'enterprise') {
                     $wert = $v;
                 } elseif ($v > 0) {
-
+                    // $basis 0 hiesse "unbegrenzt" - min(0, $v) waere dann 0
+                    // und machte aus einer Einschraenkung das Gegenteil.
                     $wert = ($wert > 0) ? min($wert, $v) : $v;
                 }
             }
@@ -88,11 +108,17 @@ final class Dashboard
 
     const NAME_MAX = 120;
 
+    /** Wie Store::neueSiteId(): Praefix plus 16 Hex-Zeichen aus dem Zufallsgenerator. */
     public static function neueId(string $praefix): string
     {
         return $praefix . ':' . bin2hex(random_bytes(8));
     }
 
+    /**
+     * Anzahl der Dashboards eines Standorts - Standort-Dashboards UND die
+     * seiner Miniserver zusammen (Nutzerentscheidung: gezaehlt wird je
+     * Standort, wie max_werte bei den Charts).
+     */
     public static function anzahl(PDO $pdo, string $siteId): int
     {
         $st = $pdo->prepare('SELECT COUNT(*) AS n FROM fm_dashboard WHERE site_id = ?');
@@ -101,6 +127,13 @@ final class Dashboard
         return $r ? (int)$r['n'] : 0;
     }
 
+    /**
+     * Dashboards EINER Ebene: $msno null = die des Standorts, sonst die
+     * dieses Geraets. Bewusst nicht beides auf einmal - der Reiter zeigt
+     * genau die Ebene, auf der er steht.
+     *
+     * @return array<int,array{id:string,name:string,msno:?int,updated_at:int,kacheln:int}>
+     */
     public static function liste(PDO $pdo, string $siteId, ?int $msno): array
     {
         if ($msno === null) {
@@ -128,6 +161,7 @@ final class Dashboard
         return $out;
     }
 
+    /** @return array{id:string,site_id:string,msno:?int,name:string,updated_at:int}|null */
     public static function lesen(PDO $pdo, string $id): ?array
     {
         $st = $pdo->prepare('SELECT id, site_id, msno, name, created_at, updated_at, created_by'
@@ -148,6 +182,7 @@ final class Dashboard
         );
     }
 
+    /** Getrimmt, nicht leer, hoechstens NAME_MAX Zeichen - mb_strlen, damit Umlaute einfach zaehlen. */
     private static function nameGueltig(string $name): ?string
     {
         $n = trim($name);
@@ -157,6 +192,14 @@ final class Dashboard
         return $n;
     }
 
+    /**
+     * $max null = unbegrenzt. Die Zaehlung sitzt VOR dem Insert und ist
+     * nicht sperrend: zwei gleichzeitige Anlagen koennen die Grenze knapp
+     * ueberschreiten. Als geringfuegig eingestuft, dieselbe Abwaegung wie
+     * bei Chart::auswahlAendern().
+     *
+     * @return array{ok:bool,code:string,id:string}
+     */
     public static function anlegen(
         PDO $pdo, string $siteId, ?int $msno, string $name, ?int $userId, int $now, ?int $max
     ): array {
@@ -174,6 +217,14 @@ final class Dashboard
         return array('ok' => true, 'code' => '', 'id' => $id);
     }
 
+    /**
+     * Entschieden wird an der EXISTENZ des Dashboards, nicht an rowCount():
+     * ohne MYSQL_ATTR_FOUND_ROWS (Db::connect() setzt es nicht) zaehlt MySQL
+     * die GEAENDERTEN Zeilen. Wer ein Dashboard auf seinen bisherigen Namen
+     * umbenennt, in derselben Sekunde wie die letzte Aenderung, aendert
+     * nichts - rowCount() waere 0, und das Popup meldete einen Namensfehler
+     * fuer einen voellig gueltigen Namen.
+     */
     public static function umbenennen(PDO $pdo, string $id, string $name, int $now): bool
     {
         $n = self::nameGueltig($name);
@@ -188,6 +239,18 @@ final class Dashboard
         return true;
     }
 
+    /**
+     * Loescht Kacheln, Dashboard UND eine etwaige oeffentliche Freigabe.
+     *
+     * Ohne die Freigabezeile bliebe eine Zeile zurueck, die FreigabeApi
+     * ueber 'lesen'/'loeschen' mit "unbekannt" beantwortet (das Dashboard
+     * gibt es ja nicht mehr) - sie waere einzeln nicht mehr loeschbar und
+     * verfiele bei unbegrenzter Gueltigkeit nie. Kein Sicherheitsproblem
+     * (share.php antwortet 'nicht_gefunden'), aber Muell ohne Weg hinaus.
+     *
+     * msno 0 und art 'dash': dieselben Werte, unter denen FreigabeApi die
+     * Zeile anlegt - eine Freigabe gehoert dem Dashboard, nicht einem Geraet.
+     */
     public static function loeschen(PDO $pdo, string $id): bool
     {
         $dash = self::lesen($pdo, $id);
@@ -205,14 +268,24 @@ final class Dashboard
     const MAX_KACHELN = 60;
     const ZIEL_MAX    = 190;
 
+    /** Je Art die kleinste sinnvolle Groesse - darunter ist die Kachel nicht mehr lesbar. */
     const MIN_GROESSE = array(
         'wert' => array(2, 2), 'system' => array(2, 2), 'gauge' => array(1, 1), 'zustand' => array(2, 2),
     );
-
+    /** Groesse einer frisch hinzugefuegten Kachel. */
     const VORGABE_GROESSE = array(
         'wert' => array(4, 3), 'system' => array(4, 3), 'gauge' => array(2, 2), 'zustand' => array(3, 3),
     );
 
+    /**
+     * Eine Kachel ist gueltig, wenn Art, Ziel, Raster, Stufe und Zoom
+     * stimmen. $dashMsno ist die Ebene des Dashboards: null = Standort
+     * (jede msno erlaubt), sonst muss die Kachel genau dieses Geraet meinen.
+     *
+     * stufe und zoom sind KATALOGSCHLUESSEL, nie Zahlen aus dem Request -
+     * dasselbe Muster wie Ui\Site::stummDauer(). Sonst waere
+     * zoom=99999999999 der Weg um jede Grenze herum.
+     */
     public static function kachelGueltig(array $k, ?int $dashMsno): bool
     {
         foreach (array('art', 'ziel', 'stufe') as $f) {
@@ -228,7 +301,8 @@ final class Dashboard
         if (!in_array($k['art'], self::ARTEN, true)) {
             return false;
         }
-
+        // 'zustand' meint das Geraet als Ganzes - msno genuegt, ein
+        // gefuelltes ziel waere ein stiller Widerspruch.
         if ($k['art'] === 'zustand') {
             if ($k['ziel'] !== '') {
                 return false;
@@ -259,6 +333,7 @@ final class Dashboard
         return true;
     }
 
+    /** @return array<int,array> Kacheln eines Dashboards, in Rasterreihenfolge. */
     public static function kacheln(PDO $pdo, string $id): array
     {
         $st = $pdo->prepare('SELECT id, dashboard_id, site_id, art, msno, ziel, x, y, w, h, stufe, zoom'
@@ -276,6 +351,15 @@ final class Dashboard
         return $out;
     }
 
+    /**
+     * Schreibt die VOLLSTAENDIGE Kachelliste eines Dashboards - Zusammen-
+     * setzung, Lage und Groesse in einem Schritt, wie das Reihenfolge-Popup
+     * der Charts. Eine einzige unstimmige Kachel lehnt die GANZE Liste ab;
+     * ein halb gespeichertes Layout waere schlimmer als ein abgelehntes.
+     *
+     * @param array $dash Zeile aus lesen() - liefert id, site_id und msno.
+     * @return array{ok:bool,code:string}
+     */
     public static function kachelnSpeichern(PDO $pdo, array $dash, array $kacheln, int $now): array
     {
         if (count($kacheln) > self::MAX_KACHELN) {

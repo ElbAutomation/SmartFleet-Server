@@ -1,9 +1,13 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Reiter "Alarmmanagement" (Standort, Miniserver, LoxBerry): das Geruest aus
+// Werkzeugleiste, Filter, Tabelle, Regel-Popup und Loeschabfrage, dazu der
+// Block "Alarmmanagement" in den Standort-Einstellungen. Die Zeilen und alle
+// Dropdowns fuellt alarme.js ueber ui/alarm-api.php - Muster DashboardListe.
+//
+// Das Popup folgt Variante 1 der abgestimmten Entwuerfe (Artefakt
+// "Alarmregel-Popup"): drei anklickbare Karten Quelle -> Bedingung -> Alarm,
+// darunter nur der Bereich der gewaehlten Karte. Damit passt die feste
+// Kartenhoehe von selbst (Popup-Regeln: feste Hoehe statt springender Groesse).
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -15,7 +19,7 @@ require_once __DIR__ . '/../AlarmLogik.php';
 
 final class AlarmReiter
 {
-
+    /** Texte, die alarme.js zur Laufzeit braucht (Schluessel ohne "alarm."). */
     const TEXTE = array(
         'neu_titel', 'bearbeiten_titel', 'duplizieren_titel', 'kopie',
         'bearbeiten', 'duplizieren', 'loeschen', 'aktiv_schalten',
@@ -48,17 +52,20 @@ final class AlarmReiter
         return $json === false ? '{}' : $json;
     }
 
+    /** Fadenkreuz - Quelle. */
     public static function iconQuelle(): string
     {
         return Layout::aktionIconSvg('<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2"/>'
             . '<path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>');
     }
 
+    /** Blitz - Bedingung. */
     public static function iconBedingung(): string
     {
         return Layout::aktionIconSvg('<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>');
     }
 
+    /** Glocke - Alarm. */
     public static function iconGlocke(): string
     {
         return Layout::aktionIconSvg('<path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>');
@@ -85,6 +92,15 @@ final class AlarmReiter
         return Layout::aktionIconSvg('<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>');
     }
 
+    /**
+     * Der Reiter. $msno === null ist die Standort-Ebene, 0 der LoxBerry -
+     * data-msno ist deshalb LEER bzw. "0", nie eine Wahrheitspruefung.
+     */
+    /**
+     * $werkzeug: zusaetzliches HTML rechts in der Werkzeugzeile, vor
+     * "Alarm anlegen" - auf der Standortseite die Stummschaltung (Zustand
+     * und Button), die fuer alle Regeln des Standorts gilt.
+     */
     public static function rendern(string $siteId, ?int $msno, string $csrf, bool $darfAendern, string $werkzeug = ''): string
     {
         $t = function (string $k): string { return Layout::esc(\FM\Lang::t($k)); };
@@ -96,6 +112,7 @@ final class AlarmReiter
             . ' data-edit="' . ($darfAendern ? '1' : '0') . '"'
             . ' data-texte="' . Layout::esc(self::texteJson()) . '">' . "\n";
 
+        // Meldung ganz oben, mit Schliessen-Kreuz (alarme.js, bannerSetzen()).
         $html .= '<div class="fm-alarm-meldung" data-al="meldung" hidden></div>' . "\n";
 
         $html .= '<div class="fm-charts-werkzeug">' . "\n";
@@ -109,6 +126,8 @@ final class AlarmReiter
         $html .= '</div>' . "\n";
         $html .= '<p class="fm-form-help fm-alarm-grenze" data-al="grenze" hidden></p>' . "\n";
 
+        // Filterleiste - initFilter() in fm.js liest die Zeilen erst beim
+        // Anwenden, filtert also auch die im Browser gebauten.
         $html .= '<div class="fm-filter-block" data-filter-target="alarme-tabelle">' . "\n";
         $html .= '<div class="fm-form-row fm-filter-zeile">' . "\n";
         $html .= Meldungen::filterAuswahl('schweregrad', \FM\Lang::t('alarm.spalte_schweregrad'), array(
@@ -141,7 +160,8 @@ final class AlarmReiter
         $html .= '<th>' . $t('alarm.spalte_empfaenger') . '</th>';
         $html .= '<th>' . $t('alarm.spalte_aktiv') . '</th>';
         $html .= '<th data-nosort></th>';
-
+        // Ohne Regeln eine Zeile im Tabellenkoerper wie bei Standorten,
+        // Miniservern und Gateways (alarme.js), kein Absatz ueber dem Kopf.
         $html .= '</tr></thead><tbody data-al="tbody" data-leer="' . $t('alarm.keine') . '"></tbody></table></div>' . "\n";
 
         if ($darfAendern) {
@@ -153,6 +173,7 @@ final class AlarmReiter
         return $html;
     }
 
+    /** Symbole fuer die im Browser gebauten Zeilen und Empfaenger. */
     private static function templates(): string
     {
         $html = '';
@@ -166,12 +187,14 @@ final class AlarmReiter
         return $html;
     }
 
+    /** Eine Formularzeile Beschriftung + Feld. */
     private static function zeile(string $label, string $feld, string $attr = ''): string
     {
         return '<label class="fm-form-label"' . $attr . '><span class="fm-form-label-text">' . $label . '</span>'
             . '<span class="fm-form-control">' . $feld . '</span></label>' . "\n";
     }
 
+    /** Regel-Popup und Loeschabfrage - nur fuer den, der aendern darf. */
     private static function popups(callable $t): string
     {
         $html  = '<div class="fm-modal-overlay" id="fm-alarm-regel-modal" hidden>' . "\n";
@@ -180,6 +203,7 @@ final class AlarmReiter
         $html .= '<h3 class="fm-modal-titel" data-al="popup-titel"></h3>' . "\n";
         $html .= '<div class="fm-alarm-meldung" data-al="popup-meldung" hidden></div>' . "\n";
 
+        // Kopf: Titel, Beschreibung, Aktiv
         $html .= '<div class="fm-alarm-kopf">' . "\n";
         $html .= '<label class="fm-alarm-feld-oben"><span>' . $t('alarm.feld_titel') . ' ' . Popup::pflicht() . '</span>'
             . '<input type="text" id="fm-al-titel" maxlength="190"></label>' . "\n";
@@ -189,6 +213,7 @@ final class AlarmReiter
             . '<span class="fm-switch-track"></span></label><span class="fm-switch-label">' . $t('alarm.spalte_aktiv') . '</span></div>' . "\n";
         $html .= '</div>' . "\n";
 
+        // Kette
         $html .= '<div class="fm-pop-kette">' . "\n";
         foreach (array(
             'quelle' => array(self::iconQuelle(), 'alarm.karte_quelle'),
@@ -201,6 +226,7 @@ final class AlarmReiter
         }
         $html .= '</div>' . "\n";
 
+        // Bereich Quelle
         $html .= '<div class="fm-alarm-bereich" data-al-bereich="quelle"><div class="fm-form-row">' . "\n";
         $html .= self::zeile($t('alarm.feld_geraet'), '<select id="fm-al-geraet"></select>');
         $html .= self::zeile($t('alarm.feld_quelle'), '<select id="fm-al-quelle"></select>');
@@ -208,6 +234,7 @@ final class AlarmReiter
         $html .= '<p class="fm-form-help" data-al="wert-hilfe" hidden></p>' . "\n";
         $html .= '</div></div>' . "\n";
 
+        // Bereich Bedingung
         $html .= '<div class="fm-alarm-bereich" data-al-bereich="bedingung" hidden><div class="fm-form-row">' . "\n";
         $html .= self::zeile($t('alarm.feld_ausloesen'),
             '<span class="fm-alarm-ausloesen"><select id="fm-al-operator" class="fm-alarm-operator"></select>'
@@ -217,6 +244,7 @@ final class AlarmReiter
         $html .= self::zeile($t('alarm.feld_dauer'), '<select id="fm-al-dauer"></select>', ' data-al-zeile="dauer"');
         $html .= '</div></div>' . "\n";
 
+        // Bereich Alarm
         $html .= '<div class="fm-alarm-bereich" data-al-bereich="alarm" hidden><div class="fm-form-row">' . "\n";
         $sev = '';
         foreach (\FM\AlarmLogik::SCHWEREGRADE as $g) {
@@ -232,12 +260,15 @@ final class AlarmReiter
             . '<input type="text" id="fm-al-suche" autocomplete="off" placeholder="' . $t('alarm.suche_empfaenger') . '">'
             . '<div class="fm-nb-standort-vorschlaege" data-al="vorschlaege" hidden></div>'
             . '</span></label>' . "\n";
-
+        // Meldeverhalten (Erinnern, Erholung melden, Ruhezeit) gehoert zum
+        // Alarm, nicht zur Bedingung: es aendert nicht, ob ein Alarm besteht,
+        // sondern nur, welche Mails dazu verschickt werden.
         $html .= self::zeile($t('alarm.feld_erinnern'), '<select id="fm-al-erinnern"></select>');
         $html .= '<div class="fm-form-label" data-al-zeile="erholung"><span class="fm-form-label-text">' . $t('alarm.feld_erholung') . '</span>'
             . '<span class="fm-form-control"><label class="fm-switch"><input type="checkbox" id="fm-al-erholung">'
             . '<span class="fm-switch-track"></span></label></span></div>' . "\n";
-
+        // Nur ohne Erholungsmail sinnvoll - alarme.js blendet die Zeile aus,
+        // solange "Erholung melden" an ist.
         $html .= self::zeile($t('alarm.feld_ruhe'), '<select id="fm-al-ruhe"></select>', ' data-al-zeile="ruhe"');
         $html .= '</div></div>' . "\n";
 
@@ -246,6 +277,7 @@ final class AlarmReiter
         $html .= '</div>' . "\n";
         $html .= '</div>' . "\n";
 
+        // Loeschabfrage (Vorlage E)
         $html .= Popup::loeschabfrage('fm-alarm-loeschen-modal', array(
             'titel' => \FM\Lang::t('alarm.loeschen_titel'),
             'frage' => \FM\Lang::t('loeschen.frage_regel'),
@@ -256,6 +288,13 @@ final class AlarmReiter
         return $html;
     }
 
+    /**
+     * Block "Alarmmanagement" im Reiter Einstellungen des Standorts:
+     * Standortvorgaben fuer Mindestdauer und Erinnerung. Ohne Recht eine
+     * Nur-Lese-Tabelle wie "Meldungsaufbewahrung".
+     *
+     * @param array{dauer_s:int, erinnern_s:int} $vorgaben
+     */
     public static function vorgabenBlock(string $siteId, string $csrf, bool $darfAendern, array $vorgaben): string
     {
         $t = function (string $k): string { return Layout::esc(\FM\Lang::t($k)); };

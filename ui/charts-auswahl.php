@@ -1,9 +1,11 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Auswahl der Chart-Werte: duenne HTTP-Verkabelung um
+// FM\Ui\ChartsApi::entscheiden(). Die gesamte Rechte-, Lizenz- und
+// Audit-Logik steht dort; hier nur Sitzung laden, CSRF pruefen, JSON lesen,
+// Status zuordnen, JSON senden.
+//
+// Aufruf: POST, Rumpf JSON {site, aktion, daten}, Header X-CSRF-Token.
+// Antwort: JSON {ok, code, data}.
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
@@ -13,6 +15,9 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
+// ACHTUNG: kein Autoloader - jede benutzte Klasse wird ausdruecklich
+// geladen (siehe challenge.php: Unit-Testlaeufer laden ohnehin alles, ein
+// fehlender Eintrag faellt erst beim ersten echten Aufruf auf).
 foreach (array('Config', 'Db', 'B64', 'Ed', 'Auth', 'Session', 'Store', 'Rollen', 'Lizenz', 'Audit', 'Lang', 'BackupStore', 'Elementkatalog', 'ChartProjekt', 'Chart', 'ChartKatalog', 'ChartNamen') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
@@ -42,6 +47,7 @@ if (!defined('FM_CHARTS_TESTMODUS')) {
         null, null, null, $cfg, FM\Lang::aktuell()
     );
 
+    // unbekannt und berechtigung sind nach aussen nicht zu unterscheiden (404).
     $status = 200;
     if (!$erg['ok']) {
         switch ($erg['code']) {

@@ -1,9 +1,9 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Aktionen fuer eigene Projektdateien: Loeschen/Umbenennen/Entsperren/
+// Zurueckziehen/Als-Kopie-speichern. POST+Redirect wie ui/action.php,
+// dieselbe Reihenfolge: Sitzung, CSRF, Zeile/Standort bekannt, Eingabe,
+// Audit VOR der Rollenpruefung, Rolle, Wirkung. Siehe docs/superpowers/
+// specs/2026-09-12-projekt-custom-dateien-design.md Abschnitt 5.
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
@@ -48,6 +48,12 @@ function projekt_custom_loeschen_entscheiden(
     return array('ok' => true, 'code' => '');
 }
 
+/**
+ * Umbenennen UND die freie Bemerkung setzen (Nutzerwunsch 2026-09-13: "es
+ * braucht noch eine Bemerkungsspalte ... über das Editieren Button mit
+ * editierbar") - eine Aktion statt zwei, weil beide Felder im selben Popup
+ * stehen und derselbe Klick sie abschickt.
+ */
 function projekt_custom_umbenennen_entscheiden(
     PDO $pdo, array $chk, string $csrfSoll, string $csrfIst, array $wer, string $siteId, string $id,
     string $neuerName, string $bemerkung, int $now
@@ -65,6 +71,8 @@ function projekt_custom_umbenennen_entscheiden(
     if ($sauber === '') { return $nein('name_ungueltig'); }
     $sauber = mb_substr($sauber, 0, 190, 'UTF-8');
 
+    // Bemerkung: Zeilenumbrueche (\n) bleiben erlaubt (Textarea, mehrzeilig),
+    // nur \r und die uebrigen Steuerzeichen raus - anders als beim Namen.
     $bemerkungOhneSteuerzeichen = preg_replace('/[\x00-\x09\x0B\x0C\x0E-\x1F\x7F]/u', '', $bemerkung);
     $bemerkungSauber = trim((string)$bemerkungOhneSteuerzeichen);
     $bemerkungSauber = $bemerkungSauber === '' ? null : mb_substr($bemerkungSauber, 0, 2000, 'UTF-8');
@@ -112,6 +120,8 @@ function projekt_custom_zurueckziehen_entscheiden(
     FM\Audit::log($pdo, $wer, 'projekt_custom_zurueckziehen', $siteId, (string)$zeile['anzeigename'], $now);
     if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) { return $nein('berechtigung'); }
 
+    // Nur der sperrende Nutzer SELBST - anders als entsperren() (Inhaber
+    // fuer jeden) ist das hier an die Identitaet gebunden (Spec Abschnitt 5).
     $eigeneId = isset($wer['id']) && is_numeric($wer['id']) ? (int)$wer['id'] : -1;
     if ($zeile['ausgecheckt_von'] === null || (int)$zeile['ausgecheckt_von'] !== $eigeneId) {
         return $nein('nicht_eigene_sperre');
@@ -142,7 +152,7 @@ function projekt_custom_kopie_entscheiden(
 
     FM\Audit::log($pdo, $wer, 'projekt_custom_kopie', $siteId, (string)$original['dateiname'], $now);
     if (!FM\Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) { return $nein('berechtigung'); }
-
+    // Eigene Projektdateien nur mit Tresor (Spec 2026-10-20, Abschnitt 7).
     if (!FM\ProjektAblage::tresorAktiv($pdo, $siteId)) { return $nein('kein_tresor'); }
 
     $neuerName = $bs->neuerProjektCustomName($siteId, $msno);
@@ -151,12 +161,13 @@ function projekt_custom_kopie_entscheiden(
     $offen = FM\ProjektAblage::schluessel($original['schluessel_offen'] ?? null);
     $versiegelt = isset($original['schluessel_tresor']) && $original['schluessel_tresor'] !== null && $original['schluessel_tresor'] !== '';
     if ($quelle['zustand'] === 'klartext') {
-
+        // Altbestand: beim Kopieren verschluesseln, neuer Schluessel.
         $k = FM\Chiffrat::neuerSchluessel();
         $siegel = FM\ProjektAblage::versiegeln($pdo, $siteId, $k);
         if ($siegel === null || !FM\Chiffrat::ausKlartext($quelle['datei'], $zielPfad, $k)) { return $nein('store'); }
     } elseif ($versiegelt) {
-
+        // Chiffretext kopieren und das Siegel mitnehmen - die Datei-ID im Kopf
+        // reist mit, die Segmente bleiben gueltig, ein Passwort braucht es nicht.
         if (!copy($quelle['datei'], $zielPfad)) { return $nein('store'); }
         $siegel = array((string)$original['schluessel_tresor'], (int)$original['key_version']);
     } elseif ($offen !== null) {
@@ -166,6 +177,8 @@ function projekt_custom_kopie_entscheiden(
         return $nein('unbekannt');
     }
 
+    // Zeit im Namen in der Ortszeit des Browsers (tz_min, fm.js), sonst
+    // stand dort UTC; ausserhalb von +-14 h gilt UTC.
     $tzMin = ($tzMin >= -840 && $tzMin <= 840) ? $tzMin : 0;
     $anzeigename = 'Kopie_' . gmdate('Ymd-His', $now + $tzMin * 60) . '.Loxone';
     $id = bin2hex(random_bytes(16));
@@ -252,6 +265,8 @@ if (!defined('FM_PROJEKT_CUSTOM_TESTMODUS')) {
             break;
     }
 
+    // Ergebnis ueber den Sitzungs-Flash wie action.php - miniserver.php
+    // liest ?msg= nicht mehr, das Banner blieb sonst immer aus.
     $msgCode = ($r['code'] !== '' ? $r['code'] : $erfolgCode);
     FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msgCode));
     header('Location: miniserver.php?' . http_build_query(array(

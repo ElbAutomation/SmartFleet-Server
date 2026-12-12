@@ -1,17 +1,35 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
 namespace FM;
 
 use PDO;
 
+/**
+ * Chartwerte abgeschlossener Tage als Block je Reihe, Stufe und Tag
+ * (fm_chart_block, Migration 079; Serveroptimierung Stufe 4).
+ *
+ * Kodierung je Slot (288 bei 5 Minuten, 24 bei einer Stunde):
+ *   0x00                         kein Wert
+ *   0x01 + f64                   ein Wert (n = 1, vsum = vmax)
+ *   0x02 + f64 vsum + f64 vmax + u32 n
+ * Die Werte bleiben volle Doubles - verdichtet wird nichts, nur anders
+ * abgelegt. Mit zlib gepackt (format 2), sonst roh (format 1).
+ *
+ * Heiss bleiben der laufende und der letzte Tag als Zeilen in fm_chart_data:
+ * Eingang, Verdichtung und die Anzeige der letzten Stunden laufen dort wie
+ * bisher. archivieren() packt aeltere Tage; ein spaeter Wert fuer einen schon
+ * gepackten Tag landet zuerst wieder als Zeile und wird beim naechsten Lauf in
+ * den Block eingerechnet (Summe, Maximum, Anzahl - wie ON DUPLICATE KEY).
+ */
 final class ChartBlock
 {
-
+    /**
+     * Fehlt fm_chart_block noch (Code schon da, Migration 079 laeuft erst beim
+     * naechsten Oeffnen der Einstellungen), ist das kein Fehler: dann gibt es
+     * eben noch keine Bloecke - Anzeige und Hintergrundarbeit laufen weiter
+     * wie vorher, nur aus den Zeilen. Befund auf testapp 2026-10-26.
+     */
     private static function tabelleFehlt(\PDOException $e): bool
     {
         return (string)$e->getCode() === '42S02';
@@ -21,6 +39,7 @@ final class ChartBlock
     const FORMAT_GZ  = 2;
     const TAG = 86400;
 
+    /** @param array<int,array{0:float,1:float,2:int}> $slots Slot => [vsum, vmax, n] */
     public static function kodieren(array $slots, int $step): array
     {
         $anzahl = intdiv(self::TAG, $step);
@@ -46,6 +65,7 @@ final class ChartBlock
         return array(self::FORMAT_ROH, $roh);
     }
 
+    /** @return array<int,array{0:float,1:float,2:int}> Slot => [vsum, vmax, n] */
     public static function dekodieren(int $format, string $daten, int $step): array
     {
         if ($format === self::FORMAT_GZ) {
@@ -79,6 +99,13 @@ final class ChartBlock
         return $slots;
     }
 
+    /**
+     * Packt Tage vor gestern (UTC) in Bloecke, aelteste zuerst, bis $deadline.
+     * 5-Minuten-Zeilen erst, wenn sie verdichtet sind (sonst fehlten sie in der
+     * Stunde). Eine Reihe und ein Tag je Transaktion.
+     *
+     * @return array{bloecke:int, zeilen:int, done:bool}
+     */
     public static function archivieren(PDO $pdo, int $now, float $deadline): array
     {
         try {
@@ -101,7 +128,7 @@ final class ChartBlock
             . 'ON DUPLICATE KEY UPDATE format = VALUES(format), daten = VALUES(daten)');
         $loesch = $pdo->prepare('DELETE FROM fm_chart_data WHERE site_id = ? AND msno = ? AND skey = ? '
             . 'AND step = ? AND verdichtet = ? AND bucket >= ? AND bucket < ?');
-
+        // 5-Minuten-Zeilen sind nach der Verdichtung markiert, Stundenzeilen nie.
         $stufen = array(Chart::STEP_DETAIL => 1, Chart::STEP_STUNDE => 0);
         $offen = true;
         while ($offen && microtime(true) < $deadline) {
@@ -151,6 +178,11 @@ final class ChartBlock
         return array('bloecke' => $bloecke, 'zeilen' => $zeilen, 'done' => !$offen);
     }
 
+    /**
+     * Punkte aus Bloecken fuer mehrere Reihen eines Miniservers im Fenster
+     * [$von, $bis]. @param string[] $skeys
+     * @return array<string,array<int,array{0:float,1:float,2:int}>> skey => bucket => [vsum, vmax, n]
+     */
     public static function lesen(PDO $pdo, string $siteId, int $msno, array $skeys, int $step, int $von, int $bis): array
     {
         $aus = array();
@@ -158,7 +190,7 @@ final class ChartBlock
             return $aus;
         }
         try {
-
+            // prepare mit im try: ohne Emulation meldet schon prepare() die fehlende Tabelle.
             $st = $pdo->prepare('SELECT skey, tag, format, daten FROM fm_chart_block WHERE site_id = ? AND msno = ? AND step = ? '
                 . 'AND tag >= ? AND tag <= ? AND skey IN (' . implode(',', array_fill(0, count($skeys), '?')) . ') ORDER BY tag ASC');
             $st->execute(array_merge(array($siteId, $msno, $step, $von - ($von % self::TAG), $bis), array_values($skeys)));
@@ -180,6 +212,7 @@ final class ChartBlock
         return $aus;
     }
 
+    /** Bloecke, die ganz vor $grenze liegen, loeschen. @return int geloeschte Bloecke */
     public static function prune(PDO $pdo, string $siteId, int $step, int $grenze, int $limit): int
     {
         try {

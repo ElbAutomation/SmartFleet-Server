@@ -1,3 +1,14 @@
+// Tab der Fernwartung eines SmartFleet-Gateways (Spec
+// 2026-10-11-esp32-p4b-fernwartung, 15). Ablauf:
+//   1. Aufbau: zustand abfragen (zaehlt als Zuschauer), Schritte zeigen.
+//   2. Sitzung offen: index.html und app.js des Geraets holen (web.dateien,
+//      web.datei; was im localStorage unter dem SHA-256 liegt, nicht neu),
+//      daraus ein Dokument bauen und im iframe (sandbox="allow-scripts",
+//      ohne allow-same-origin, eigene CSP) im Vollbild zeigen.
+//   3. Die Seite spricht nur per postMessage mit diesem Tab; die Bruecke
+//      (fm-fernbruecke.js) stellt die Aufrufe. Passwoerter verschluesselt
+//      dieser Tab mit K (vom Popup, im sessionStorage).
+//   4. Ende: beendet, Neustart, Netzaenderung (Ergebnis aus netzstand).
 (function () {
   'use strict';
 
@@ -14,13 +25,13 @@
 
   var K_SCHLUESSEL = 'fm-fw-k:' + site + ':' + msno;
   var DATEI_SCHLUESSEL = 'fm-gw-datei:';
-  var AUFBAU_MAX_S = 45;
+  var AUFBAU_MAX_S = 45;          // so lange gilt "aus" nach dem Laden noch als "Popup schickt gerade ab"
   var NETZ_WARTE_S = 480;
-  var phase = 'aufbau';
+  var phase = 'aufbau';           // aufbau | laden | offen | ende
   var zustand = null, versatz = 0, start = Date.now();
   var sitzung = 0, endet = '', netz = null;
-  var liste = {};
-  var neuesPw = '';
+  var liste = {};                 // Dateien des Geraets aus web.dateien
+  var neuesPw = '';               // neues Fernwartungs-Passwort, nur im Speicher, zum Kopieren nach dem Ende
   var frame = q('[data-fs-geraet]');
   var timer = null;
 
@@ -30,7 +41,8 @@
   function dauer(s) { s = Math.max(0, s); return Math.floor(s / 60) + ':' + zwei(s % 60); }
 
   function api(aktion, daten) {
-
+    // Netzfehler bleibt eine Ablehnung, eine Antwort ohne JSON zeigt ihren
+    // HTTP-Status als Code.
     return FMApi.post('fernwartung-api.php', { site: site, msno: msno, aktion: aktion, daten: daten || {} },
       w.getAttribute('data-fs-csrf') || '').then(function (j) {
       if (!j.ohneAntwort) { return j; }
@@ -45,19 +57,23 @@
     if (typeof z.jetzt === 'number') { versatz = z.jetzt - Math.floor(Date.now() / 1000); }
   }
 
+  // ---------------------------------------------------------------- K
+
   function kLesen() {
     try { var b = sessionStorage.getItem(K_SCHLUESSEL); return b ? Uint8Array.from(atob(b), function (c) { return c.charCodeAt(0); }) : null; } catch (x) { return null; }
   }
   window.addEventListener('message', function (e) {
     var d = e.data || {};
-
+    // K nur vom Popup derselben Partner-UI, das diesen Tab geoeffnet hat
     if (d.fm === 'k' && e.origin === location.origin && e.source === window.opener && d.site === site && d.msno === msno && typeof d.k === 'string') {
-      try { sessionStorage.setItem(K_SCHLUESSEL, d.k); } catch (x) {  }
+      try { sessionStorage.setItem(K_SCHLUESSEL, d.k); } catch (x) { /* ohne Speicher: Passwoerter gehen dann nicht */ }
     }
   });
   function kBitten() {
-    try { if (window.opener && !window.opener.closed) { window.opener.postMessage({ fm: 'k-bitte', site: site, msno: msno }, location.origin); } } catch (x) {  }
+    try { if (window.opener && !window.opener.closed) { window.opener.postMessage({ fm: 'k-bitte', site: site, msno: msno }, location.origin); } } catch (x) { /* Opener weg */ }
   }
+
+  // ------------------------------------------------------------ Bruecke
 
   var bruecke = window.FMFernBruecke.neu({
     aufruf: function (methode, params) {
@@ -78,12 +94,14 @@
   function an(o) { if (frame && frame.contentWindow) { frame.contentWindow.postMessage(o, '*'); } }
 
   window.addEventListener('message', function (e) {
-    if (!frame || e.source !== frame.contentWindow) { return; }
+    if (!frame || e.source !== frame.contentWindow) { return; }   // nur die eigene Seite
     var d = e.data || {};
     var antwort = function (wert) { an({ fm: 'antwort', n: d.n, wert: wert }); };
     if (d.fm === 'api' && typeof d.pfad === 'string') {
       bruecke.web(d.post ? 'POST' : 'GET', d.pfad, d.rumpf).then(function (r) {
-
+        // Status 0 heisst fuer die Seite "Antwort verloren, laeuft vielleicht
+        // doch" - nur bei Zeitgrenze und Netzfehler. Eine Ablehnung durch
+        // Server oder Geraet ist sicher: 502 (sonst blieb "Netz pruefen" leer).
         var verloren = r.fehler === 'fern_zeit' || r.fehler === 'netz';
         antwort(r.fehler ? { ok: false, fehler: r.fehler, _status: verloren ? 0 : 502 } : Object.assign({}, r.j || {}, { _status: r.s }));
       });
@@ -95,7 +113,7 @@
     } else if (d.fm === 'skript' && typeof d.name === 'string') {
       skriptText(d.name).then(function (t) { antwort({ text: t }); }, function () { antwort({}); });
     } else if (d.fm === 'endet' && d.grund === 'passwort') {
-      neuesPw = typeof d.pw === 'string' ? d.pw : '';
+      neuesPw = typeof d.pw === 'string' ? d.pw : '';   // die Sitzung endet erst nach der Ableitung
     } else if (d.fm === 'endet') {
       endet = d.grund === 'netz' ? 'netz' : 'neustart';
       if (endet === 'netz') { netz = { seit: jetzt() - 5, ergebnis: null }; }
@@ -107,6 +125,8 @@
     }
   });
 
+  // Firmwarepaket zum Server (Spec 16.3): Stuecke von 512 KB, der Server prueft
+  // beim letzten Stueck; das Gateway holt es danach mit POST update {paket} ab.
   var PAKET_STUECK = 524288, PAKET_MAX = 6295552;
   function b64Blob(blob) {
     return blob.arrayBuffer().then(function (buf) {
@@ -134,6 +154,10 @@
     }).catch(function () { return { ok: false, fehler: 'netz' }; });
   }
 
+  // --------------------------------------------------- Seite des Geraets
+
+  // Skripte fuer das Fernwartungs-Passwort: die Sandbox laedt nichts nach.
+  // fwpw.js vom Geraet; Wortliste und zxcvbn sind dieselben Dateien wie in der Partner-UI.
   var AUS_DER_UI = { 'wortliste.js': 'assets/vault-wortliste.js', 'zxcvbn.js': 'assets/vault-zxcvbn.js' };
   function skriptText(name) {
     if (name === 'fwpw.js' && liste['fwpw.js']) { return dateiHolen(liste['fwpw.js']); }
@@ -164,7 +188,7 @@
   function b64Bytes(s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); }
 
   function dateiHolen(d) {
-    try { var c = localStorage.getItem(DATEI_SCHLUESSEL + d.sha256); if (c !== null) { return Promise.resolve(c); } } catch (x) {  }
+    try { var c = localStorage.getItem(DATEI_SCHLUESSEL + d.sha256); if (c !== null) { return Promise.resolve(c); } } catch (x) { /* ohne Speicher */ }
     var teile = [], ab;
     for (ab = 0; ab < d.groesse; ab += 24576) { teile.push(bruecke.datei(d.pfad, ab)); }
     return Promise.all(teile).then(function (st) {
@@ -176,7 +200,7 @@
       return crypto.subtle.digest('SHA-256', gesamt).then(function (h) {
         if (hex(h) !== d.sha256) { throw new Error('sha256'); }
         var text = new TextDecoder('utf-8').decode(gesamt);
-        try { localStorage.setItem(DATEI_SCHLUESSEL + d.sha256, text); } catch (x) {  }
+        try { localStorage.setItem(DATEI_SCHLUESSEL + d.sha256, text); } catch (x) { /* voll oder gesperrt: naechstes Mal neu */ }
         return text;
       });
     });
@@ -212,6 +236,8 @@
   }
 
   function F(k, a) { return T(k).replace('%s', String(a)); }
+
+  // --------------------------------------------------------- Anzeige
 
   var HAKEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>';
   var WARN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 2 21h20L12 3z"/><path d="M12 10v5M12 18v.5"/></svg>';
@@ -275,13 +301,16 @@
     zeigen();
   }
 
+  // ------------------------------------------------------------ Takt
+
   function planen(ms) {
     clearTimeout(timer);
     timer = setTimeout(takt, ms);
   }
 
   function takt() {
-
+    // Offene Aufrufe: auch beim Laden der Seite (web.dateien, web.datei) -
+    // sonst blieb der Tab bei "wird geladen" stehen (Befund 2026-10-15)
     if ((phase === 'offen' || phase === 'laden') && bruecke.offen() > 0) {
       bruecke.takt().then(pruefen).then(function () { planen(400); });
       return;
@@ -305,6 +334,7 @@
     });
   }
 
+  // Zustand des Servers in die Phase uebersetzen
   function pruefen() {
     var z = zustand;
     if (!z) { return; }

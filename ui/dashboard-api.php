@@ -1,9 +1,11 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Dashboards: duenne HTTP-Verkabelung um FM\Ui\DashboardApi::entscheiden().
+// Die gesamte Rechte-, Lizenz- und Audit-Logik steht dort; hier nur Sitzung
+// laden, CSRF pruefen, JSON lesen, Status zuordnen, JSON senden; die
+// Verkabelung steht in FM\Ui\Anfrage.
+//
+// Aufruf: POST, Rumpf JSON {site, aktion, daten}, Header X-CSRF-Token.
+// Antwort: JSON {ok, code, data}.
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';

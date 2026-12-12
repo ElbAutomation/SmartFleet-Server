@@ -1,34 +1,43 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
 namespace FM;
 
 use PDO;
 
+/**
+ * Fernwartungssitzung eines SmartFleet-Gateways per JSON-RPC (Spec
+ * 2026-10-11-esp32-p4b-fernwartung). Kein Tunnel: Das Geraet pollt waehrend
+ * der Sitzung api/rpc.php, holt die Aufrufe aus dem Popup ab und liefert die
+ * Ergebnisse mit dem naechsten Poll.
+ *
+ * Eine Sitzung gehoert zu genau einem rpc_open-Auftrag (fm_rpc_sitzung.id =
+ * fm_job.id) und damit zu genau einem Geraet. Geoeffnet ist sie mit dem
+ * ersten Poll; der Zustand ergibt sich aus der Sitzungszeile, nicht aus
+ * Meldungen (die kaemen erst mit dem naechsten Sync).
+ */
 final class Rpc
 {
-    const LAUFZEIT = 21600;
-    const SCHNELL = 1;
+    const LAUFZEIT = 21600;      // wie Fernwartung::LAUFZEIT
+    const SCHNELL = 1;           // Poll-Abstand mit Zuschauer oder offenen Aufrufen (Tab offen, Spec 15.4)
     const LANGSAM = 20;
-    const ZUSCHAUER = 60;
-    const UNTERBROCHEN = 60;
-    const VERLOREN = 600;
-    const VERFALL = 60;
-    const OHNE_ANTWORT = 120;
-    const WARTE_MAX = 240;
-    const FEHLER_SICHTBAR = 600;
-    const AUFRAEUMEN = 604800;
+    const ZUSCHAUER = 60;        // so lange gilt eine Abfrage aus dem Popup als "schaut zu"
+    const UNTERBROCHEN = 60;     // ohne Poll: Hinweis im Popup
+    const VERLOREN = 600;        // ohne Poll: Sitzung beendet
+    const VERFALL = 60;          // nicht abgeholt
+    const OHNE_ANTWORT = 120;    // abgeholt, kein Ergebnis
+    const WARTE_MAX = 240;       // wie Fernwartung::WARTE_MAX
+    const FEHLER_SICHTBAR = 600; // wie Fernwartung::FEHLER_SICHTBAR
+    const AUFRAEUMEN = 604800;   // beendete Sitzungen 7 Tage
     const MAX_OFFEN = 8;
     const MAX_AUFRUFE = 4;
     const MAX_ERGEBNISSE = 8;
     const DATEN_MAX = 49152;
 
+    /** Seit 2026-10-15 (Spec 15.2): die Fernwartung ist die Seite des Geraets. */
     const METHODEN = array('web', 'web.dateien', 'web.datei');
-
+    /** Pfade der Seite, die die Fernwartung aufrufen darf; dieselbe Liste wie
+     *  fm_fern_erlaubt im Geraet (Fixture tests/fixtures/fern_pfade.json). */
     const FERN_PFADE = array(
         'GET' => array('status', 'miniserver', 'netz', 'protokoll', 'netzpruefung', 'fernwartung', 'wlan/scan', 'fernwartung/passwort'),
         'POST' => array('miniserver', 'miniserver/test', 'netz', 'netzpruefung', 'neustart', 'geraet',
@@ -36,14 +45,18 @@ final class Rpc
     );
     const RUMPF_MAX = 8192;
     const DATEIEN = array('index.html', 'app.js', 'fwpw.js');
-
+    /** Fehler beim Oeffnen, vom Geraet (fm_rpc_oeffnen_pruefen). */
     const FEHLER = array('auftrag_unvollstaendig', 'riegel_geschlossen', 'kein_tunnelpasswort',
                          'zeitfenster_abgelaufen', 'hmac_falsch');
-
+    /** Endgruende; die vom Geraet erlaubten stehen in ENDEN_GERAET. */
     const ENDEN = array('manuell', 'zeitlimit', 'ersetzt', 'deaktiviert', 'riegel_geschlossen', 'neustart', 'keine_verbindung',
                         'passwort_geaendert');
     const ENDEN_GERAET = array('zeitlimit', 'riegel_geschlossen', 'neustart', 'passwort_geaendert');
 
+    /**
+     * Beim Einreihen von rpc_open (Fernwartung::auftrag): Sitzung anlegen,
+     * eine noch offene desselben Geraets ersetzen, Altes aufraeumen.
+     */
     public static function sitzungAnlegen(PDO $pdo, int $jobId, string $siteId, string $deviceId, ?int $von, int $now, bool $dauerhaft): void
     {
         $alt = $now - self::AUFRAEUMEN;
@@ -56,6 +69,11 @@ final class Rpc
             ->execute(array($jobId, $siteId, $deviceId, $von !== null && $von > 0 ? $von : null, $dauerhaft ? 0 : $now + self::LAUFZEIT));
     }
 
+    /**
+     * Poll des Geraets. $geraet: Zeile aus Geraet::authentisieren().
+     *
+     * @return array ['status'=>int,'data'=>array]
+     */
     public static function poll(PDO $pdo, array $geraet, array $in, int $now): array
     {
         $id = isset($in['sitzung']) && is_numeric($in['sitzung']) ? (int)$in['sitzung'] : 0;
@@ -63,7 +81,8 @@ final class Rpc
             . "JOIN fm_job j ON j.id = s.id AND j.type = 'rpc_open' WHERE s.id = ?");
         $st->execute(array($id));
         $s = $st->fetch(PDO::FETCH_ASSOC);
-
+        // Nur das Geraet, fuer das der Auftrag bestimmt war, und erst, wenn er
+        // ausgeliefert ist (sonst kann das Geraet ihn nicht geprueft haben).
         if (!$s || (string)$s['job_geraet'] !== (string)$geraet['id'] || (string)$s['device_id'] !== (string)$geraet['id']
             || $s['delivered_at'] === null) {
             return array('status' => 409, 'data' => array('error' => 'sitzung'));
@@ -87,6 +106,7 @@ final class Rpc
         $pdo->prepare('UPDATE fm_rpc_sitzung SET letzter_poll = ?, geoeffnet_at = COALESCE(geoeffnet_at, ?) WHERE id = ?')
             ->execute(array($now, $now, $id));
 
+        // Ergebnisse zuerst: auch das letzte vor einem Ende soll ankommen.
         if (isset($in['ergebnisse']) && is_array($in['ergebnisse'])) {
             self::ergebnisseAnnehmen($pdo, $geraet, $id, array_slice($in['ergebnisse'], 0, self::MAX_ERGEBNISSE), $now);
         }
@@ -104,6 +124,8 @@ final class Rpc
             return self::ende($grund);
         }
 
+        // Beide Verfallsregeln in einer Anweisung (je Sekundenpoll eine
+        // statt zwei, Serveroptimierung M6).
         $pdo->prepare("UPDATE fm_rpc SET state = IF(state = 'neu', 'verfallen', 'ohne_antwort') WHERE sitzung = ? "
             . "AND ((state = 'neu' AND created_at < ?) OR (state = 'abgeholt' AND abgeholt_at < ?))")
             ->execute(array($id, $now - self::VERFALL, $now - self::OHNE_ANTWORT));
@@ -113,7 +135,8 @@ final class Rpc
         $q->execute(array($id));
         $abgeholt = $pdo->prepare("UPDATE fm_rpc SET state = 'abgeholt', abgeholt_at = ? WHERE id = ? AND state = 'neu'");
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
-
+            // Als Objekte dekodieren: ein leerer Rumpf {} wurde sonst zu [] und
+            // das Geraet lehnte den Aufruf ab (Befund 2026-10-15)
             $p = json_decode((string)$r['params']);
             $p = is_object($p) ? $p : new \stdClass();
             $abgeholt->execute(array($now, (int)$r['id']));
@@ -130,6 +153,11 @@ final class Rpc
         ));
     }
 
+    /**
+     * Aufruf aus dem Popup.
+     *
+     * @return array ['ok'=>bool,'code'=>string,'id'=>int]
+     */
     public static function aufruf(PDO $pdo, string $siteId, string $deviceId, string $methode, array $params, ?int $von, int $now): array
     {
         $nein = function (string $c): array {
@@ -158,6 +186,12 @@ final class Rpc
         return array('ok' => true, 'code' => '', 'id' => $neu);
     }
 
+    /**
+     * Aufrufe der juengsten Sitzung des Geraets mit id > $seit; markiert den
+     * Zuschauer (Poll-Abstand 2 s).
+     *
+     * @return array Liste von {id, methode, state, ergebnis, created_at, fertig_at}
+     */
     public static function ergebnisse(PDO $pdo, string $siteId, string $deviceId, int $seit, int $now): array
     {
         $s = self::juengste($pdo, $siteId, $deviceId);
@@ -181,6 +215,7 @@ final class Rpc
         return $aus;
     }
 
+    /** Der Tab der Sitzung ist offen: Poll-Abstand SCHNELL (Spec 15.4). */
     public static function zuschauen(PDO $pdo, string $siteId, string $deviceId, int $now): void
     {
         $s = self::juengste($pdo, $siteId, $deviceId);
@@ -189,6 +224,7 @@ final class Rpc
         }
     }
 
+    /** Juengste noch nicht beendete Sitzung des Geraets beenden. false: keine. */
     public static function beenden(PDO $pdo, string $siteId, string $deviceId, string $grund, int $now): bool
     {
         $s = self::juengste($pdo, $siteId, $deviceId);
@@ -199,6 +235,10 @@ final class Rpc
         return true;
     }
 
+    /**
+     * Zustand fuer Button und Popup, Felder wie Fernwartung::zustand() plus
+     * 'unterbrochen', 'sitzung', 'ende' und 'ende_text'.
+     */
     public static function zustand(PDO $pdo, string $siteId, string $deviceId, int $now): array
     {
         $erg = array(
@@ -252,7 +292,8 @@ final class Rpc
             $erg['unterbrochen'] = $ruhe > self::UNTERBROCHEN;
             return $erg;
         }
-
+        // Noch kein Poll. Ein Geraet, das den Auftrag ablehnt, meldet das ueber
+        // rpc.php; die Quittung im Sync ist der Rueckfall.
         if ($job['state'] === 'failed' && $job['acked_at'] !== null && in_array((string)$job['result'], self::FEHLER, true)) {
             if ($now - (int)$job['acked_at'] <= self::FEHLER_SICHTBAR) {
                 $erg['fehler'] = self::fehler((string)$job['result'], (int)$job['acked_at']);
@@ -269,6 +310,15 @@ final class Rpc
         return $erg;
     }
 
+    /**
+     * Ergebnis einer Netzaenderung (net.set) fuer das Popup: juengste Meldung
+     * mit src "netz" des Standorts, die der Server seit $seit bekam. info =
+     * uebernommen, warn = zurueckgefallen. Meldungen tragen kein Geraet -
+     * zwei Gateways eines Standorts, die zugleich das Netz wechseln, sind
+     * nicht zu unterscheiden (Spec 14, bekannte Grenze).
+     *
+     * @return array|null ['art'=>'uebernommen'|'zurueck', 'msg'=>string, 'ts'=>int]
+     */
     public static function netzstand(PDO $pdo, string $siteId, int $seit): ?array
     {
         $q = $pdo->prepare("SELECT sev, msg, code, args, seen_at FROM fm_event WHERE site_id = ? AND src = 'netz' AND seen_at >= ? "
@@ -283,6 +333,7 @@ final class Rpc
         return array('art' => $r['sev'] === 'info' ? 'uebernommen' : 'zurueck', 'msg' => $msg, 'ts' => (int)$r['seen_at']);
     }
 
+    /** Fuer den Systemstatus: irgendeine Gateway-Sitzung des Standorts offen. */
     public static function offenAmStandort(PDO $pdo, string $siteId, int $now): bool
     {
         $q = $pdo->prepare('SELECT 1 FROM fm_rpc_sitzung WHERE site_id = ? AND geoeffnet_at IS NOT NULL '
@@ -291,6 +342,9 @@ final class Rpc
         return $q->fetchColumn() !== false;
     }
 
+    // --- intern -----------------------------------------------------------
+
+    /** 1 = Pfad der Seite in der Fernwartung erlaubt ({m, pfad}). */
     public static function fernErlaubt(array $p): bool
     {
         $m = isset($p['m']) && is_string($p['m']) ? $p['m'] : '';
@@ -298,6 +352,11 @@ final class Rpc
         return isset(self::FERN_PFADE[$m]) && in_array($pfad, self::FERN_PFADE[$m], true);
     }
 
+    /**
+     * Parameter wie fm_rpc_params_ok im Geraet; null = ungueltig. web: m, pfad
+     * aus FERN_PFADE, rumpf nur bei POST (Objekt, JSON hoechstens 8192 Byte).
+     * Passwoerter prueft das Geraet (nur pass_k, Spec 15.3).
+     */
     private static function params(string $methode, array $in): ?array
     {
         if ($methode === 'web.dateien') {
@@ -363,6 +422,7 @@ final class Rpc
         return $s ? $s : null;
     }
 
+    /** Geoeffnete, nicht beendete, nicht verlorene und nicht abgelaufene Sitzung. */
     private static function offeneSitzung(PDO $pdo, string $siteId, string $deviceId, int $now): ?array
     {
         $s = self::juengste($pdo, $siteId, $deviceId);
@@ -394,7 +454,7 @@ final class Rpc
             $q->execute(array($e['id'], $sitzung));
             $r = $q->fetch(PDO::FETCH_ASSOC);
             if (!$r) {
-                continue;
+                continue;   // fremd, unbekannt, verfallen oder schon fertig
             }
             if (empty($e['ok'])) {
                 $code = isset($e['fehler']) && is_string($e['fehler']) ? mb_substr($e['fehler'], 0, 32, 'UTF-8') : 'ohne_grund';

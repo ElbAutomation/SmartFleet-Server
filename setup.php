@@ -1,20 +1,69 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
+/**
+ * Ersteinrichtung des SmartFleet-Servers auf einem Webhosting-Paket.
+ *
+ * WAS SIE TUT, UND WARUM ES SIE GEBEN MUSS
+ *
+ * Der Server braucht vor dem ersten Start vier Dinge, die niemand von Hand
+ * zusammenstellen sollte:
+ *
+ *   1. config.php mit den Zugangsdaten der Datenbank
+ *   2. das Datenbankschema (elf Migrationsdateien)
+ *   3. ein Serverzertifikat, signiert mit der Partner-CA aus dem
+ *      Bereitstellungscode (PM1-...). Wurzel und Partner-CA entstehen NICHT
+ *      mehr hier - sie kommen fertig vom Partnerprogramm bzw. von
+ *      "fm-pki ca-issue"/"ca-reissue" und sind gegen die eine echte,
+ *      geteilte Projektwurzel signiert (Lizenzmodell, Task 7).
+ *   4. die Ablageverzeichnisse, jedes mit einer .htaccess davor
+ *
+ * Punkt 3 ist trotzdem ein Grund, warum es diese Seite gibt und keine
+ * Anleitung: Der Serverschluessel muss auf DIESEM Server entstehen und darf
+ * ihn nie verlassen. Ein Paket mit vorgefertigtem Serverschluessel waere fuer
+ * alle Installationen derselbe - und damit fuer keine sicher.
+ *
+ * WAS SIE NICHT TUT: den ersten Nutzer anlegen. Das macht die Anmeldeseite,
+ * und zwar erst nach einer geglueckten Testmail (Spec 7.0). Ohne erprobten
+ * Mailweg gibt es keinen Zugang - sonst steht der Partner nach dem ersten
+ * vergessenen Passwort vor einer Tuer ohne Klinke.
+ *
+ * SELBSTSCHUTZ: Sobald config.php existiert, verweigert diese Seite den
+ * Dienst. Sie liegt danach harmlos herum, aber wer sie aufruft, kann nichts
+ * mehr ausloesen - dieselbe Loesung wie bei WordPress' install.php.
+ *
+ * PHP 7.4 ist die Zielversion. Keine Sprachfeatures ab 8.0.
+ */
 
 declare(strict_types=1);
 require_once __DIR__ . '/lib/Wartung.php';
 FM\Wartung::sperre('ui');
 
+// setup.php liegt direkt im Wurzelverzeichnis des Pakets, Seite an Seite
+// mit lib/, schema/, icons/ und - nach dem Einrichten - config.php. Der
+// Partner darf dieses Verzeichnis an eine beliebige Stelle legen: die
+// Domain-Wurzel oder ein selbst gewaehltes Unterverzeichnis. Es gibt keine
+// zweite Ebene mehr, die er dabei beachten muesste.
 const WURZEL = __DIR__;
 const CONFIG = WURZEL . '/config.php';
 
+// Uebersetzung (Nutzerwunsch 2026-09-06: "setup.php ebenfalls
+// uebersetzen") - dieselbe Klasse wie im Rest der Partner-UI, braucht
+// weder Datenbank noch config.php (nur das Sprachcookie und lang/*.ini),
+// funktioniert deshalb auch VOR der Ersteinrichtung.
 require_once WURZEL . '/lib/Lang.php';
 require_once WURZEL . '/lib/Setup.php';
 require_once WURZEL . '/lib/Version.php';
 
+/* ------------------------------------------------------------------ */
+/* Umgebung                                                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Erkennt HTTPS - auch hinter einem Reverse-Proxy, der TLS selbst beendet
+ * und dem PHP dahinter nur HTTP zeigt (dann steht kein $_SERVER['HTTPS'],
+ * dafuer X-Forwarded-Proto). Wird von der Voraussetzungspruefung UND vom
+ * Adressvorschlag gebraucht - eine Stelle statt zwei, die auseinanderlaufen
+ * koennten.
+ */
 function ist_https(): bool
 {
     return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
@@ -22,10 +71,20 @@ function ist_https(): bool
             && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
 }
 
+/**
+ * Was der Server braucht, um ueberhaupt zu laufen. Gegen die Vorgaben
+ * geprueft, die kein Hoster unterschreitet - alles darueber hinaus wird
+ * abgeschaltet statt vorausgesetzt.
+ */
 function pruefe_umgebung(): array
 {
     $p = array();
 
+    // KEINE INSTALLATION OHNE HTTPS: Das Formular schickt Datenbank-Passwort
+    // und (nach dem Einrichten) die privaten PKI-Schluessel dieser
+    // Installation im Klartext-POST. Ueber HTTP waere beides fuer jeden auf
+    // dem Weg mitlesbar - eine Installation, die so beginnt, ist von Anfang
+    // an kompromittiert, lange bevor der erste Standort sich anmeldet.
     $p[] = array(
         'name' => FM\Lang::t('setup.umgebung.https_name'),
         'ist'  => ist_https() ? FM\Lang::t('setup.ja') : FM\Lang::t('setup.nein'),
@@ -40,6 +99,8 @@ function pruefe_umgebung(): array
         'hilf' => FM\Lang::t('setup.umgebung.php_hilfe'),
     );
 
+    // sodium traegt die gesamte Signaturkette. Ohne die Erweiterung kann der
+    // Server weder Zertifikate ausstellen noch Anfragen pruefen.
     foreach (array('sodium', 'json', 'hash', 'pdo_mysql', 'mbstring') as $ext) {
         $p[] = array(
             'name' => FM\Lang::t('setup.umgebung.erweiterung_name', $ext),
@@ -49,6 +110,10 @@ function pruefe_umgebung(): array
         );
     }
 
+    // Ohne Schreibrecht im Wurzelverzeichnis kann config.php nicht entstehen.
+    // Das ist die haeufigste Huerde beim FTP-Upload: Die Dateien gehoeren dem
+    // FTP-Nutzer, PHP laeuft unter einem anderen. Deshalb gibt es weiter
+    // unten den Ausweg, den Inhalt selbst hochzuladen.
     $p[] = array(
         'name' => FM\Lang::t('setup.umgebung.verzeichnis_name'),
         'ist'  => is_writable(WURZEL) ? FM\Lang::t('setup.ja') : FM\Lang::t('setup.nein'),
@@ -59,8 +124,42 @@ function pruefe_umgebung(): array
     return $p;
 }
 
+/* ------------------------------------------------------------------ */
+/* Die eigene PKI                                                      */
+/* ------------------------------------------------------------------ */
+
+
+/* ------------------------------------------------------------------ */
+/* Schreiben                                                           */
+/* ------------------------------------------------------------------ */
+
+
+
+/**
+ * Name der Probedatei fuer die Pruefung der Zugriffssperre.
+ */
 const SPERRPROBE = FM\Setup::SPERRPROBE;
 
+/**
+ * Die Adressen, an denen der Browser pruefen soll, ob die .htaccess-Sperre
+ * greift - relativ zu setup.php.
+ *
+ * WARUM DER BROWSER PRUEFT UND NICHT DIESE SEITE: Feststellen laesst sich
+ * die Sperre nur per HTTP von aussen, und weder curl noch allow_url_fopen
+ * gehoeren zum kleinsten gemeinsamen Nenner (dieselbe Grenze wie in
+ * BackupStore). Der Browser des Einrichtenden hat diesen Weg immer.
+ *
+ * ZWEI PROBEN, ZWEI URSACHEN: fmdata/ bekommt seine .htaccess von DIESER
+ * Seite - greift dort keine Sperre, beachtet der Webserver .htaccess nicht
+ * (AllowOverride aus, reiner nginx). lib/ bringt sie aus dem Paket mit -
+ * greift nur dort keine, ist sie beim FTP-Upload liegengeblieben (viele
+ * FTP-Programme blenden Punktdateien aus). Ohne beschreibbares
+ * Wurzelverzeichnis bleibt nur die zweite Probe.
+ *
+ * BESTANDEN NUR MIT 403, wie beim Kanarienvogel der Backup-Ablage
+ * (Backup::guard()): Ein Hoster, der hier etwas anderes antwortet, bekaeme
+ * spaeter auch kein Backup angenommen.
+ */
 function sperrproben(string $wurzel): array
 {
     $proben = array();
@@ -74,6 +173,17 @@ function sperrproben(string $wurzel): array
     return $proben;
 }
 
+/* ------------------------------------------------------------------ */
+/* Eingaben                                                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * $trim=false fuer das Datenbank-Passwort: Der Hoster gibt es vor, nicht
+ * dieses Skript, und es darf in KEINER Weise angetastet werden - ein
+ * abgeschnittenes Leerzeichen am Rand waere sonst ein Passwort, das nicht
+ * mehr das ist, was der Kunde aus dem Kundenmenue kopiert hat, und der
+ * Fehler saehe aus wie ein falsches Passwort.
+ */
 function post(string $k, bool $trim = true): string
 {
     if (!isset($_POST[$k])) {
@@ -88,17 +198,33 @@ function h(string $s): string
     return htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 }
 
+/** Fehlertext escapen, https-Adressen darin als Link (Sprachtexte bleiben ohne HTML). */
 function h_mit_links(string $s): string
 {
     return (string)preg_replace('~https://[^\s<>"\']+[^\s<>"\'.,;:)]~',
         '<a href="$0" target="_blank" rel="noopener">$0</a>', h($s));
 }
 
+
+
+/**
+ * Die Basis-Adresse aus dem Aufruf ableiten.
+ *
+ * SIE MUSS STIMMEN, und zwar wegen der Signaturen: Der Agent signiert den
+ * Pfad INKLUSIVE Unterverzeichnis. Steht hier die falsche Adresse, scheitert
+ * jeder sync mit 401 - und der Fehler sieht aus wie ein Schluesselproblem.
+ * Deshalb wird sie vorgeschlagen, aber nicht erzwungen: Hinter einem
+ * Reverse-Proxy weiss nur der Betreiber, wie die Adresse von aussen lautet.
+ */
 function basis_url_vorschlag(): string
 {
     $https = ist_https();
     $host = isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : 'localhost';
 
+    // setup.php liegt direkt im Wurzelverzeichnis - die Basis ist das
+    // Verzeichnis, in dem dieses Skript aufgerufen wurde, egal ob das die
+    // Domain-Wurzel ist oder ein vom Partner selbst gewaehltes
+    // Unterverzeichnis.
     $pfad = isset($_SERVER['SCRIPT_NAME']) ? $_SERVER['SCRIPT_NAME'] : '';
     $pfad = str_replace('\\', '/', dirname($pfad));
     if ($pfad === '/' || $pfad === '.') {
@@ -108,19 +234,35 @@ function basis_url_vorschlag(): string
     return ($https ? 'https://' : 'http://') . $host . $pfad;
 }
 
+
+
+/* ------------------------------------------------------------------ */
+/* Ablauf                                                              */
+/* ------------------------------------------------------------------ */
+
+// Der Testlaeufer setzt FM_SETUP_TESTMODUS VOR dem Einbinden dieser Datei und
+// bekommt dadurch nur die Funktionsdefinitionen - dasselbe Muster wie
+// FM_SETTINGS_TESTMODUS in ui/settings.php. Ein "return" auf oberster Ebene
+// beendet eine eingebundene Datei, ohne den Rest auszufuehren.
+//
+// GEPRUEFT WERDEN SOLL VOR ALLEM FM\Setup::partnerCodeEntpacken(): Was dort
+// durchrutscht, landet ungeprueft in config.php und faellt erst Monate
+// spaeter beim ersten Kunden auf.
 if (defined('FM_SETUP_TESTMODUS')) {
     return;
 }
 
 $fertig     = false;
 $fehler     = array();
-$configText = null;
+$configText = null;          // gesetzt, wenn das Schreiben scheitert
 $umgebung   = pruefe_umgebung();
 $bereit     = true;
 foreach ($umgebung as $u) {
     if (!$u['ok']) { $bereit = false; }
 }
 
+// Der Selbstschutz. Erst NACH der Umgebungspruefung, damit die Seite auch
+// dann etwas Nuetzliches zeigt, wenn beides zutrifft.
 $schonInstalliert = is_file(CONFIG);
 $sperrProben      = $schonInstalliert ? array() : sperrproben(WURZEL);
 
@@ -133,21 +275,29 @@ $e = array(
     'table_prefix' => post('table_prefix') !== '' ? FM\Setup::prefixNormalisieren(post('table_prefix')) : 'smartfleet_',
     'admin_mail'   => post('admin_mail'),
     'base_url'     => post('base_url') !== '' ? post('base_url') : basis_url_vorschlag(),
-
+    // lizenz_art steuert nur, welches der beiden Formularfelder das
+    // Formular ausgefuellt hat ('frei' oder 'partner') - persistiert wie
+    // jedes andere Feld, damit nach einem Fehlversuch nicht auf "partner"
+    // zurueckgesprungen wird.
     'lizenz_art'   => post('lizenz_art') === 'frei' ? 'frei' : 'partner',
-
+    // Zwangsweise klein und ohne ungueltige Zeichen - auch ohne JavaScript
+    // steht nach dem Absenden die bereinigte Form im Feld.
     'frei_kennung' => FM\Setup::kennungNormalisieren(post('frei_kennung')),
     'frei_name'    => post('frei_name'),
-
+    // Installationsstatistik: beim ersten Aufruf vorausgewaehlt, danach wie
+    // abgeschickt (Spec 2026-10-30-installationsstatistik).
     'statistik'    => $_SERVER['REQUEST_METHOD'] === 'POST' ? (post('statistik') === '1' ? '1' : '') : '1',
 );
 if (!$schonInstalliert && $bereit && $_SERVER['REQUEST_METHOD'] === 'POST') {
-
+    // Das Ergebnis der Sperrpruefung im Browser (siehe sperrproben()). Ohne
+    // greifende Sperre nimmt der Server spaeter kein Backup und keine
+    // Projektdatei an - deshalb gar nicht erst einrichten.
     if (post('sperre_ok') !== '1') {
         $fehler = array_merge(FM\Setup::fehlerDerEingaben($e), FM\Setup::fehlerDerLizenz($e, post('partner_code')));
         array_unshift($fehler, FM\Lang::t('setup.ablauf.sperre_fehlt'));
     } else {
-
+        // Der Ablauf selbst (erst Datenbank, dann Lizenz, dann alles andere)
+        // steht in FM\Setup::einrichten() - geteilt mit lib/setup-cli.php.
         $ergebnis = FM\Setup::einrichten($e, WURZEL, post('partner_code'),
             array('FM\\Setup', 'freeLizenzAnfordern'));
         $fehler     = $ergebnis['fehler'];
@@ -162,7 +312,11 @@ if (!$schonInstalliert && $bereit && $_SERVER['REQUEST_METHOD'] === 'POST') {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <?php
-
+// Data-URI statt <link href="icons/favicon.svg">: derselbe Hoster-Grund wie
+// beim Inline-Logo weiter unten (dieser Hoster liefert .svg-Dateien mit
+// 404 aus) - ein normaler Dateilink waere dort ein kaputtes Favicon.
+// Eigene, vereinfachte Datei statt icon.svg - Begruendung im Kommentar
+// von favicon.svg (das volle Marken-Icon wirkt bei 16px wie eine Bluete).
 $favicon = @file_get_contents(WURZEL . '/icons/favicon.svg');
 if ($favicon !== false) {
     echo '<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,'
@@ -238,7 +392,10 @@ a{color:var(--gruen)}
 <div class="blatt">
 
 <?php
-
+// Sprachumschalter - dasselbe Cookie/denselben Endpunkt wie im Rest der
+// Partner-UI (ui/lang.php), aber von der Wurzel aus verlinkt: setup.php
+// liegt dort, nicht unter ui/. "zurueck" zeigt deshalb auf "../setup.php",
+// relativ zum Ort von ui/lang.php aus gesehen.
 $sprachAktuell = FM\Lang::aktuell();
 ?>
 <p class="fm-sprachen">
@@ -252,11 +409,16 @@ $sprachAktuell = FM\Lang::aktuell();
 </p>
 
 <?php
-
+// Inline statt <img src="icons/...">: dieser Hoster liefert .svg-Dateien mit
+// 404 aus (gemessen, betrifft auch das laengst vorhandene icons/icon.svg -
+// keine Regression dieser Seite, sondern eine Einschraenkung des Webraums).
+// Inline haengt an nichts Externem und funktioniert damit ueberall.
 $icon = @file_get_contents(WURZEL . '/icons/icon-transparent.svg');
 if ($icon !== false) {
     $icon = preg_replace('/^<\?xml[^>]*\?>\s*/', '', $icon);
-
+    // Die eigenen width/height (512) weichen den hier gewuenschten 128 -
+    // sonst stuenden beide doppelt im Tag, und welches Browser nehmen, ist
+    // reine Auslegungssache.
     $icon = preg_replace('/ width="512" height="512"/', '', $icon, 1);
     $icon = str_replace('<svg ', '<svg width="128" height="128" style="display:block;margin:0 auto 24px" ', $icon);
 }

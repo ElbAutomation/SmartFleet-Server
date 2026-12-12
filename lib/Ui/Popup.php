@@ -1,15 +1,23 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
 namespace FM\Ui;
 
+/**
+ * Bausteine fuer die Popups der Partner-UI (Spec 2026-09-29-popup-redesign,
+ * Vorbild das Alarmregel-Popup). Jeder Helfer liefert HTML als String.
+ *
+ * Parameter mit Text ($titel, $label, ...) sind UNescaped und werden hier
+ * escaped; Parameter mit HTML ($inhalt, $feld, $html, $iconSvg) und die
+ * Attribut-Zusaetze ($attr, *Attr) werden unveraendert uebernommen - sie
+ * kommen immer aus dem Code, nie aus Nutzerdaten.
+ *
+ * Das Verhalten (Reiter, Umschalter, abhaengige Felder, Fussknopf-Sperre)
+ * steckt in assets/popup.js; der Markup-Vertrag steht dort im Kopf.
+ */
 final class Popup
 {
-
+    /** Kartenbreiten: klein 440, Vorgabe 640, mittel 720, breit 820 px. */
     private const BREITEN = array(
         'klein' => ' fm-pop-klein',
         '' => ' fm-modal-karte-breit',
@@ -17,6 +25,13 @@ final class Popup
         'breit' => ' fm-modal-karte-breit fm-pop-breit',
     );
 
+    /**
+     * Overlay mit Karte, Kreuz, Titel, optional Untertitel, Meldungsplatz
+     * oben, Inhalt und Fuss.
+     *
+     * @param array{breite?:string, untertitel?:string, titelAttr?:string, meldung?:string,
+     *              overlayAttr?:string, offen?:bool, klasse?:string, kreuz?:bool} $o
+     */
     public static function karte(string $id, string $titel, string $inhalt, string $fuss, array $o = array()): string
     {
         $breite = isset($o['breite']) && isset(self::BREITEN[$o['breite']]) ? self::BREITEN[$o['breite']] : self::BREITEN[''];
@@ -24,7 +39,8 @@ final class Popup
         $h  = '<div class="fm-modal-overlay" id="' . Layout::esc($id) . '"' . (empty($o['offen']) ? ' hidden' : '')
             . (isset($o['overlayAttr']) ? $o['overlayAttr'] : '') . '>' . "\n";
         $h .= '<div class="fm-modal-karte fm-pop' . $breite . $klasse . '" role="dialog" aria-modal="true">' . "\n";
-
+        // 'kreuz' => false: ein Popup, das nur sein eigener Knopf schliesst
+        // (Update-Lauf, data-modal-gesperrt).
         if (!isset($o['kreuz']) || $o['kreuz'] !== false) {
             $h .= '<button type="button" class="fm-modal-schliessen" data-modal-schliessen aria-label="'
                 . Layout::esc(\FM\Lang::t('kopf.schliessen')) . '"></button>' . "\n";
@@ -37,15 +53,26 @@ final class Popup
         return $h . $inhalt . $fuss . '</div>' . "\n" . '</div>' . "\n";
     }
 
+    /**
+     * Meldungsplatz oben (Fehler wie Erfolg), versteckt, mit Schliessen-
+     * Kreuz. Der Text gehoert in das <span>, damit ein neuer Text den Knopf
+     * nicht mit wegwirft.
+     */
     public static function meldung(string $attr = ' data-pop-meldung', string $art = 'danger', string $text = ''): string
     {
-
+        // Mit $text sichtbar: eine Meldung, die der Server beim Rendern
+        // schon kennt (Fehler nach dem Absenden, Popup geht wieder auf).
         return '<div class="fm-banner fm-banner-' . Layout::esc($art) . ' fm-pop-meldung" role="status"' . $attr
             . ($text === '' ? ' hidden' : '') . '><span>' . Layout::esc($text) . '</span>'
             . '<button type="button" class="fm-banner-close" aria-label="' . Layout::esc(\FM\Lang::t('kopf.schliessen')) . '">'
             . Layout::iconX() . '</button></div>';
     }
 
+    /**
+     * Eine Rasterzeile Beschriftung + Feld.
+     *
+     * @param array{pflicht?:bool, attr?:string, oben?:bool, tag?:string} $o
+     */
     public static function zeile(string $label, string $feld, array $o = array()): string
     {
         $tag = isset($o['tag']) && $o['tag'] === 'div' ? 'div' : 'label';
@@ -54,11 +81,13 @@ final class Popup
             . '<span class="fm-form-control">' . $feld . '</span></' . $tag . '>' . "\n";
     }
 
+    /** Wertanzeige unter einem Feld ("Aktueller Wert: ..."), kein Hilfetext. */
     public static function hinweis(string $html, string $attr = ''): string
     {
         return '<p class="fm-form-help fm-pop-wert"' . $attr . '>' . $html . '</p>' . "\n";
     }
 
+    /** Pfade der kleinen Symbole fuer Reiter, Abschnitte und Umschalter. */
     private const ICONS = array(
         'person' => '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.9-3.6 3.7-5.6 7-5.6s6.1 2 7 5.6"/>',
         'rolle' => '<circle cx="9" cy="8" r="3.2"/><path d="M3 19c.8-3.2 3.2-5 6-5s5.2 1.8 6 5"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.2c2.4 0 4.2 1.6 5 4.3"/>',
@@ -86,11 +115,18 @@ final class Popup
         'hinten' => '<path d="M3 12h8"/><rect x="14" y="8" width="7" height="8" rx="1.5" fill="currentColor" stroke="none"/>',
     );
 
+    /** Kleines gezeichnetes Symbol (SVG), nie ein Schriftzeichen. */
     public static function icon(string $name): string
     {
         return isset(self::ICONS[$name]) ? Layout::aktionIconSvg(self::ICONS[$name]) : '';
     }
 
+    /**
+     * Wuerfel und Kopieren hinter einem neuen Passwort: der Wuerfel traegt
+     * ein Zufallspasswort in Passwort und Wiederholung ein und zeigt beide
+     * unmaskiert (popup.js, data-pop-zufall), Kopieren nimmt das Passwort
+     * (fm.js, data-copy-target). Gehoert in ein .fm-pop-kombi hinter das Feld.
+     */
     public static function passwortKnoepfe(string $pwId, string $wdhId): string
     {
         $zufall = Layout::esc(\FM\Lang::t('kopf.passwort_zufall'));
@@ -101,6 +137,12 @@ final class Popup
             . '" aria-label="' . $kopieren . '">' . Layout::iconCopy() . '</button>';
     }
 
+    /**
+     * $n unsichtbare Platzhalter in Knopfgroesse fuer ein .fm-pop-kombi:
+     * so wird ein Feld ohne Knoepfe genau so lang wie das Feld mit Knoepfen
+     * darueber (Passwort-Wiederholung unter dem Passwort mit Wuerfel und
+     * Kopieren). Nicht fokussierbar, fuer Screenreader unsichtbar.
+     */
     public static function knopfPlatz(int $n): string
     {
         return str_repeat('<span class="fm-btn-icon fm-pop-platz" aria-hidden="true"></span>', max(0, $n));
@@ -111,11 +153,18 @@ final class Popup
         return '<span class="fm-pop-pflicht" aria-hidden="true">*</span>';
     }
 
+    /** Abschnittstitel mit Symbol und Linie. */
     public static function abschnitt(string $titel, string $iconSvg): string
     {
         return '<div class="fm-pop-abschnitt">' . $iconSvg . '<span>' . Layout::esc($titel) . '</span></div>' . "\n";
     }
 
+    /**
+     * Reiterleiste. $reiter = array(key => array(text, iconSvg)); ohne
+     * $aktiv ist der erste aktiv.
+     *
+     * @param array<string, array{0:string, 1:string}> $reiter
+     */
     public static function reiter(string $gruppe, array $reiter, string $aktiv = ''): string
     {
         if ($aktiv === '' || !isset($reiter[$aktiv])) {
@@ -136,6 +185,12 @@ final class Popup
             . ($aktiv ? '' : ' hidden') . '>' . $html . '</div>' . "\n";
     }
 
+    /**
+     * Umschalter mit 2-4 Stellungen. Der Wert steht im Hidden-Feld $id -
+     * Formulare schicken es mit, Seitenskripte lesen es wie jedes Feld.
+     *
+     * @param array<string, array{0:string, 1:string}> $stellungen wert => array(text, iconSvg|'')
+     */
     public static function segment(string $id, array $stellungen, string $wert, string $attr = ''): string
     {
         $h = '<span class="fm-segment" role="group"><input type="hidden" id="' . Layout::esc($id) . '" value="' . Layout::esc($wert) . '"' . $attr . '>';
@@ -146,6 +201,11 @@ final class Popup
         return $h . '</span>';
     }
 
+    /**
+     * Nur-Lese-Zeilen "Bezeichnung - Wert".
+     *
+     * @param array<int, array{0:string, 1:string}> $zeilen array(labelText, wertHtml)
+     */
     public static function wertliste(array $zeilen, string $attr = ''): string
     {
         $h = '<dl class="fm-wertliste"' . $attr . '>';
@@ -165,11 +225,26 @@ final class Popup
         return '<div class="fm-modal-speichern-zeile">' . implode('', $knoepfe) . '</div>' . "\n";
     }
 
+    /**
+     * Vorlage C: kleines Formular (ein bis zwei Felder) - 440 px, Beschriftung
+     * ueber dem Feld, Felder in voller Breite, Knopf im Fuss. Der Knopf ist
+     * gesperrt, solange ein Pflichtfeld leer ist (data-pop-pflicht setzt der
+     * Aufrufer ins Feld), mit 'geaendert' zusaetzlich, solange nichts
+     * geaendert wurde (Umbenennen).
+     *
+     * @param list<array{0:string, 1:string, 2:bool}> $felder array(label, feldHtml, pflicht)
+     * $o: formAttr (roh, am <form>), versteckt (html, Hidden-Felder am
+     * Formularanfang), submit (Formular-ID: der Knopf schickt dieses
+     * Formular per form-Attribut ab statt type="button"), meldung, geaendert,
+     * offen (beim Laden sichtbar, etwa nach einem Fehler).
+     *
+     * @param array{formAttr?:string, versteckt?:string, submit?:string, meldung?:string, geaendert?:bool, offen?:bool} $o
+     */
     public static function formularKlein(string $id, string $titel, array $felder, string $knopf, string $knopfAttr, array $o = array()): string
     {
         $inhalt = '<form class="fm-pop-felder"' . (isset($o['formAttr']) ? $o['formAttr'] : '') . '>'
             . (isset($o['versteckt']) ? $o['versteckt'] : '');
-
+        // 270 = ein Feld plus Platz fuer eine einzeilige Meldung oben.
         $hoehe = 270;
         foreach ($felder as $i => $f) {
             $inhalt .= '<label class="fm-pop-feld-oben"><span>' . Layout::esc($f[0]) . (empty($f[2]) ? '' : ' ' . self::pflicht())
@@ -192,6 +267,11 @@ final class Popup
             'fm-pop-kleinform" role="dialog" aria-modal="true" style="height: ' . $hoehe . 'px">', $karte);
     }
 
+    /**
+     * Rueckfrage zu "Alle Freigaben loeschen" (Vorlage E) - dieselbe in den
+     * Reitern Charts, Dashboards und Systemschema; nur die Frage sagt, was
+     * gelöscht wird. $knopfAttr ist der Hook des Seitenskripts.
+     */
     public static function alleFreigabenAbfrage(string $id, string $knopfAttr, string $frageSchluessel): string
     {
         return self::loeschabfrage($id, array(
@@ -203,6 +283,23 @@ final class Popup
         ));
     }
 
+    /**
+     * Vorlage E: Loeschabfrage bzw. Bestaetigung ohne Datenverlust (art
+     * 'warn'). Symbol im Farbkreis, Titel, Frage mit fettem Namen, Folgen,
+     * bei schweren Faellen Namenspruefung; Fuss Abbrechen + Aktion. Frage,
+     * Folgen und Soll der Namenspruefung setzt das oeffnende Skript ueber
+     * FMPopup.loeschabfrageFuellen() (popup.js).
+     *
+     * $o: titel (text), frage (Textvorlage mit {name}), folgen (array
+     * key => Textvorlage, %d = Anzahl), name (bool, Namenspruefung), knopf
+     * (text), knopfAttr (roh, der Hook des Seitenskripts), art ('loeschen'|
+     * 'warn'), meldung (html, sonst die Vorgabe), form (array{action:string,
+     * felder:string} fuer POST-Loeschungen; der Knopf schickt es per
+     * form-Attribut ab, weil der Fuss ausserhalb des Formulars steht),
+     * overlayAttr (roh, am Overlay).
+     *
+     * @param array<string, mixed> $o
+     */
     public static function loeschabfrage(string $id, array $o): string
     {
         $warn = isset($o['art']) && $o['art'] === 'warn';
@@ -242,6 +339,8 @@ final class Popup
         $fuss = self::fuss('<button type="button" class="fm-btn fm-btn-sekundaer" data-modal-schliessen>'
             . Layout::esc(\FM\Lang::t('loeschen.abbrechen')) . '</button>', $knopf);
 
+        // Feste Hoehe (Popup-Regeln), bemessen auf alle Folgen und die
+        // Namenspruefung; kuerzere Faelle lassen unten Luft.
         $hoehe = 270 + 26 * count($folgen) + ($mitName ? 70 : 0);
         $karte = self::karte($id, isset($o['titel']) ? (string)$o['titel'] : '', $i, $fuss, array(
             'breite' => 'klein',
@@ -249,7 +348,8 @@ final class Popup
             'meldung' => isset($o['meldung']) ? (string)$o['meldung'] : self::meldung(),
             'overlayAttr' => isset($o['overlayAttr']) ? (string)$o['overlayAttr'] : '',
         ));
-
+        // Als Variable, damit fm.css auf schmalen Bildschirmen einen Zuschlag
+        // geben kann (dort brechen die Folgen um).
         return str_replace('fm-pop-abfrage" role="dialog" aria-modal="true">',
             'fm-pop-abfrage" role="dialog" aria-modal="true" style="--fm-pop-h: ' . $hoehe . 'px">', $karte);
     }

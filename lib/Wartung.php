@@ -1,9 +1,14 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Wartungsmodus waehrend eines Updates (Spec 2026-09-28-server-updates,
+// Abschnitt 9.4).
+//
+// DAS FLAG LIEGT IN lib/, nicht im Datenverzeichnis: Jeder Einstiegspunkt
+// muss es pruefen koennen, BEVOR er config.php liest oder weitere Klassen
+// laedt - die werden ja gerade ausgetauscht. lib/ ist per .htaccess gesperrt,
+// und das Flag steht in keinem Manifest, das Kopieren fasst es also nie an.
+//
+// Die Wartungsseite ist bewusst zweisprachig fest im Code und nutzt weder
+// FM\Lang noch Layout: Beide koennen in diesem Moment halb ausgetauscht sein.
 declare(strict_types=1);
 
 namespace FM;
@@ -13,7 +18,7 @@ use RuntimeException;
 final class Wartung
 {
     const FLAG = __DIR__ . '/wartung.flag';
-
+    /** Ein Flag, das so lange nicht erneuert wurde, gilt als verwaist. */
     const DAUER = 1800;
 
     public static function an(int $now, string $flag = self::FLAG): void
@@ -40,6 +45,7 @@ final class Wartung
         return $seit > 0 && $now - $seit < self::DAUER;
     }
 
+    /** Beendet die Anfrage mit 503, solange gewartet wird. $art: 'api' oder 'ui'. */
     public static function sperre(string $art, ?int $now = null, string $flag = self::FLAG): void
     {
         if (!self::aktiv($now === null ? time() : $now, $flag)) {
@@ -58,6 +64,10 @@ final class Wartung
         exit;
     }
 
+    /**
+     * Pfad zum Update-Stand (ui/update-api.php, von der Sperre ausgenommen)
+     * relativ zur gesperrten Seite - sie kann in ui/ oder an der Wurzel liegen.
+     */
     public static function standLink(string $scriptName): string
     {
         return basename(dirname($scriptName)) === 'ui' ? 'update-api.php' : 'ui/update-api.php';

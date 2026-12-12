@@ -1,9 +1,8 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Wann geprueft, wann aktualisiert wird - und wer Bescheid bekommt (Spec
+// 2026-09-28-server-updates, Abschnitte 7, 8 und 11). Es gibt keinen Cron:
+// Der Minutentakt der Agenten ist die Uhr (imPoll aus Api\Sync), der offene
+// Reiter treibt ein manuelles Update an (ui/update-api.php).
 declare(strict_types=1);
 
 namespace FM;
@@ -41,15 +40,17 @@ final class UpdatePlaner
         return dirname(__DIR__);
     }
 
+    /** Laedt die Update-Klassen - waehrend eines Laufs aus der Laufkopie. */
     public static function laden(array $cfg): void
     {
         $d = self::datenDir($cfg);
         Lader::laden(__DIR__, $d !== '' ? $d . '/update/lauf' : __DIR__ . '/gibt-es-nicht');
     }
 
+    /** Nach der Sperre, vor einer Scheibe: siehe Lader::frisch(). */
     public static function frisch(array $cfg): bool
     {
-
+        // Mitten im Kopieren kann lib/Update/Lader.php noch die alte Fassung sein.
         if (!method_exists(Lader::class, 'frisch')) {
             return true;
         }
@@ -63,6 +64,12 @@ final class UpdatePlaner
         return Ablauf::fuerInstallation(self::root(), $cfg, $pdo, $holen);
     }
 
+    /**
+     * Ist das Einspielen von Paketen von Hand gesperrt? Ja, sobald config.php
+     * Updates festlegt (einer der Schluessel pruefen, auto, fenster_utc):
+     * Dann spielt der Betreiber Updates ein (Cloud, Enterprise), nicht der
+     * Inhaber. 'quelle' allein sperrt nicht - die nutzt der Durchstich.
+     */
     public static function manuellGesperrt(array $cfg): bool
     {
         if (!isset($cfg['update']) || !is_array($cfg['update'])) {
@@ -90,6 +97,8 @@ final class UpdatePlaner
         return preg_match('#^https://[^/]+/.+#i', $u) === 1 ? $u : null;
     }
 
+    // ------------------------------------------------------------ Poll
+
     public static function imPoll(PDO $pdo, array $cfg, int $now, float $pollStart, ?callable $holen = null): void
     {
         if (microtime(true) - $pollStart >= self::POLL_START_BIS || self::datenDir($cfg) === '') {
@@ -100,7 +109,7 @@ final class UpdatePlaner
             return;
         }
         try {
-
+            // Verwaiste Upload-Reste (abgebrochen, nie installiert) nach 24 h.
             UpdateUpload::aufraeumen(self::datenDir($cfg) . '/update', $now);
             $ab = self::ablauf($cfg, $pdo, $holen);
             if ($ab->laeuft()) {
@@ -119,7 +128,7 @@ final class UpdatePlaner
                 $tag = $now - ($now % 86400);
                 self::metaSetzen($pdo, 'update_pruefung_termin', (string)random_int($tag + 86400, $tag + 2 * 86400 - 1));
                 self::indexAktualisieren($pdo, $cfg, $now, $holen);
-
+                // Gateway-Firmware im selben Rhythmus (Spec 2026-10-06, 2.3)
                 GeraeteUpdate::indexAktualisieren($pdo, $cfg, $now, $holen);
                 self::verfuegbarMelden($pdo, $cfg);
                 return;
@@ -130,6 +139,14 @@ final class UpdatePlaner
         }
     }
 
+    /**
+     * Darf ein laufendes Update jetzt weiterarbeiten? (Spec Abschnitt 8,
+     * letzter Punkt.) Ein automatischer Lauf ausserhalb des Fensters wartet an
+     * einem sicheren Punkt - vor dem Kopieren, auch zwischen zwei Stufen -
+     * aufs naechste Fenster. Nach dem Kopieren wird zu Ende gefuehrt, sonst
+     * bliebe die Installation im Wartungsmodus stehen. Manuelle Laeufe hat der
+     * Inhaber selbst angestossen; sie gehen immer weiter.
+     */
     public static function sollWeiter(PDO $pdo, array $cfg, Ablauf $ab, int $now): bool
     {
         $z = $ab->zustand();
@@ -139,6 +156,7 @@ final class UpdatePlaner
         return Fenster::enthaelt(self::einstellungen($pdo, $cfg)['fenster_arr'], $now);
     }
 
+    /** Reiter "erneut versuchen": hebt die Sperre einer gescheiterten Version auf. */
     public static function erneutVersuchen(PDO $pdo): void
     {
         $pdo->exec("DELETE FROM fm_meta WHERE k IN ('update_fehlversion', 'update_termin')");
@@ -165,7 +183,7 @@ final class UpdatePlaner
         $ende = Fenster::naechstes($e['fenster_arr'], $termin)[1];
         self::terminSetzen($pdo, $e, $ende);
         if ($now >= $ende) {
-            return;
+            return;   // Termin ohne Poll verstrichen - naechstes Fenster
         }
         $liste = self::indexAktualisieren($pdo, $cfg, $now, $holen);
         if ($liste === null) {
@@ -175,7 +193,7 @@ final class UpdatePlaner
         $fehl = self::meta($pdo, 'update_fehlversion', '');
         foreach ($ziele as $z) {
             if ($z['v'] === $fehl) {
-                return;
+                return;   // erst eine neuere Version oder der Reiter versucht es wieder
             }
         }
         if (count($ziele) > 0) {
@@ -188,6 +206,8 @@ final class UpdatePlaner
         self::metaSetzen($pdo, 'update_termin', (string)Fenster::termin($e['fenster_arr'], $ab, 'random_int'));
         self::metaSetzen($pdo, 'update_termin_fenster', $e['fenster']);
     }
+
+    // ------------------------------------------------------------ Einstellungen
 
     public static function einstellungen(PDO $pdo, array $cfg): array
     {
@@ -219,7 +239,9 @@ final class UpdatePlaner
         if ($f !== null) {
             self::metaSetzen($pdo, 'update_fenster', Fenster::text($f));
         }
-
+        // Den Termin sofort im (neuen) Fenster wuerfeln, nicht erst beim
+        // naechsten Poll - sonst zeigt der Reiter nach dem Speichern noch
+        // einen Termin im alten Fenster (Nutzermeldung 2026-09-28).
         self::terminSetzen($pdo, self::einstellungen($pdo, $cfg), $now !== null ? $now : time());
         return array('ok' => true, 'code' => '');
     }
@@ -257,6 +279,8 @@ final class UpdatePlaner
         );
     }
 
+    // ------------------------------------------------------------ Versionsliste
+
     public static function indexAktualisieren(PDO $pdo, array $cfg, int $now, ?callable $holen = null, ?string $pub32 = null): ?array
     {
         self::laden($cfg);
@@ -290,6 +314,8 @@ final class UpdatePlaner
         return count($neu) > 0 ? $neu[count($neu) - 1] : null;
     }
 
+    // ------------------------------------------------------------ Mails
+
     public static function verfuegbarMelden(PDO $pdo, array $cfg, ?callable $sender = null): void
     {
         self::laden($cfg);
@@ -300,7 +326,7 @@ final class UpdatePlaner
         self::metaSetzen($pdo, 'update_mail_verfuegbar', $neu['v']);
         $upd = Lizenz::updatesBis($pdo);
         if (self::autoErlaubt($pdo, $cfg)['ok'] && $upd !== null && $neu['datum'] <= $upd) {
-            return;
+            return;   // kommt ohnehin automatisch - dann meldet die Fertig-Mail
         }
         UpdateMail::senden($pdo, $cfg, function () use ($neu) {
             $absaetze = array(Lang::t('update.mail.verfuegbar_text', $neu['v'], Version::aktuell()));
@@ -332,6 +358,7 @@ final class UpdatePlaner
         });
     }
 
+    /** Einmal je beendetem Lauf; true, wenn gemeldet wurde. */
     public static function abschlussMelden(PDO $pdo, array $cfg, Ablauf $ab, ?callable $sender = null): bool
     {
         $z = $ab->zustand();
@@ -340,7 +367,8 @@ final class UpdatePlaner
         }
         $ab->markiereGemeldet();
         if ($z['schritt'] === 'fertig') {
-
+            // "Letztes Update" im Reiter - dauerhaft, der Laufzustand wird
+            // beim naechsten Lauf ersetzt.
             self::metaSetzen($pdo, 'update_zuletzt', (string)(int)($z['aktualisiert'] ?? time()));
             UpdateMail::senden($pdo, $cfg, function () use ($z) {
                 $absaetze = array(Lang::t('update.mail.fertig_text', $z['start_v'], $z['ziel_v']));
@@ -351,7 +379,9 @@ final class UpdatePlaner
             }, $sender);
             return true;
         }
-
+        // Gesperrt wird eine Version nur, wenn sie die Installation schon
+        // veraendert hatte (Spec 9.5). Ein Abbruch davor - etwa ein Netzfehler
+        // beim Laden - wird am naechsten Termin einfach erneut versucht.
         $nachAenderung = $z['schritt'] === 'zurueckgespielt'
             || in_array((string)$z['fehler_schritt'], Ablauf::NACH_AENDERUNG, true);
         if ($z['lauf'] === 'auto' && $nachAenderung) {
@@ -364,7 +394,8 @@ final class UpdatePlaner
             } elseif ($nachAenderung) {
                 $absaetze[] = Lang::t('update.mail.nicht_zurueckgespielt');
             } else {
-
+                // Vor dem Kopieren: nichts zurueckzuspielen. Bei einer Kette
+                // laeuft schon die Zwischenversion - Version::aktuell() nennt sie.
                 $absaetze[] = Lang::t('update.mail.unveraendert', Version::aktuell());
                 if ($z['lauf'] === 'auto') {
                     $absaetze[] = Lang::t('update.mail.erneut');
@@ -375,6 +406,8 @@ final class UpdatePlaner
         }, $sender);
         return true;
     }
+
+    // ------------------------------------------------------------ Anzeige
 
     public static function uebersicht(PDO $pdo, array $cfg, int $now): array
     {
@@ -420,9 +453,10 @@ final class UpdatePlaner
             'fehlversion' => self::meta($pdo, 'update_fehlversion', ''),
             'upload' => self::datenDir($cfg) !== '' ? UpdateUpload::bereit(self::datenDir($cfg) . '/update') : null,
             'wartung_aktiv' => Wartung::aktiv($now),
-
+            // Updates der Geraete (Spec 2026-10-06): eigener Abschnitt im Reiter
             'geraete' => GeraeteUpdate::anzeige($pdo, $cfg),
-
+            // Installationsstatistik (Spec 2026-10-30): Schalter und die Werte
+            // der naechsten Meldung, so wie sie gesendet wuerden
             'statistik' => Statistik::einstellungen($pdo, $cfg) + array('daten' => Statistik::daten($pdo)),
         );
     }
@@ -439,6 +473,8 @@ final class UpdatePlaner
         $st->execute(array($now - self::AGENTEN_FRIST));
         return (int)$st->fetchColumn() > 0;
     }
+
+    // ------------------------------------------------------------ Hilfen
 
     private static function datenDir(array $cfg): string
     {

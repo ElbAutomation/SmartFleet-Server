@@ -1,8 +1,4 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -11,18 +7,31 @@ require_once __DIR__ . '/Layout.php';
 require_once __DIR__ . '/Popup.php';
 require_once __DIR__ . '/../Lang.php';
 
+/**
+ * Popup "Freigabe" - EINMAL im Dokument gerendert, von chart.php UND
+ * systemchart.php eingebunden (identisches Popup, der Ziel-Kontext kommt
+ * beim Oeffnen ueber window.FMFreigabe.oeffnen()). Siehe
+ * docs/superpowers/specs/2026-09-22-chart-freigabe-design.md Abschnitt 4.
+ */
 final class FreigabeModal
 {
     public static function html(string $csrf): string
     {
         $t = function (string $k): string { return Layout::esc(\FM\Lang::t($k)); };
 
+        // Die Fehlertexte gehen als JSON mit - dasselbe Muster wie
+        // ChartsView::html()/charts-view.js. Ein frueherer Versuch rief im
+        // Browser window.FMLang.t() auf; dieses Objekt gibt es im ganzen
+        // Projekt nicht, der Fallback griff daher IMMER und der Nutzer sah
+        // den rohen Fehlercode ("lizenz", "csrf", "unbekannt") statt eines
+        // Satzes - und die uebersetzten Schluessel waren tote Zeilen in
+        // de.ini/en.ini.
         $texte = array();
         foreach (array('lizenz', 'sitzung', 'csrf', 'methode', 'antwort',
                        'ungueltig', 'berechtigung', 'unbekannt') as $k) {
             $texte[$k] = \FM\Lang::t('freigabe.fehler_' . $k);
         }
-
+        // Hinweis oben im Popup, wenn die Stufe keine Freigabelinks hat.
         $texte['nur_silver'] = \FM\Lang::t('lizenz.nur_silver');
         $json = json_encode($texte, JSON_UNESCAPED_UNICODE);
 
@@ -33,7 +42,11 @@ final class FreigabeModal
             . ' data-titel-bearbeiten="' . $t('freigabe.popup_titel_bearbeiten') . '"'
             . ' data-speichern-neu="' . $t('freigabe.speichern') . '"'
             . ' data-speichern-bearbeiten="' . $t('freigabe.speichern_bearbeiten') . '">' . "\n";
-
+        // Popup-Redesign (Variante Reiter): der Link steht OBEN, sobald es
+        // die Freigabe gibt (freigabe.js schaltet data-fr="ergebnis-block").
+        // Reiter Zugriff und Darstellung; Speichern und Loeschen im Fuss.
+        // Readonly statt disabled, damit sich der Link markieren laesst; der
+        // Kopieren-Knopf steht fest neben dem Feld.
         $opt = function (array $werte) use ($t): string {
             $h = '';
             foreach ($werte as $wert => $key) {
@@ -58,7 +71,8 @@ final class FreigabeModal
             . Popup::zeile(\FM\Lang::t('freigabe.zoom_label'), '<select data-fr="zoom">' . $opt(array(
                 '' => 'freigabe.zoom_aktuell', 'stunden_6' => 'freigabe.zoom_stunden_6', 'stunden_24' => 'freigabe.zoom_stunden_24',
                 'tage_2' => 'freigabe.zoom_tage_2', 'tage_7' => 'freigabe.zoom_tage_7', 'tage_30' => 'freigabe.zoom_tage_30')) . '</select>')
-
+            // Das Theme des geteilten Links (Nutzerwunsch 2026-09-27): zwei
+            // Werte, share.php hat keinen Umschalter.
             . Popup::zeile(\FM\Lang::t('freigabe.theme_label'), Popup::segment('fm-fr-theme', array(
                 'hell' => array(\FM\Lang::t('freigabe.theme_hell'), ''),
                 'dunkel' => array(\FM\Lang::t('freigabe.theme_dunkel'), ''),
@@ -79,7 +93,8 @@ final class FreigabeModal
             'titelAttr' => ' data-fr="titel"',
             'meldung' => Popup::meldung(' data-fr="fehler"'),
         ));
-
+        // Die Attribute des Overlays kommen aus der Zeile oben ($html) - die
+        // Karte selbst beginnt nach dem ersten Zeilenumbruch.
         $html .= substr($karte, strpos($karte, "\n") + 1);
         $html .= "\n";
 

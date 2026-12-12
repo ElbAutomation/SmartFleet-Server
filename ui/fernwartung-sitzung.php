@@ -1,9 +1,10 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Tab der Fernwartung eines SmartFleet-Gateways (Spec
+// 2026-10-11-esp32-p4b-fernwartung, 15): zeigt den Aufbau der Sitzung und
+// danach die Seite des Gateways selbst, im Vollbild in einem isolierten
+// iframe. Die Aufrufe der Seite stellt assets/fm-fernsitzung.js ueber
+// fernwartung-api.php (aufruf/ergebnisse). Rolle wie dort: Administrator am
+// Standort.
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
@@ -13,11 +14,18 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
+// Kein Autoloader - jede benutzte Klasse explizit.
 foreach (array('Config', 'Db', 'Auth', 'Session', 'Store', 'Rollen', 'Lang', 'Nummern') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
 
+/**
+ * Darf dieser Aufrufer die Fernwartung dieses Gateways sehen? Reine
+ * Funktion wie live_entscheiden().
+ *
+ * @return array ['ok'=>bool,'code'=>string,'standort'=>string,'geraet'=>string]
+ */
 function fernsitzung_entscheiden(PDO $pdo, array $wer, string $siteId, int $msno): array
 {
     $aus = array('ok' => false, 'code' => '', 'standort' => '', 'geraet' => '');
@@ -28,7 +36,7 @@ function fernsitzung_entscheiden(PDO $pdo, array $wer, string $siteId, int $msno
     $store = new FM\Store($pdo);
     $site = $store->siteById($siteId);
     if (empty($site)) {
-        $aus['code'] = 'berechtigung';
+        $aus['code'] = 'berechtigung';   // kein Hinweis, ob es den Standort gibt
         return $aus;
     }
     $geraet = FM\Nummern::geraetZuMsno($pdo, $siteId, $msno);
@@ -98,7 +106,7 @@ if (!defined('FM_FERNSITZUNG_TESTMODUS')) {
     if ($e['geraet'] !== '') {
         echo '<p class="fm-form-help">' . $esc(sprintf(FM\Lang::t('fernwartung.fs_geraet'), $e['geraet'])) . '</p>';
     }
-
+    // Inhalt (Aufbau, Laden, Ende) fuellt fm-fernsitzung.js
     echo '<div class="fm-fw" data-fs-inhalt></div>'
         . '<div class="fm-fw-knopfzeile" data-fs-schliessen-zeile hidden><button type="button" class="fm-btn fm-btn-sekundaer" data-fs-schliessen>'
         . $t('fs_tab_schliessen') . '</button></div>'

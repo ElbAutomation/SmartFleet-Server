@@ -1,9 +1,19 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Alarmmanagement: Empfaenger aufloesen und Mails verschicken (Spec 6).
+// Loest FM\AlarmMail ab, das nur an config.php['admin_mail'] schickte.
+//
+// Empfaenger werden beim AUSLOESEN aufgeloest, nicht beim Speichern: ein
+// neuer Administrator ist automatisch dabei, ein Nutzer ohne Zugriff mehr
+// auf den Standort bekommt nichts mehr.
+//
+// EINE MAIL JE ADRESSE UND LAUF (dieselbe Ueberlegung wie Subsystem 6: ein
+// Netzausfall ist ein Ereignis). Wer in drei Regeln steht, bekommt eine Mail
+// mit drei Eintraegen.
+//
+// Der Riegel sitzt in AlarmLauf (gemeldet_at vor dem Versand). Scheitert der
+// Versand, wird er nicht zurueckgenommen und nicht wiederholt - eine
+// ausgefallene Alarmmail kostet die Benachrichtigung, eine Wiederholung bei
+// dauerhaft kaputtem Mailweg dagegen eine Mailschleife im Minutentakt.
 declare(strict_types=1);
 
 namespace FM;
@@ -28,15 +38,23 @@ require_once __DIR__ . '/Ui/Miniservers.php';
 
 final class AlarmVersand
 {
-
+    /** Ortszeit, wenn config.php['zeitzone'] fehlt oder ungueltig ist. */
     const ZEITZONE_VORGABE = 'Europe/Berlin';
 
+    /** Zeitbudget fuer den Versand eines Laufs (Sekunden), siehe senden(). */
     const BUDGET_S = 5.0;
 
     const OPERATOR_ZEICHEN = array('eq' => '=', 'ne' => '≠', 'gt' => '>', 'lt' => '<', 'ge' => '≥', 'le' => '≤');
 
+    /** Mailfarben je Schweregrad (Mails haben kein fm.css). */
     const FARBE = array('niedrig' => '#2e7d4f', 'mittel' => '#9a6600', 'hoch' => '#c2531f', 'kritisch' => '#b3422e');
 
+    /**
+     * Hat dieser Nutzer (Zeile aus fm_puser) Zugriff auf den Standort?
+     * Aktiv, und entweder global (auch Inhaber) oder mit einer Zuordnung
+     * zu genau diesem Standort. Das eingebaute Support-Konto ist
+     * 'inactive' und faellt damit heraus.
+     */
     public static function hatZugriff(PDO $pdo, array $puser, string $siteId): bool
     {
         if (!isset($puser['state']) || $puser['state'] !== 'active') {
@@ -46,11 +64,16 @@ final class AlarmVersand
         return $standorte === null || isset($standorte[$siteId]);
     }
 
+    /** Aktive Nutzer, einmal je Aufruf gelesen. */
     private static function aktiveNutzer(PDO $pdo): array
     {
         return $pdo->query("SELECT * FROM fm_puser WHERE state = 'active' ORDER BY id")->fetchAll();
     }
 
+    /**
+     * Eindeutige, kleingeschriebene Adressen einer Regel, sortiert.
+     * Rolle: GENAU diese Rolle am Standort (nicht "und hoeher").
+     */
     public static function adressen(PDO $pdo, array $regel, string $tier, ?array $nutzer = null): array
     {
         $nutzer = $nutzer !== null ? $nutzer : self::aktiveNutzer($pdo);
@@ -86,6 +109,12 @@ final class AlarmVersand
         return $liste;
     }
 
+    /**
+     * Verschickt die Mails eines Laufs. Stumme Ereignisse (Standort
+     * stummgeschaltet) gehen nicht raus, stehen aber im Audit-Log.
+     *
+     * @return array{mails:int, fehler:int}
+     */
     public static function senden(PDO $pdo, array $ereignisse, array $cfg, int $now, ?callable $sender = null,
         ?string $tier = null, ?float $budgetS = null): array
     {
@@ -129,12 +158,18 @@ final class AlarmVersand
         $partner   = MailConfig::partnerName($pdo);
 
         foreach ($jeAdresse as $adresse => $liste) {
-
+            // Der Versand laeuft im Poll eines Standorts. Nach dem Budget
+            // wird nicht weiter versendet - ein langsamer oder haengender
+            // Mailweg darf die Poll-Antwort nicht aufhalten, sonst
+            // wiederholt der Agent seinen Stapel. Der Riegel ist schon
+            // gesetzt: der Rest geht ins Audit-Log, nicht in einen neuen
+            // Versuch (lieber eine fehlende Mail als eine Schleife).
             if (microtime(true) - $start > $budgetS) {
                 $ergebnis['aufgeschoben']++;
                 continue;
             }
-
+            // Jede Mail in der Sprache ihres Empfaengers; eine Adresse ohne
+            // Nutzer bekommt die Standardsprache des Servers.
             $mail = Lang::mitSprache(Lang::fuerAdresse($pdo, (string)$adresse),
                 function () use ($pdo, $liste, $namen, $baseUrl, $now, $cfg, $partner) {
                     return array(
@@ -162,6 +197,7 @@ final class AlarmVersand
         return $ergebnis;
     }
 
+    /** Bedingung als lesbarer Text, z. B. "CPU Auslastung ≥ 80 %". */
     public static function bedingungText(PDO $pdo, array $regel): string
     {
         $op = isset(self::OPERATOR_ZEICHEN[$regel['operator']]) ? self::OPERATOR_ZEICHEN[$regel['operator']] : $regel['operator'];
@@ -176,12 +212,14 @@ final class AlarmVersand
         return $label . ' ' . $op . ' ' . $zahl . ($einheit !== '' ? ' ' . $einheit : '');
     }
 
+    /** @return array{0:string,1:string} Bezeichnung und Einheit eines Systemwerts */
     public static function wertLabel(PDO $pdo, array $regel): array
     {
         $key = (string)$regel['quelle_key'];
         if (strpos($key, 'k:') === 0) {
             $k = substr($key, 2);
-
+            // Kennzahlen aller Geraetetypen des Standorts (eine lb-Regel gilt
+            // fuer jedes Geraet).
             $lb = array();
             foreach (AlarmRegel::geraeteTypen($pdo, (string)$regel['site_id']) as $gw) {
                 $lb = $lb + Systemmetriken::fuer(0, $gw);
@@ -208,6 +246,7 @@ final class AlarmVersand
             (string)$r['e_agent'], (string)$r['e_kat']));
     }
 
+    /** Standort- und Geraetenamen fuer alle Ereignisse, wenige Abfragen. */
     private static function namen(PDO $pdo, array $ereignisse): array
     {
         $sites = array();
@@ -217,7 +256,8 @@ final class AlarmVersand
         $ids = array_keys($sites);
         $in = implode(',', array_fill(0, count($ids), '?'));
         $aus = array('site' => array(), 'lb' => array(), 'ms' => array());
-
+        // Der Name des LoxBerry steht am primaeren Geraet (fm_device), nicht
+        // mehr in fm_site - Store::siteById() legt ihn wie ueberall an.
         $store = new Store($pdo);
         foreach ($ids as $id) {
             $r = $store->siteById((string)$id);
@@ -251,7 +291,7 @@ final class AlarmVersand
         if ($msno === 0) {
             return isset($namen['lb'][$siteId]) ? $namen['lb'][$siteId] : 'LoxBerry';
         }
-
+        // Weitere Geraete des Standorts (Spec 2026-10-06-mehrere-geraete).
         if (isset($namen['geraet'][$siteId][$msno])) {
             return $namen['geraet'][$siteId][$msno];
         }
@@ -301,6 +341,7 @@ final class AlarmVersand
         return $d->format('d.m.Y H:i T');
     }
 
+    /** Die Felder eines Ereignisses als Liste Beschriftung => Wert. */
     private static function felder(PDO $pdo, array $e, array $namen): array
     {
         $sid = (string)$e['site_id'];

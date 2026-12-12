@@ -1,9 +1,16 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Lesequelle fuer .Loxone-Projektdateien. Loxone Config schreibt mitunter
+// einzelne Bytes in Windows-1252 statt UTF-8 in die Datei (belegt: 0x95,
+// das Aufzaehlungszeichen, in einem Befehlstext). libxml verweigert dann
+// das ganze Dokument ("Input is not proper UTF-8") - simplexml liefert gar
+// nichts, XMLReader bricht an dieser Stelle ab. Der Filter ersetzt jedes
+// ungueltige Byte beim Lesen durch sein Windows-1252-Zeichen, streamend,
+// damit auch grosse Projektdateien nicht ganz im PHP-Speicher landen.
+//
+// Ausserdem schreibt Loxone Config bei manchen Plugin-Bausteinen ein
+// Attribut doppelt (belegt 2026-10-29: Fronius-Plugin, ApiActor mit zweimal
+// Title="..."). libxml bricht dort mit "Attribute Title redefined" ab. Der
+// Filter laesst das zweite Vorkommen weg.
 declare(strict_types=1);
 
 namespace FM;
@@ -12,6 +19,7 @@ final class XmlQuelle
 {
     const FILTER = 'fm.utf8reparatur';
 
+    /** URI fuer simplexml_load_file()/XMLReader::open() statt des rohen Pfads. */
     public static function uri(string $pfad): string
     {
         if (!in_array(self::FILTER, stream_get_filters(), true)) {
@@ -20,6 +28,11 @@ final class XmlQuelle
         return 'php://filter/read=' . self::FILTER . '/resource=' . $pfad;
     }
 
+    /**
+     * Ersetzt ungueltige UTF-8-Bytes durch ihr Windows-1252-Zeichen. Gueltige
+     * Folgen bleiben unveraendert; ein Byte ohne Zeichen in Windows-1252
+     * (0x81, 0x8D, 0x8F, 0x90, 0x9D) wird zu U+FFFD.
+     */
     public static function reparieren(string $s): string
     {
         if (mb_check_encoding($s, 'UTF-8')) {
@@ -48,6 +61,12 @@ final class XmlQuelle
         return is_string($u) && $u !== '' ? $u : "\u{FFFD}";
     }
 
+    /**
+     * Laesst in jedem Start-Tag ein Attribut weg, dessen Name im selben Tag
+     * schon vorkam; das erste Vorkommen bleibt. $s muss aus ganzen Tags
+     * bestehen. Werte sind gequotet und werden mitverbraucht, ein "x=" in
+     * einem Wert zaehlt deshalb nicht als Attribut.
+     */
     public static function doppelteAttributeWeg(string $s): string
     {
         $r = preg_replace_callback(
@@ -80,6 +99,13 @@ final class XmlQuelle
         return $r === null ? $s : $r;
     }
 
+    /**
+     * Ab wo der Filter zurueckhaelt: ab dem letzten "<" im neuen Teil, also
+     * vor dem Tag, der vielleicht erst im naechsten Block endet. Ohne "<" im
+     * neuen Teil bleibt alles stehen; ein Tag mit sehr langem Wert wird so
+     * gesammelt, ohne den alten Teil jedes Mal neu zu durchsuchen. Vor "<"
+     * (ASCII) endet nie eine angefangene UTF-8-Folge.
+     */
     public static function haltAb(string $daten, int $neuAb): int
     {
         $p = strrpos($daten, '<', $neuAb);
@@ -89,9 +115,15 @@ final class XmlQuelle
 
 final class Utf8ReparaturFilter extends \php_user_filter
 {
-
+    /** @var string */
     private $rest = '';
 
+    /**
+     * @param resource $in
+     * @param resource $out
+     * @param int $consumed
+     * @param bool $closing
+     */
     public function filter($in, $out, &$consumed, $closing): int
     {
         $daten = $this->rest;

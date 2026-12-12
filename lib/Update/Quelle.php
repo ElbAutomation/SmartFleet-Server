@@ -1,9 +1,8 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// HTTPS-Abruf fuer Versionsliste und Paket (Spec 2026-09-28-server-updates,
+// Abschnitt 8). curl, wenn vorhanden, sonst allow_url_fopen - beides nicht
+// Pflicht; ohne beides gibt es kein automatisches Update. Nur https, keine
+// Weiterleitung, hoechstens $max Bytes, 3 s Verbindung / 8 s gesamt.
 declare(strict_types=1);
 
 namespace FM\Update;
@@ -17,11 +16,17 @@ final class Quelle
         return self::moeglichAus(function_exists('curl_init'), (string)ini_get('allow_url_fopen'), stream_get_wrappers());
     }
 
+    /**
+     * allow_url_fopen=0 liefert ini_get() als "0", nicht als "" - ein Test auf
+     * "nicht leer" meldete dann Netz, das es nicht gibt. Ohne openssl fehlt
+     * ausserdem der https-Wrapper.
+     */
     public static function moeglichAus(bool $curl, string $fopenIni, array $wrapper): bool
     {
         return $curl || (filter_var($fopenIni, FILTER_VALIDATE_BOOLEAN) && in_array('https', $wrapper, true));
     }
 
+    /** Verzeichnis-URL der Versionsliste (mit abschliessendem Schraegstrich). */
     public static function basis(string $indexUrl): string
     {
         return substr($indexUrl, 0, (int)strrpos($indexUrl, '/') + 1);

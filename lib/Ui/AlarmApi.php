@@ -1,9 +1,8 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Alarmmanagement: die Entscheidungen hinter ui/alarm-api.php - Sitzung,
+// Standort, Rolle, Lizenz, Grenze und die einzelnen Aktionen. Muster und
+// Abweisungsreihenfolge wie Ui\DashboardApi::entscheiden():
+// sitzung -> ungueltig -> unbekannt -> berechtigung -> lizenz.
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -34,13 +33,14 @@ require_once __DIR__ . '/Miniservers.php';
 
 final class AlarmApi
 {
-
+    /** Ansehen ab Betrachter, alles andere ab Administrator am Standort (Spec 8). */
     const MIN = array(
         'liste' => 'betrachter',
         'lesen' => 'administrator', 'optionen' => 'administrator',
         'speichern' => 'administrator', 'schalten' => 'administrator', 'loeschen' => 'administrator',
         'vorgaben_speichern' => 'administrator',
     );
+
 
     public static function entscheiden(
         PDO $pdo, array $chk, array $wer, string $siteId, string $aktion, array $daten, int $now,
@@ -70,6 +70,8 @@ final class AlarmApi
             return $fehl('lizenz');
         }
 
+        // Aktionen mit einer id holen die Regel EINMAL und pruefen, dass sie
+        // zu DIESEM Standort gehoert.
         $regel = null;
         $mitId = in_array($aktion, array('lesen', 'schalten', 'loeschen'), true)
             || ($aktion === 'speichern' && isset($daten['id']) && $daten['id'] !== null);
@@ -98,7 +100,9 @@ final class AlarmApi
                 $darfAendern = Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo);
                 $zeilen = array();
                 foreach (AlarmRegel::liste($pdo, $siteId, $msno) as $r) {
-
+                    // Die Tabelle zeigt nur die Anzahl. Adressen und
+                    // Nutzer-IDs gehen nur an den, der die Regel auch
+                    // bearbeiten darf (Review-Befund).
                     $r['empfaenger_anzahl'] = count($r['empfaenger']);
                     if (!$darfAendern) {
                         unset($r['empfaenger']);
@@ -164,6 +168,7 @@ final class AlarmApi
         return $fehl('ungueltig');
     }
 
+    /** msno => Name; 0 = LoxBerry. */
     private static function geraeteNamen(PDO $pdo, array $site): array
     {
         $namen = array(0 => Miniservers::loxberryName($site));
@@ -186,6 +191,13 @@ final class AlarmApi
         return isset($namen[$r['msno']]) ? $namen[$r['msno']] : Lang::t('site.geraet_unbekannt', (int)$r['msno']);
     }
 
+    /**
+     * Zusammenfassung fuer die Spalte "Zustand": ausgeloest (mit dem
+     * fruehesten Alarmbeginn), prueft (Mindestdauer laeuft), zuletzt
+     * (frueher ausgeloest) oder ok.
+     *
+     * @return array{art:string, ts:?int, anzahl:int}
+     */
     private static function zustand(array $r): array
     {
         $aktiv = array();
@@ -209,6 +221,7 @@ final class AlarmApi
         return array('art' => 'ok', 'ts' => null, 'anzahl' => 0);
     }
 
+    /** Alles, was das Popup fuer seine Dropdowns braucht. */
     private static function optionen(PDO $pdo, array $site, string $tier, int $now): array
     {
         $siteId = (string)$site['id'];
@@ -224,6 +237,9 @@ final class AlarmApi
         }
         $geraete[] = array('geraet' => 'alle', 'msno' => null, 'name' => Lang::t('alarm.geraet_alle'));
 
+        // Kennzahlen der Geraete: die aller Geraetetypen am Standort (eine
+        // lb-Regel gilt fuer jedes Geraet - Spec 2026-10-06-mehrere-geraete),
+        // jede Kennzahl einmal.
         $geraeteKat = array();
         foreach (\FM\AlarmRegel::geraeteTypen($pdo, $siteId) as $gw) {
             $geraeteKat = $geraeteKat + Systemmetriken::fuer(0, $gw);
@@ -235,6 +251,7 @@ final class AlarmApi
             }
         }
 
+        // Aktuelle Kennzahlwerte je Geraet, fuer den Hilfetext im Popup.
         $aktuell = array();
         $st = $pdo->prepare('SELECT scope, msno, mkey, val, ts FROM fm_metric_live WHERE site_id = ?');
         $st->execute(array($siteId));
@@ -254,7 +271,8 @@ final class AlarmApi
                     continue;
                 }
                 list($v, $ts) = $gemessen;
-
+                // Miniserver-CPU: derselbe Mittelwert, nach dem die
+                // Regel urteilt (AlarmLauf, Metrics::cpuMittel()).
                 if ($k === 'cpu' && $n > 0) {
                     $m = \FM\Metrics::cpuMittel($pdo, $siteId, $n, intdiv($now, 300) * 300);
                     if ($m === null) {
@@ -286,7 +304,9 @@ final class AlarmApi
         foreach (Rollen::verfuegbareRollen($tier) as $k => $label) {
             $rollen[] = array('key' => $k, 'label' => $label);
         }
-
+        // Nutzer und freie Adressen DIESES Standorts - fuer die Anzeige
+        // gespeicherter Empfaenger und die Vorschlagsliste im Popup, die
+        // damit ohne weitere Anfragen je Tastendruck auskommt.
         $empf = self::vorschlaege($pdo, $siteId, $tier, '', 0);
         return array(
             'geraete' => $geraete, 'kennzahlen' => $kennzahlen, 'werte' => $werte, 'aktuell' => $aktuell,
@@ -297,6 +317,11 @@ final class AlarmApi
         );
     }
 
+    /**
+     * Nutzer und freie Adressen fuer "Weiterer Empfaenger" - nur aus DIESEM
+     * Standort. Das Popup filtert sie selbst; $q und $max bleiben fuer eine
+     * serverseitige Suche, falls die Listen einmal zu gross werden.
+     */
     private static function vorschlaege(PDO $pdo, string $siteId, string $tier, string $q, int $max = 0): array
     {
         $q = mb_strtolower(trim($q), 'UTF-8');

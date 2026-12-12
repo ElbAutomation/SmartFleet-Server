@@ -1,9 +1,11 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
+
+// Hauptreiter "Gateways" (Nutzerwunsch 2026-10-07): alle Gateways aller
+// Standorte, die der Nutzer sehen darf - LoxBerrys mit Plugin und
+// SmartFleet-Gateways -, analog zum Reiter "Miniserver" (miniserver.php):
+// Filter nach Zustand, sortierbare Spalten. Der Name fuehrt auf die Seite
+// des Gateways, der Standort auf die Standortseite.
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
 FM\ErrorHandler::install('html');
@@ -54,6 +56,7 @@ function gw_sort_link(string $spalte, string $label, string $aktSpalte, string $
     return '<a href="gateways.php?' . FM\Ui\Layout::esc($qs) . '">' . FM\Ui\Layout::esc($label) . $pfeil . '</a>';
 }
 
+/** Die Tabelle (eigene Funktion, damit sie sich ohne Datenbank pruefen laesst). */
 function gw_liste_tabelle_rendern(array $rows, string $sortSpalte, string $sortRichtung, string $zustandFilter): void
 {
     $esc = function (string $t): string { return FM\Ui\Layout::esc($t); };
@@ -78,10 +81,12 @@ function gw_liste_tabelle_rendern(array $rows, string $sortSpalte, string $sortR
         echo '<tr><td colspan="8">' . $esc(FM\Lang::t($schluessel)) . '</td></tr>' . "\n";
     }
     foreach ($rows as $r) {
-
+        // Namen stammen aus der Meldung eines Gateways - fremde Eingabe,
+        // deshalb immer durch esc().
         $typ = FM\Lang::t($r['typ'] === 'esp32' ? 'common.geraetetyp_gateway' : 'common.geraetetyp_loxberry');
         $ziel = FM\Ui\Miniservers::geraetUrl($r['site_id'], (int)$r['msno']);
-
+        // data-row-href (initClickableRows(), fm.js): die ganze Zeile fuehrt
+        // auf die Seite des Gateways, wie in der Standortuebersicht.
         echo '<tr data-row-href="' . $esc($ziel) . '">' . "\n";
         echo '<td><span class="fm-badge ' . FM\Ui\Geraetebox::badgeKlasse($r['zustand']) . '">'
             . $esc(FM\Ui\Geraetebox::zustandLabel($r['zustand'])) . '</span></td>' . "\n";
@@ -102,6 +107,7 @@ if (!defined('FM_UI_TESTMODUS')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
 
+    // Session zuerst - bevor irgendetwas gelesen wird.
     $session = FM\Ui\Layout::requireSession($pdo);
     $user    = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$session['user_id']), $pdo);
     $flash   = FM\Ui\Layout::flashLesen($pdo);
@@ -125,7 +131,7 @@ if (!defined('FM_UI_TESTMODUS')) {
 
     echo '<div class="fm-card">' . "\n";
     echo '<div class="fm-card-title">' . FM\Ui\Layout::esc(FM\Lang::t('nav.gateways')) . '</div>' . "\n";
-
+    // Filter nach Zustand wie im Reiter "Miniserver".
     echo '<form method="get" action="gateways.php" class="fm-form-row fm-filter-zeile">' . "\n";
     echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('common.label_zustand')) . '</span>' . "\n";
     echo '<span class="fm-form-control"><select name="zustand" onchange="this.form.submit()">' . "\n";
@@ -140,7 +146,7 @@ if (!defined('FM_UI_TESTMODUS')) {
     echo '</form>' . "\n";
 
     gw_liste_tabelle_rendern($rows, $sortSpalte, $sortRichtung, $zustandFilter);
-    echo '</div>' . "\n";
+    echo '</div>' . "\n"; // .fm-card
 
     echo FM\Ui\Layout::foot();
     exit;

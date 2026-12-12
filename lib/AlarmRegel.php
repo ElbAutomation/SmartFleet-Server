@@ -1,9 +1,12 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Alarmmanagement: Regeln je Standort lesen, pruefen, speichern, schalten,
+// loeschen; Standortvorgaben fuer Mindestdauer und Erinnerung; Grenze der
+// Regeln je Standort nach Lizenzstufe (Spec 4, 8).
+//
+// pruefen() ist die EINE Stelle, an der ein Request zu einer Regel wird.
+// Jeder Wert wird gegen die Kataloge in AlarmLogik bzw. gegen den Bestand
+// DIESES Standorts geprueft - ein Miniserver, ein Bausteinausgang oder ein
+// Nutzer eines anderen Standorts kommt nicht durch.
 declare(strict_types=1);
 
 namespace FM;
@@ -24,6 +27,7 @@ final class AlarmRegel
     const FELDER         = array('max_regeln');
     const MAX_OBERGRENZE = 10000;
 
+    /** Vorgaben je Stufe (0 = unbegrenzt), falls die Matrix keinen Block "limits.alarme" traegt. */
     const STANDARD = array(
         'free'       => array('max_regeln' => 5),
         'silver'     => array('max_regeln' => 5),
@@ -35,10 +39,12 @@ final class AlarmRegel
     const BESCHREIBUNG_MAX = 500;
     const EMPFAENGER_MAX   = 20;
 
+    /** Schluessel der Standortvorgaben in fm_site_config. */
     const VORGABE_DAUER    = 'alarm_dauer_s';
     const VORGABE_ERINNERN = 'alarm_erinnern_s';
     const VORGABE_RUHE     = 'alarm_ruhe_s';
 
+    /** Liste der geloeschten Standardregeln (standard_key) in fm_site_config. */
     const STANDARD_GELOESCHT = 'alarm_standard_geloescht';
 
     public static function erlaubt(string $tier, string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null): bool
@@ -46,11 +52,13 @@ final class AlarmRegel
         return Lizenz::hat($tier, 'alarme', $pfad, $signer);
     }
 
+    /** Ist config.php[alarme] gesetzt (auch als leeres array()), gewinnt es bedingungslos. */
     public static function locked(array $cfg): bool
     {
         return array_key_exists(self::CONFIG_KEY, $cfg) && is_array($cfg[self::CONFIG_KEY]);
     }
 
+    /** Alles-oder-nichts: bekannte Schluessel, ganze Zahlen im erlaubten Bereich. */
     public static function gueltigeGrenze($a): bool
     {
         if (!is_array($a)) {
@@ -74,6 +82,13 @@ final class AlarmRegel
         return $basis;
     }
 
+    /**
+     * Wirksame Grenze - dieselbe Rangfolge wie Dashboard::wirksam():
+     * config.php (gesperrt) vor Stufenvorgabe; unterhalb Enterprise kann
+     * config.php nur einschraenken.
+     *
+     * @return array{max_regeln: ?int, gesperrt: bool} null = unbegrenzt
+     */
     public static function wirksam(array $cfg, string $tier, string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null): array
     {
         $basis    = self::stufenGrenzen($tier, $pfad, $signer);
@@ -100,6 +115,7 @@ final class AlarmRegel
         return (int)$st->fetchColumn();
     }
 
+    /** Eine Datenbankzeile in die Form, die Aufrufer und API benutzen (auch AlarmLauf). */
     public static function zeile(array $r): array
     {
         return array(
@@ -128,6 +144,7 @@ final class AlarmRegel
         );
     }
 
+    /** Empfaenger je Regel-ID fuer eine Liste von IDs, eine Abfrage (auch AlarmVersand). */
     public static function empfaengerVon(PDO $pdo, array $ids): array
     {
         $aus = array();
@@ -157,6 +174,15 @@ final class AlarmRegel
         return $z;
     }
 
+    /**
+     * Regeln eines Standorts. $msno === null: alle. Sonst die Regeln, die
+     * dieses Geraet betreffen, plus "Alle"; beim LoxBerry (0) zaehlen auch
+     * die Standort-Regeln dazu - die Verbindung des Standorts IST die des
+     * LoxBerry.
+     *
+     * Jede Zeile traegt 'empfaenger' und 'zustaende' (alle Zustandszeilen
+     * der Regel, fuer "ausgeloest seit" in der Tabelle).
+     */
     public static function liste(PDO $pdo, string $siteId, ?int $msno): array
     {
         $sql = 'SELECT * FROM fm_alarm_regel WHERE site_id = ?';
@@ -196,11 +222,22 @@ final class AlarmRegel
         return $zeilen;
     }
 
+    /**
+     * Kennzahl-Schluessel eines Geraetetyps ('lb' oder 'ms'); 'lb' an einem
+     * Standort mit SmartFleet-Gateway sind dessen Kennzahlen.
+     */
     public static function kennzahlen(string $typ, bool $gateway = false): array
     {
         return array_keys($typ === 'lb' ? Systemmetriken::fuer(0, $gateway) : Systemmetriken::miniserver());
     }
 
+    /**
+     * Geraetetypen des Standorts als Gateway-Schalter (false = LoxBerry,
+     * true = Gateway), jeder hoechstens einmal. Ohne Geraetezeile wie bisher
+     * der Typ des primaeren Geraets.
+     *
+     * @return bool[]
+     */
     public static function geraeteTypen(PDO $pdo, string $siteId): array
     {
         $st = $pdo->prepare('SELECT DISTINCT typ FROM fm_device WHERE site_id = ?');
@@ -212,6 +249,11 @@ final class AlarmRegel
         return count($typen) > 0 ? array_values(array_unique($typen)) : array(Systemmetriken::istGateway($pdo, $siteId));
     }
 
+    /**
+     * Macht aus einem Request eine gepruefte Regel samt Empfaengern.
+     *
+     * @return array{ok:bool, code:string, regel?:array, empfaenger?:array}
+     */
     public static function pruefen(PDO $pdo, string $siteId, array $d, ?string $tier = null): array
     {
         $fehl = function (string $code): array { return array('ok' => false, 'code' => $code); };
@@ -257,7 +299,9 @@ final class AlarmRegel
             $quelleKey = $str('quelle_key');
             if (strpos($quelleKey, 'k:') === 0) {
                 $k = substr($quelleKey, 2);
-
+                // Eine lb-Regel gilt fuer jedes Geraet des Standorts - gueltig
+                // ist eine Kennzahl, die mindestens einer der vorhandenen
+                // Geraetetypen kennt (Spec 2026-10-06-mehrere-geraete).
                 $geraeteKz = array();
                 foreach (self::geraeteTypen($pdo, $siteId) as $gw) {
                     $geraeteKz = array_merge($geraeteKz, self::kennzahlen('lb', $gw));
@@ -273,7 +317,7 @@ final class AlarmRegel
                     return $fehl('wert');
                 }
             } else {
-
+                // Bausteinausgaenge gehoeren zu genau einem Miniserver.
                 if ($geraet !== 'ms' || $quelleKey === '') {
                     return $fehl('wert');
                 }
@@ -350,11 +394,12 @@ final class AlarmRegel
             'geraet' => $geraet, 'msno' => $msno, 'quelle' => $quelle, 'quelle_key' => $quelleKey,
             'operator' => $operator, 'schwelle' => $schwelle, 'schweregrad' => $schweregrad,
             'dauer_s' => $dauer, 'erinnern_s' => $erinnern, 'ruhe_s' => $ruhe,
-
+            // Nur ein echtes true schaltet ein - Vorgabe ist keine Erholungsmail.
             'erholung_melden' => isset($d['erholung_melden']) && $d['erholung_melden'] === true,
         ), 'empfaenger' => $e['liste']);
     }
 
+    /** @return array{ok:bool, code:string, liste?:array} */
     private static function empfaengerPruefen(PDO $pdo, string $siteId, $liste, string $tier): array
     {
         if (!is_array($liste) || count($liste) === 0 || count($liste) > self::EMPFAENGER_MAX) {
@@ -395,12 +440,20 @@ final class AlarmRegel
         return array('ok' => true, 'code' => '', 'liste' => array_values($aus));
     }
 
+    /**
+     * Legt eine Regel an ($id === null) oder ersetzt sie. Mit $max liefert
+     * das Anlegen 0, wenn der Standort die Grenze schon erreicht hat. Empfaenger werden
+     * vollstaendig neu geschrieben, Zustaende geloescht (Spec 5.4: wer eine
+     * Regel aendert, hat den Alarm vor Augen - keine Erholungsmail).
+     */
     public static function speichern(PDO $pdo, string $siteId, ?int $id, array $r, array $empfaenger, string $wer, int $now,
         ?int $max = null): int
     {
         $pdo->beginTransaction();
         try {
-
+            // Grenze fuer eine NEUE Regel gesperrt gezaehlt: zwei gleichzeitige
+            // Speichervorgaenge koennten sie sonst gemeinsam um eins
+            // ueberschreiten. 0 = nichts angelegt.
             if ($id === null && $max !== null) {
                 $st = $pdo->prepare('SELECT COUNT(*) FROM fm_alarm_regel WHERE site_id = ? FOR UPDATE');
                 $st->execute(array($siteId));
@@ -446,6 +499,12 @@ final class AlarmRegel
         $pdo->prepare('DELETE FROM fm_alarm_zustand WHERE regel_id = ?')->execute(array($id));
     }
 
+    /**
+     * Loescht Regel, Empfaenger und Zustaende. War es eine Standardregel,
+     * merkt sich der Standort ihren Schluessel - sonst legte AlarmStandard
+     * sie beim naechsten Anlass wieder an (die geloeschte Zeile sperrt
+     * nichts mehr).
+     */
     public static function loeschen(PDO $pdo, int $id): void
     {
         $r = self::lesen($pdo, $id);
@@ -465,6 +524,8 @@ final class AlarmRegel
         $pdo->prepare('DELETE FROM fm_alarm_regel WHERE id = ?')->execute(array($id));
     }
 
+    /** @return array{dauer_s:int, erinnern_s:int} */
+    /** @param array|null $cfg schon gelesene fm_site_config des Standorts (Store::configs), sonst wird sie gelesen */
     public static function vorgaben(PDO $pdo, string $siteId, ?array $cfg = null): array
     {
         $cfg = $cfg !== null ? $cfg : (new Store($pdo))->config($siteId);
@@ -477,6 +538,7 @@ final class AlarmRegel
         return array('dauer_s' => $d, 'erinnern_s' => $e, 'ruhe_s' => $r);
     }
 
+    /** Liest die ganze Konfiguration und schreibt sie zurueck - Store::setConfig ersetzt das JSON. */
     public static function vorgabenSetzen(PDO $pdo, string $siteId, int $dauerS, int $erinnernS, int $now, int $ruheS = 0): bool
     {
         if (!in_array($dauerS, AlarmLogik::DAUERN, true) || !in_array($erinnernS, AlarmLogik::ERINNERUNGEN, true)

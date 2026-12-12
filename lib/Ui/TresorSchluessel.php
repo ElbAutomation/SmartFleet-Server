@@ -1,9 +1,10 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Popup "Masterpasswort" fuer verschluesselte Projektdateien (Spec
+// 2026-10-20-projektdatei-verschluesselung-design.md, 4.3 und 14, Variante
+// 1A: bei jedem Download). Der Browser entsperrt den Tresor, oeffnet das
+// Siegel des Dateischluessels und schickt nur diesen an den Server; der
+// Schluesselbund lebt nur waehrend des einen Vorgangs. Logik in
+// assets/fm-tresor-schluessel.js.
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -25,7 +26,8 @@ final class TresorSchluessel
             $attr .= ' data-l-' . str_replace('_', '-', $k) . '="' . Layout::esc(Lang::t('tresordl.' . $k)) . '"';
         }
         $auge = Layout::esc(Lang::t('site.vault_anzeigen'));
-
+        // Ohne Hinweiszeile (Nutzerwunsch 2026-10-21): dass eine
+        // verschluesselte Datei das Passwort braucht, ist selbstverstaendlich.
         $inhalt = '<p class="fm-pop-untertitel" data-tresordl-untertitel hidden></p>' . "\n"
             . '<form class="fm-pop-felder" autocomplete="off"><label class="fm-pop-feld-oben"><span>'
             . Layout::esc(Lang::t('site.vault_passwort')) . ' ' . Popup::pflicht() . '</span>'
@@ -39,16 +41,22 @@ final class TresorSchluessel
             'titelAttr' => ' data-tresordl-titel',
             'overlayAttr' => $attr,
         ));
-
+        // Feste Hoehe (Popup-Regel 1): Untertitel, ein Feld, eine Meldung oben.
         return str_replace('" role="dialog" aria-modal="true">', '" role="dialog" aria-modal="true" style="height: 280px">', $k);
     }
 
+    /** $krypto: false, wenn vault-krypto.js schon auf der Seite steht (VaultPanel::skripte()). */
     public static function skripte(bool $krypto = true): string
     {
         return ($krypto ? '<script src="assets/vault-krypto.js?v=' . Layout::assetVersion('vault-krypto.js') . '"></script>' . "\n" : '')
             . '<script src="assets/fm-tresor-schluessel.js?v=' . Layout::assetVersion('fm-tresor-schluessel.js') . '"></script>' . "\n";
     }
 
+    /**
+     * Attribute eines Download-Buttons, der ueber das Popup laeuft: POST an
+     * $url mit $felder, csrf und dem freigegebenen Schluessel k.
+     * $titel/$knopf sind Sprachschluessel, $untertitel [Standort, Geraet].
+     */
     public static function ausloeser(string $url, array $felder, string $siegel, string $siteId, string $titel, string $knopf, array $untertitel): string
     {
         $json = json_encode($felder, JSON_UNESCAPED_UNICODE);
@@ -57,6 +65,7 @@ final class TresorSchluessel
             . self::siegelAttr($siegel, $siteId, $titel, $knopf, $untertitel);
     }
 
+    /** Die Angaben fuer das Popup ohne eigenen Download (Auschecken). */
     public static function siegelAttr(string $siegel, string $siteId, string $titel, string $knopf, array $untertitel): string
     {
         return ' data-tresordl-siegel="' . Layout::esc($siegel) . '"'

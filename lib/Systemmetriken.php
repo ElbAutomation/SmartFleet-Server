@@ -1,9 +1,10 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Katalog der Systemkennzahlen (welche Kennzahl besteht aus welchen Reihen)
+// und ihr Leser - geteilt zwischen der Vollansicht (ui/systemchart.php), der
+// Geraeteseite und den Dashboard-Kacheln der Arten "system" und "gauge".
+//
+// Umgezogen am 2026-09-23 aus ui/systemchart.php, zeichengetreu. Die alten
+// Funktionsnamen dort stehen weiter und rufen hierher durch.
 declare(strict_types=1);
 
 namespace FM;
@@ -15,7 +16,7 @@ require_once __DIR__ . '/Lang.php';
 
 final class Systemmetriken
 {
-
+    /** Kennzahlen eines echten Miniservers. Die Label sind Sprachschluessel, nicht Text. */
     public static function miniserver(): array
     {
         return array(
@@ -41,6 +42,7 @@ final class Systemmetriken
         );
     }
 
+    /** Wie miniserver(), aber fuer den LoxBerry selbst (msno=0): drei statt vier Kennzahlen, scope 'lb'. */
     public static function loxberry(): array
     {
         return array(
@@ -65,17 +67,24 @@ final class Systemmetriken
         );
     }
 
+    /**
+     * Wie loxberry(), aber fuer ein SmartFleet-Gateway (ESP32, fm_site.agent_typ
+     * 'esp32') an Stelle des LoxBerry: Chiptemperatur, Speicherbelegung
+     * (intern und PSRAM in Prozent, wie die Messuhren) und WLAN-Signal. Ein
+     * ESP32 hat keine CPU-Last und keinen Datentraeger.
+     */
     public static function esp32(): array
     {
         return array(
-
+            // Chiptemperatur des ESP32-S3 (einziger unterstuetzter Chip)
             'temp' => array(
                 'label' => 'ms.chart_temp_label', 'einheit' => '°C',
                 'reihen' => array(
                     array('mkey' => 'esp_temp', 'name' => 'ms.chart_temp_label', 'rolle' => 'primaer'),
                 ),
             ),
-
+            // Gespeichert wird der freie Speicher; die Gesamtgroesse aendert
+            // sich nicht und kommt aus dem Live-Wert (belegt_von).
             'speicher' => array(
                 'label' => 'esp.verlauf_speicher_label', 'einheit' => '%',
                 'reihen' => array(
@@ -92,6 +101,10 @@ final class Systemmetriken
         );
     }
 
+    /**
+     * Katalog fuer ein Geraet: msno 0 ist der LoxBerry, an einem Standort mit
+     * SmartFleet-Gateway (istGateway()) das Gateway.
+     */
     public static function fuer(int $msno, bool $gateway = false): array
     {
         if ($msno === 0) {
@@ -100,6 +113,11 @@ final class Systemmetriken
         return self::miniserver();
     }
 
+    /**
+     * Ist das Geraet ein SmartFleet-Gateway (ESP32) statt eines LoxBerry?
+     * Mit $msno das Geraet auf dieser Nummer, ohne das primaere Geraet des
+     * Standorts (fm_device.typ seit 063).
+     */
     public static function istGateway(PDO $pdo, string $siteId, ?int $msno = null): bool
     {
         if ($msno !== null) {
@@ -116,6 +134,12 @@ final class Systemmetriken
         return $st->fetchColumn() === 'esp32';
     }
 
+    /**
+     * Katalog fuer eine standortweite Nummer (Spec 2026-10-06-mehrere-
+     * geraete): ein Geraet bekommt den Katalog seines Typs, ein Miniserver
+     * den der Miniserver. Ersetzt fuer Aufrufer mit Datenbank die alte
+     * Deutung "msno 0 ist das Geraet" in fuer().
+     */
     public static function fuerNummer(PDO $pdo, string $siteId, int $msno): array
     {
         require_once __DIR__ . '/Nummern.php';
@@ -125,12 +149,14 @@ final class Systemmetriken
         return self::miniserver();
     }
 
+    /** Der zu Metrics::historie() passende scope einer standortweiten Nummer. */
     public static function scopeNummer(PDO $pdo, string $siteId, int $msno): string
     {
         require_once __DIR__ . '/Nummern.php';
         return Nummern::istGeraet($pdo, $siteId, $msno) ? 'lb' : 'ms';
     }
 
+    /** Katalog, wenn der Aufrufer schon weiss, ob Geraet und welcher Typ. */
     public static function katalog(bool $istGeraet, bool $gateway): array
     {
         if ($istGeraet) {
@@ -139,6 +165,15 @@ final class Systemmetriken
         return self::miniserver();
     }
 
+    /**
+     * Momentanwert einer Kennzahl aus dem Live-Stand EINES Geraets: die erste
+     * Reihe mit der Rolle 'primaer', umgerechnet wie im Verlauf (umrechnen:
+     * KB, belegt_von: Prozent der Gesamtgroesse).
+     *
+     * @param array $def   Eintrag aus einem Katalog dieser Klasse
+     * @param array $live  mkey => [wert, ts] des Geraets
+     * @return ?array{0:?float,1:int} [wert, ts] oder null ohne Messung
+     */
     public static function primaerAusLive(array $def, array $live): ?array
     {
         foreach ($def['reihen'] as $reihe) {
@@ -162,11 +197,17 @@ final class Systemmetriken
         return null;
     }
 
+    /** Der zu Metrics::historie() passende scope: 'lb' beim LoxBerry, sonst 'ms'. */
     public static function scope(int $msno): string
     {
         return $msno === 0 ? 'lb' : 'ms';
     }
 
+    /**
+     * Liest die Reihen EINER Kennzahl fuer EINE Stufe.
+     *
+     * @return array<int,array{name:string,rolle:string,daten:array<int,array{0:int,1:float}>}>
+     */
     public static function reihenLesen(
         PDO $pdo, string $siteId, int $msno, array $reihenDef, int $step, int $von, int $bis, string $scope = 'ms'
     ): array {
@@ -174,7 +215,9 @@ final class Systemmetriken
         foreach ($reihenDef as $r) {
             $rows = Metrics::historie($pdo, $siteId, $msno, $r['mkey'], $step, $von, $bis, $scope);
             $umrechnen = !empty($r['umrechnen']);
-
+            // belegt_von: die Reihe ist freier Speicher, angezeigt wird die
+            // Belegung in Prozent der (festen) Gesamtgroesse aus dem Live-Wert.
+            // Ohne Gesamtgroesse bleibt die Reihe leer statt falsch.
             $gesamt = null;
             if (!empty($r['belegt_von'])) {
                 $live = Metrics::live($pdo, $siteId);

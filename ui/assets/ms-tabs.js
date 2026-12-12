@@ -1,3 +1,19 @@
+/*
+ * Reiter der Miniserver und Gateways eines Standorts (FM\Ui\MsTabs,
+ * miniserver.php), zwischen beiden ein fester Trennstrich.
+ *
+ * Immer genau eine Reihe:
+ *  1. Passt alles, stehen die Namen vollstaendig da.
+ *  2. Sonst werden zuerst die laengsten Namen auf eine gemeinsame
+ *     Hoechstbreite gekuerzt ("..."), kurze bleiben ganz.
+ *  3. Muesste ein Reiter dafuer unter drei Buchstaben plus "..." fallen,
+ *     stehen alle auf drei Buchstaben plus "...", und rechts erscheinen zwei
+ *     Pfeile zum Blaettern (wie die Tabs in Chrome). Wischen geht auch.
+ * Gekuerzte Reiter tragen den vollen Namen als Tooltip.
+ *
+ * Gemessen wird in Layout-Pixeln (offsetWidth/scrollWidth), unabhaengig von
+ * Zoom und Schriftgroesse.
+ */
 (function () {
     'use strict';
 
@@ -53,7 +69,7 @@
         var cs = getComputedStyle(leiste);
         var platz = leiste.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
         var luecke = parseFloat(cs.columnGap) || 0;
-
+        // Der Trennstrich vor den Gateways ist fest: Breite, Rand, eine Luecke.
         var fest = 0;
         Array.prototype.forEach.call(leiste.querySelectorAll('.fm-ms-tabs-trenner'), function (t) {
             var c = getComputedStyle(t);
@@ -110,6 +126,8 @@
         pfeileStellen();
     }
 
+    // Der Reiter der Seite wechselt ohne Neuladen (fm.js, replaceState auf
+    // ?tab=) - die Links auf die anderen Geraete ziehen ihn mit.
     function linksNachziehen() {
         var tab = new URLSearchParams(window.location.search).get('tab');
         tabs.forEach(function (a) {

@@ -1,9 +1,7 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Upload eines Update-Pakets in Stuecken zu 1 MB (Spec
+// 2026-09-28-server-updates, Abschnitt 7) - post_max_size liegt bei vielen
+// Hostern bei 8 MB, das Paket darueber. Ablage in <data_dir>/update/.
 declare(strict_types=1);
 
 namespace FM;
@@ -12,7 +10,7 @@ final class UpdateUpload
 {
     const MAX = 67108864;
     const STUECK = 1048576;
-
+    /** Reste eines abgebrochenen oder nie installierten Uploads leben so lange. */
     const MAX_ALTER = 86400;
     const DATEIEN = array('upload.part', 'upload.json', 'upload.zip');
 
@@ -28,7 +26,8 @@ final class UpdateUpload
             return array('ok' => false, 'code' => 'upload');
         }
         @unlink($dir . '/upload.zip');
-
+        // Nur zur Anzeige ("smartfleet-server-1.2.1.zip ist bereit") - ohne
+        // Pfadanteile, gekuerzt; gespeichert wird immer unter upload.zip.
         $name = mb_substr(basename(str_replace('\\', '/', $name)), 0, 190);
         $meta = array('groesse' => $groesse, 'sha256' => $sha256, 'name' => $name, 'v' => '');
         if (@file_put_contents($dir . '/upload.part', '') === false
@@ -76,6 +75,7 @@ final class UpdateUpload
         return array('ok' => true, 'code' => '', 'pfad' => $dir . '/upload.zip');
     }
 
+    /** Nach bestandener Vorpruefung: Version merken - ab jetzt ist das Paket "bereit". */
     public static function geprueft(string $dir, string $v): void
     {
         $meta = json_decode((string)@file_get_contents($dir . '/upload.json'), true);
@@ -85,6 +85,7 @@ final class UpdateUpload
         }
     }
 
+    /** Ein geprueftes, noch nicht installiertes Paket - oder null. */
     public static function bereit(string $dir): ?array
     {
         $meta = json_decode((string)@file_get_contents($dir . '/upload.json'), true);
@@ -94,6 +95,7 @@ final class UpdateUpload
         return array('name' => (string)($meta['name'] ?? ''), 'v' => (string)$meta['v']);
     }
 
+    /** Abbrechen, abgelehntes Paket, nach dem Start des Updates: alles weg. */
     public static function verwerfen(string $dir): void
     {
         foreach (self::DATEIEN as $d) {
@@ -101,6 +103,7 @@ final class UpdateUpload
         }
     }
 
+    /** Verwaiste Reste (abgebrochener Upload, nie installiertes Paket) nach MAX_ALTER entfernen. */
     public static function aufraeumen(string $dir, int $now): void
     {
         foreach (self::DATEIEN as $d) {

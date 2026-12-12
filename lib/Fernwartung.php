@@ -1,41 +1,79 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
 namespace FM;
 
 use PDO;
 
+/**
+ * Fernwartung (vormals Support-Tunnel, Subsystem 5): Zustand fuer das Popup
+ * der Partner-UI, Einreihen der Auftraege und die Texte fuer Popup und
+ * Systemstatus.
+ *
+ * Der Agent meldet jedes Ergebnis ueber den Meldungskanal (fm_event):
+ *   tunnel_url    Info, msg = Adresse, detail = Ablauf (Epoche)
+ *   tunnel_error  Fehler, msg = Code (FEHLER_CODES)
+ *   tunnel_closed Info, msg = Grundcode (GRUENDE)
+ * Einen zweiten Rueckkanal gibt es nicht. Der Zustand ergibt sich aus dem
+ * letzten Fernwartungsauftrag und den Meldungen, die der Server DANACH
+ * empfangen hat - verglichen wird seen_at (Serverzeit) mit created_at
+ * (Serverzeit), nie mit der Uhr des Agents.
+ */
 final class Fernwartung
 {
     const SRC_URL    = 'tunnel_url';
     const SRC_CLOSED = 'tunnel_closed';
     const SRC_ERROR  = 'tunnel_error';
 
+    /** So lange gilt ein Auftrag ohne Antwort als "wartet" (Sekunden). */
     const WARTE_MAX = 240;
 
+    /** So lange nach dem Auftrag steht ein Fehler noch im Popup (Sekunden). */
     const FEHLER_SICHTBAR = 600;
 
+    /**
+     * Ruhezeit nach einer fehlgeschlagenen Quittung, bevor "ohne Grund"
+     * gilt: Api\Sync legt die Quittungen VOR den Meldungen desselben Polls
+     * ab - ohne diese Frist saehe eine Abfrage genau dazwischen einen
+     * Fehlschlag ohne Meldung.
+     */
     const QUITTUNG_RUHE = 10;
 
+    /**
+     * Laufzeit einer Fernwartung, falls der Agent keinen Ablauf meldet -
+     * dieselbe Vorgabe wie FM::Tunnel::ABLAUF_SEK (6 Stunden).
+     */
     const LAUFZEIT = 21600;
 
+    /** Fehlercodes des Agents (FM::Tunnel) und des Servers. */
     const FEHLER_CODES = array(
         'hmac_falsch', 'riegel_geschlossen', 'kein_tunnelpasswort', 'zeitfenster_abgelaufen',
         'cloudflared_fehlt', 'start_fehlgeschlagen', 'keine_url', 'kein_zielpunkt',
         'auftrag_unvollstaendig', 'keine_rueckmeldung', 'ohne_grund',
     );
 
+    /** Grundcodes von tunnel_closed (fm_tunnel.pl --stop/--enforce). */
     const GRUENDE = array('manuell', 'zeitlimit', 'nicht_mehr_aktiv', 'kein_zeitstempel', 'riegel_geschlossen');
 
+    /** Auftragstypen der Fernwartung. */
     const TYPEN = array('tunnel_open' => 1, 'tunnel_close' => 1, 'rpc_open' => 1);
 
+    /**
+     * Nach Events::ingest() eines Sync-Rumpfs: gespeicherte Adresse
+     * nachfuehren und Fehler selbst heilen.
+     *
+     * Die LETZTE Tunnel-Meldung des Stapels entscheidet. Seit dem Nachpoll
+     * des Agents koennen tunnel_closed und eine neue tunnel_url im selben
+     * Stapel stehen (Beenden und neues Oeffnen kurz hintereinander) - ein
+     * pauschales Loeschen bei tunnel_closed wuerfe dann die neue Adresse weg.
+     *
+     * Kommt eine tunnel_url, werden die offenen tunnel_error des Standorts
+     * quittiert: Die Fernwartung geht wieder, der Fehler faerbt nicht mehr.
+     */
     public static function nachIngest(PDO $pdo, string $siteId, array $events, int $now): void
     {
-
+        // Je Gateway (msno der Meldung, Spec 2026-10-06-mehrere-geraete): ein
+        // Standort mit zwei Gateways hat zwei Tunnel. Ohne msno gilt die 0.
         $letzte = array();
         $neueUrl = array();
         foreach ($events as $e) {
@@ -55,7 +93,7 @@ final class Fernwartung
             if ($art === self::SRC_CLOSED) {
                 Events::forgetTunnelUrl($pdo, $siteId, $n);
             } else {
-
+                // Aeltere Adressen (ein ueberholter Tunnel) weg, die neue bleibt.
                 $del = $pdo->prepare('DELETE FROM fm_event WHERE site_id = ? AND src = ? AND msno = ? AND msg <> ?');
                 $del->execute(array($siteId, self::SRC_URL, $n, $neueUrl[$n]));
             }
@@ -72,9 +110,19 @@ final class Fernwartung
         }
     }
 
+    /**
+     * Zustand fuer Knopf und Popup.
+     *
+     * zustand: aus | oeffnet | offen | schliesst
+     * fehler:  null oder ['code','text','ts'] - steht NEBEN dem Zustand, weil
+     *          ein gescheitertes Beenden die Fernwartung offen laesst.
+     *
+     * @return array
+     */
     public static function zustand(PDO $pdo, string $siteId, int $now, ?int $msno = null): array
     {
-
+        // $msno: Tunnel genau dieses Gateways (Spec 2026-10-06-mehrere-
+        // geraete); null wie bisher der ganze Standort.
         $url = self::urlZeile($pdo, $siteId, $msno);
         $job = self::letzterAuftrag($pdo, $siteId, $msno);
 
@@ -93,7 +141,7 @@ final class Fernwartung
         if ($url !== null) {
             $erg['url']       = (string)$url['msg'];
             $erg['geoeffnet'] = (int)$url['seen_at'];
-
+            // detail: Ablauf (Epoche), "0" = dauerhaft, fehlt = alter Agent.
             $detail = isset($url['detail']) ? (string)$url['detail'] : '';
             $erg['dauerhaft'] = $detail === '0';
             $erg['ablauf']    = ctype_digit($detail) ? (int)$detail : (int)$url['ts'] + self::LAUFZEIT;
@@ -112,7 +160,7 @@ final class Fernwartung
 
         if ($job['type'] === 'tunnel_open') {
             if ($url !== null && (int)$url['seen_at'] >= $seit) {
-                return $erg;
+                return $erg; // offen
             }
             $fehler = self::meldungSeit($pdo, $siteId, self::SRC_ERROR, $seit, $msno);
             if ($fehler !== null) {
@@ -124,12 +172,15 @@ final class Fernwartung
             $warten = 'oeffnet';
         } else {
             if (self::meldungSeit($pdo, $siteId, self::SRC_CLOSED, $seit, $msno) !== null) {
-
+                // Beendet. Eine danach eingetroffene neue Adresse haette
+                // urlZeile() schon als "offen" geliefert - dann bleibt es so.
                 return $erg;
             }
             $warten = 'schliesst';
         }
 
+        // Keine Antwort. Ein alter Agent quittiert den Auftrag als
+        // fehlgeschlagen, ohne eine Meldung zu schicken.
         if ($job['state'] === 'failed' && $job['acked_at'] !== null
             && $now - (int)$job['acked_at'] >= self::QUITTUNG_RUHE) {
             if ($now - (int)$job['acked_at'] <= self::FEHLER_SICHTBAR) {
@@ -147,6 +198,16 @@ final class Fernwartung
         return $erg;
     }
 
+    /**
+     * Reiht tunnel_open/tunnel_close ein (aus action.php herausgeloest, damit
+     * Formular und fernwartung-api.php denselben Weg gehen). Rolle, Standort
+     * und Audit prueft der Aufrufer; hier: Nonce einloesen, Nutzlast, idem.
+     *
+     * $daten: nonce, ts, antwort (nur tunnel_open). $von: wer ausloest
+     * (Store::addJob()).
+     *
+     * @return array ['ok'=>bool,'code'=>string,'meldung'=>string]
+     */
     public static function auftrag(PDO $pdo, Store $store, string $siteId, string $typ, array $daten, int $now, ?int $von = null, ?string $deviceId = null): array
     {
         if (!isset(self::TYPEN[$typ])) {
@@ -155,6 +216,13 @@ final class Fernwartung
         $nonce = isset($daten['nonce']) ? (string)$daten['nonce'] : '';
         $ts    = isset($daten['ts']) && is_numeric($daten['ts']) ? (int)$daten['ts'] : $now;
 
+        // tunnel_open traegt zusaetzlich die HMAC-Antwort aus fm-tunnel.js -
+        // ohne sie kann der Agent gar nicht erst pruefen, ob das Passwort
+        // stimmt (GENAU drei Felder im payload, nichts sonst). tunnel_close
+        // braucht kein Passwort (Spec 5.6: nur tunnel_open ist
+        // "privilegiert").
+        // rpc_open (Gateway, Spec 2026-10-11-esp32-p4b-fernwartung) traegt
+        // dieselben drei Felder, nur mit dem Zweck "rpc_open" im HMAC.
         $mitHmac = $typ === 'tunnel_open' || $typ === 'rpc_open';
         $antwort = ($mitHmac && isset($daten['antwort'])) ? (string)$daten['antwort'] : '';
 
@@ -162,6 +230,9 @@ final class Fernwartung
             return array('ok' => false, 'code' => 'unvollstaendig', 'meldung' => 'Die Anfrage ist unvollständig - bitte erneut versuchen.');
         }
 
+        // Challenge::einloesen() VOR addJob(): Pruefen und Verbrennen sind
+        // dort EINE Anweisung - ein Wiederholungsversuch mit derselben Nonce
+        // kommt nicht doppelt durch. Schlaegt es fehl, entsteht KEIN Auftrag.
         if (!Challenge::einloesen($pdo, $nonce, $siteId, $now)) {
             return array('ok' => false, 'code' => 'challenge', 'meldung' => 'Die Anfrage ist abgelaufen oder wurde schon verwendet - bitte erneut versuchen.');
         }
@@ -169,15 +240,24 @@ final class Fernwartung
         $payload = $mitHmac
             ? array('nonce' => $nonce, 'ts' => $ts, 'antwort' => $antwort)
             : array('nonce' => $nonce, 'ts' => $ts);
-
+        // Schalter "dauerhaft offen" im Popup (nur fuer Ausnahmefaelle). Liegt
+        // NICHT unter dem HMAC - wer ihn setzen koennte, braucht ohnehin den
+        // Signaturschluessel des Servers (Bedingung C); das Passwort (B)
+        // bleibt davon unberuehrt. Ein aelterer Agent ignoriert das Feld.
         if ($mitHmac && !empty($daten['dauerhaft'])) {
             $payload['dauer'] = 'dauerhaft';
         }
 
+        // idem aus der Nonce, NICHT aus einem Fuenf-Minuten-Fenster: Ein
+        // zweiter Versuch nach einem gescheiterten ersten traegt eine eigene,
+        // frisch eingeloeste Nonce und darf nicht als Dublette wegfallen.
         $idem = substr(hash('sha256', $siteId . '|' . $typ . '|' . $nonce), 0, 32);
-
+        // $deviceId: das Gateway, dessen Tunnel gemeint ist; ohne Angabe das
+        // primaere (Store::addJob()).
         $store->addJob($siteId, $typ, $payload, $idem, $now, $von, $deviceId);
 
+        // Gateway: die Sitzung entsteht mit dem Auftrag, damit Popup und
+        // api/rpc.php sie ab jetzt kennen (Spec 2026-10-11-esp32-p4b, 5).
         if ($typ === 'rpc_open') {
             require_once __DIR__ . '/Rpc.php';
             $q = $pdo->prepare('SELECT id, device_id FROM fm_job WHERE site_id = ? AND idem = ?');
@@ -191,11 +271,16 @@ final class Fernwartung
         return array('ok' => true, 'code' => '', 'meldung' => 'Auftrag eingereiht.');
     }
 
+    /** Fehlertext in der aktuellen Sprache; unbekannter Code bleibt roh (alter Agent). */
     public static function fehlerText(string $code): string
     {
         return in_array($code, self::FEHLER_CODES, true) ? Lang::t('fernwartung.fehler_' . $code) : $code;
     }
 
+    /**
+     * Fehlertext fuer ein Gateway (Spec 2026-10-11-esp32-p4b-fernwartung):
+     * eigener Text, wo der des LoxBerry den LoxBerry nennt, sonst derselbe.
+     */
     public static function fehlerTextGateway(string $code): string
     {
         $k = 'fernwartung.gw_fehler_' . $code;
@@ -203,6 +288,7 @@ final class Fernwartung
         return $t !== $k ? $t : self::fehlerText($code);
     }
 
+    /** Endgrund einer Gateway-Sitzung; unbekannter Code bleibt roh. */
     public static function grundTextGateway(string $code): string
     {
         $k = 'fernwartung.gw_grund_' . $code;
@@ -210,23 +296,32 @@ final class Fernwartung
         return $t !== $k ? $t : $code;
     }
 
+    /**
+     * Anzeige einer Fernwartungsmeldung im Systemstatus und in Alarmmails
+     * ("Titel: Untertitel", Meldungen::titelTeile() trennt am ersten
+     * Doppelpunkt), oder null fuer jede andere Quelle. Die Adresse erscheint
+     * NIE - sie steht nur im Popup.
+     */
     public static function anzeige(string $src, string $msg, ?string $detail = null): ?string
     {
         switch ($src) {
             case self::SRC_URL:
-
+                // Keine Uhrzeit: der Text ist reiner Text, die Zeitzone kennt
+                // nur der Browser (Layout::zeit()). detail "0" = dauerhaft.
                 return Lang::t('fernwartung.meldung_geoeffnet') . ': '
                     . Lang::t($detail === '0' ? 'fernwartung.meldung_dauerhaft' : 'fernwartung.meldung_laufzeit');
             case self::SRC_ERROR:
                 return Lang::t('fernwartung.meldung_fehler') . ': ' . self::fehlerText($msg);
             case self::SRC_CLOSED:
-
+                // Ein aelterer Agent schickt statt des Codes einen deutschen
+                // Satz - dann nur der Titel.
                 return Lang::t('fernwartung.meldung_beendet')
                     . (in_array($msg, self::GRUENDE, true) ? ': ' . Lang::t('fernwartung.grund_' . $msg) : '');
         }
         return null;
     }
 
+    /** @return array ['code','text','ts'] */
     private static function fehler(string $code, int $ts): array
     {
         return array('code' => $code, 'text' => self::fehlerText($code), 'ts' => $ts);
@@ -272,6 +367,7 @@ final class Fernwartung
         return $r ? $r : null;
     }
 
+    /** Name (sonst E-Mail) dessen, der die Fernwartung zuletzt vor $bis geoeffnet hat. */
     private static function oeffner(PDO $pdo, string $siteId, int $bis): string
     {
         $st = $pdo->prepare(

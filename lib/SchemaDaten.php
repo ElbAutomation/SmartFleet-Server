@@ -1,9 +1,21 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Die Anzeigewerte der Elemente EINES Systemschemas.
+//
+// Diese Klasse rechnet NICHT selbst: Woher ein Chart-Wert kommt, welche
+// Lizenz er braucht, wie die Einheit aufgeloest wird und wie weit die
+// Historie reicht, steht in FM\DashboardDaten - und genau dort wird es
+// gelesen. Eine zweite Fassung liefe mit der ersten geaenderten Regel
+// auseinander (dieselbe Ueberlegung wie bei STALE_S zwischen Alarm und
+// Uebersicht, und wie bei FM\Ui\Geraetebox).
+//
+// Was hier steht, ist die ANZEIGE: welcher Punkt einer Reihe der aktuelle
+// ist, welche Einheit gilt, und ob statt der Zahl ein zugeordneter Text
+// erscheint.
+//
+// Ausdruecklich NICHT hier: das Formatieren der Zahl. Dieses Projekt
+// formatiert Zahlen im Browser (FMCharts.zahlLokal), weil die Formatierung
+// an der Sprache des Betrachters haengt, nicht an der des Servers -
+// dieselbe Regel wie beim Datum (Layout::zeit()/initLocalTime()).
 declare(strict_types=1);
 
 namespace FM;
@@ -15,9 +27,23 @@ require_once __DIR__ . '/Schema.php';
 
 final class SchemaDaten
 {
-
+    /**
+     * Wie nah an 0 bzw. 1 ein Wert liegen muss, damit die Wertzuordnung
+     * greift. Die Werte kommen als Gleitkommazahlen und entstehen teils aus
+     * einer Mittelung - ein exakter Vergleich auf 0.0 verfehlte genau die
+     * Faelle, um die es geht.
+     */
     const TOLERANZ = 1e-9;
 
+    /**
+     * Der jüngste Messwert einer Reihenliste, wie DashboardDaten sie
+     * liefert: [['name'=>…, 'rolle'=>…, 'daten'=>[[ms, wert], …]], …].
+     *
+     * Die Reihe mit der Rolle 'primaer' gewinnt - bei einer Kennzahl mit
+     * Soll- und Istwert steht der Istwert nicht zwangslaeufig vorn. Ein
+     * null-Punkt am Ende ist eine Luecke, kein Messwert, und wird
+     * uebersprungen.
+     */
     public static function letzterWert(array $reihen): ?float
     {
         $gewaehlt = null;
@@ -45,9 +71,29 @@ final class SchemaDaten
         return null;
     }
 
+    /**
+     * Was ein Element anzeigt: entweder einen zugeordneten Text ODER eine
+     * Zahl mit Einheit.
+     *
+     * $einheitAufgeloest ist das Ergebnis von Chart::einheitWirksam() bzw.
+     * die Einheit der Systemkennzahl - also die Einheit, die ohne
+     * Ueberschreibung gaelte.
+     *
+     * Ohne Messwert greift KEINE Zuordnung: Sonst hiesse "nicht erreichbar"
+     * dasselbe wie "geschlossen", und ein Ausfall saehe aus wie ein
+     * Betriebszustand.
+     *
+     * Eine Zuordnung traegt keine Einheit - "Zu °C" waere Unsinn.
+     *
+     * @return array{text: ?string, wert: ?float, einheit: string}
+     */
     public static function anzeige(array $element, $wert, string $einheitAufgeloest): array
     {
-
+        // NULL heisst "keine Ueberschreibung", '' heisst "ausdruecklich
+        // keine Einheit anzeigen" - derselbe Kniff wie fm_chart_sel.einheit.
+        // Ein Sentinel-Wert in derselben Spalte waere der naheliegende Weg
+        // und ist verworfen: jede Zeichenkette, die als Sperrwert dient,
+        // kann jemand als Einheit eintippen.
         $eigene  = array_key_exists('einheit', $element) ? $element['einheit'] : null;
         $einheit = ($eigene === null) ? $einheitAufgeloest : (string)$eigene;
 
@@ -67,6 +113,15 @@ final class SchemaDaten
         return array('text' => null, 'wert' => $zahl, 'einheit' => $einheit);
     }
 
+    /**
+     * Der Schaltzustand eines Messwerts fuer das Symbol je Zustand: 0 oder
+     * 1 mit derselben Toleranz wie die Wertzuordnung, sonst null. Ohne
+     * Messwert ebenfalls null - dann gilt das Standardsymbol, nie das fuer
+     * 0, sonst saehe "nicht erreichbar" aus wie "geschlossen".
+     *
+     * Unabhaengig von zu_0/zu_1: Ein Element kann das Symbol wechseln und
+     * trotzdem die Zahl zeigen.
+     */
     public static function zustand($wert): ?int
     {
         if (!is_int($wert) && !is_float($wert)) {
@@ -82,6 +137,12 @@ final class SchemaDaten
         return null;
     }
 
+    /**
+     * Baut aus einem Element die kachelfoermige Struktur, die
+     * DashboardDaten::eine() erwartet. x/y/w/h sind dort Pflichtfelder und
+     * stehen hier als Platzhalter - die echten Prozentwerte des Elements
+     * gehen einen anderen Weg (sie stehen im Markup, nicht in den Daten).
+     */
     private static function alsKachel(array $e): array
     {
         return array(
@@ -92,6 +153,14 @@ final class SchemaDaten
         );
     }
 
+    /**
+     * Der volle Eintrag EINES Elements, einschliesslich der Reihen - das
+     * braucht das Verlaufs-Popup. Die Flaeche selbst bekommt ihn nie: 200
+     * Elemente mal einer vollen Historie waeren ein Vielfaches dessen, was
+     * eine Anzeige braucht, die eine Zahl zeigt.
+     *
+     * @return array|null null, wenn das Element gar keine Datenquelle hat.
+     */
     public static function eineVoll(
         PDO $pdo, array $schema, array $element, int $now, string $tier, array $cfg,
         ?string $pfad = null, ?string $signer = null
@@ -107,12 +176,25 @@ final class SchemaDaten
         );
     }
 
+    /**
+     * Der Anzeigestand ALLER Elemente, in der Reihenfolge der Eingabe.
+     *
+     * Die Arten ohne Datenquelle (text, weblink, schemalink, dashlink,
+     * form) laufen gar nicht erst durch DashboardDaten - sie haben nichts
+     * abzufragen, und ein Durchlauf kostete je Element eine Geraetesuche.
+     *
+     * @return array<int,array{id:string,art:string,status:string,label:string,
+     *                         text:?string,wert:?float,einheit:string,
+     *                         zustand:?int}>
+     */
     public static function alle(
         PDO $pdo, array $schema, array $elemente, int $now, string $tier, array $cfg,
         ?string $pfad = null, ?string $signer = null
     ): array {
         $geraete = null;
-
+        // EIN Zwischenspeicher fuer die ganze Flaeche - siehe
+        // DashboardDaten::gemerkt(). Ohne ihn liefe je Element eine eigene
+        // Ed25519-Verifikation der Lizenzmatrix.
         $cache = array();
         $out   = array();
         foreach ($elemente as $e) {
@@ -142,10 +224,14 @@ final class SchemaDaten
                 $basis['text']    = $an['text'];
                 $basis['wert']    = $an['wert'];
                 $basis['einheit'] = $an['einheit'];
-
+                // Nur der Systemwert hat Symbole je Zustand (Schema::
+                // iconFelderGueltig) - beim Geraetewert gaebe es nichts, was
+                // der Zustand umschalten koennte.
                 $basis['zustand'] = ($e['art'] === 'wert') ? self::zustand($wert) : null;
             } else {
-
+                // Auch ohne Messwert gilt die eigene Einheit des Elements -
+                // sonst wechselte die Beschriftung, sobald eine Quelle
+                // einmal nicht antwortet.
                 $an = self::anzeige($e, null, '');
                 $basis['einheit'] = $an['einheit'];
             }

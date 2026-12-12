@@ -1,9 +1,11 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Excel-Ausgabe der Anlagendokumentation (Phase 3, siehe
+// docs/superpowers/specs/2026-09-17-dokumentation-phase3-excel-design.md).
+// Anders als DokumentationPdf (die die bestehenden HTML-Bausteine
+// wiederverwendet) baut diese Klasse die Zeilen selbst aus $modell - die
+// Zielform (acht flache Blaetter mit Bezugsspalte statt Ueberschriften und
+// verschachtelten Unter-Tabellen) hat keine Entsprechung in den
+// bestehenden Markdown-/HTML-Renderern.
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -14,7 +16,29 @@ require_once __DIR__ . '/../Lang.php';
 
 final class DokumentationExcel
 {
-
+    /**
+     * Roh-Text-Escape (Recherche am Quelltext von SimpleXLSXGen 1.5.17):
+     * jeder String-Zellwert mit "<" wird sonst als bibliothekseigenes
+     * Formatierungs-Markup geparst (<b>/<style>/<a href>/<f>-Formel/...,
+     * SimpleXLSXGen.php ab Zeile 832) - gefaehrlich bei freien
+     * Kundendaten. Ausserdem erkennt die Bibliothek mehrere Zahlen-/
+     * Datums-/Prozent-/Adress-Muster in JEDEM String automatisch und
+     * wandelt sie um: eine reine Ziffernfolge OHNE fuehrende Null wird
+     * eine Zahl (Zeile 947), "JJJJ-MM-TT" bzw. "JJJJ-MM-TT hh:mm:ss" wird
+     * ein Datums-/Zeitwert (Zeile 973/982), "x@y.z" bzw. "http://..." wird
+     * ein Hyperlink (Zeile 990/995). Eine Ziffernfolge MIT fuehrender Null
+     * ("0123") faellt zwar durch alle diese Regeln, bleibt aber ohnehin
+     * Text (Zeile 988, "Long Number" setzt nur die Zellausrichtung, nie
+     * den Wert) - sie ist NICHT der Grund fuer dieses Escaping, auch wenn
+     * eine fruehere Fassung dieses Kommentars (und der zugehoerige Test)
+     * das faelschlich annahm. Ein fuehrendes NUL-Byte schaltet alle diese
+     * Erkennungen ab ("RAW value as string", SimpleXLSXGen.php:828 -
+     * entspricht der Bibliotheks-eigenen SimpleXLSXGen::raw()-Hilfsmethode,
+     * Zeile 1319) - JEDER Datenzellenwert (nie eine von uns selbst
+     * verfasste Kopfzeile, siehe kopfzelle()) laeuft deshalb hier durch.
+     * null/'' bleiben unveraendert, damit SimpleXLSXGen daraus weiterhin
+     * eine echte leere Zelle macht statt eines leeren Text-Zellwerts.
+     */
     private static function zelle($wert): string
     {
         if ($wert === null || $wert === '') {
@@ -23,11 +47,19 @@ final class DokumentationExcel
         return "\0" . (string)$wert;
     }
 
+    /**
+     * Fette, hellgrau hinterlegte Kopfzeilen-Zelle - bewusst OHNE
+     * zelle()-Escape, <b> und <style bgcolor="..."> sollen ja von
+     * SimpleXLSXGen erkannt werden (Zeile 844/856/862 der Bibliothek). Nur
+     * fuer selbst verfasste Spaltenkoepfe (FM\Lang::t()-Ergebnisse), nie
+     * fuer Kundendaten.
+     */
     private static function kopfzelle(string $text): string
     {
         return '<b><style bgcolor="D9D9D9">' . $text . '</style></b>';
     }
 
+    /** Excel-Spaltenbuchstabe (1-basiert: 1 => "A", 27 => "AA"). */
     private static function spaltenBuchstabe(int $nummer): string
     {
         $buchstabe = '';
@@ -39,11 +71,22 @@ final class DokumentationExcel
         return $buchstabe;
     }
 
+    /**
+     * Zellbereich der Kopf- bis zur letzten Datenzeile eines Blatts
+     * ("A1:I42"), fuer AutoFilter::autoFilter() - Spaltenzahl kommt aus der
+     * Kopfzeile, da jede Zeile eines Blatts gleich viele Spalten hat.
+     */
     private static function bereich(array $zeilen): string
     {
         return 'A1:' . self::spaltenBuchstabe(count($zeilen[0])) . count($zeilen);
     }
 
+    /**
+     * Blatt 1: Uebersicht, zweispaltig (Feld/Wert) statt einer echten
+     * Tabelle - dieselbe Kopf-Feldreihenfolge wie am Anfang von
+     * Dokumentation::alsMarkdown()/alsHtml(), danach die
+     * Zusammenfassungs-Zahlen aus deren Uebersicht-Abschnitt.
+     */
     private static function uebersichtBlatt(array $modell, string $titel, string $dokuTitel): array
     {
         $k = $modell['kopf'];
@@ -73,12 +116,25 @@ final class DokumentationExcel
             'doku.uebersicht_miniserver'             => count($modell['miniserver']),
         );
         foreach ($zahlen as $schluessel => $wert) {
-
+            // $wert ist hier immer ein natives PHP-int (aus count()) - ein
+            // int kann kein "<"-Markup tragen und wird von SimpleXLSXGen
+            // ueber einen eigenen is_int()-Zweig als echte Zahlenzelle
+            // geschrieben (sortier-/summierbar in Excel), statt wie bei
+            // zelle() ueblich als escapter Text.
             $zeilen[] = array(self::zelle(\FM\Lang::t($schluessel)), $wert);
         }
         return $zeilen;
     }
 
+    /**
+     * Blatt 2: Hardware - anlagenweite UND je-Miniserver-Hardware in EINER
+     * flachen Tabelle, unterschieden ueber die Spalte "Miniserver"
+     * ("Anlagenweit" fuer hardware_anlagenweit). 'details' (typspezifische
+     * Zusatzfelder, siehe FM\Projektmodell::hardwareZusatzDetails()) wird
+     * zu EINEM zusammengefassten Text "Label: Wert; Label2: Wert2" statt
+     * eigener Spalten je Hardwaretyp (Spec Abschnitt 5: die Felder
+     * unterscheiden sich zu stark zwischen Typen fuer feste Spalten).
+     */
     private static function hardwareBlatt(array $modell): array
     {
         $zeilen = array(array(
@@ -129,6 +185,16 @@ final class DokumentationExcel
         );
     }
 
+    /**
+     * Blatt 3: Anschluesse - vereint 'anschluesse' UND 'gruppenadressen'
+     * (Nutzerentscheidung 2026-09-17: "KNX darf nicht extra behandelt
+     * werden, auch andere Extensions haben viele Ein-/Ausgaenge") in EINER
+     * flachen Tabelle mit Bezugsspalten "Miniserver"/"Hardware". Kennung
+     * traegt IName bei 'anschluesse' bzw. die KNX-Adresse bei
+     * 'gruppenadressen'; Typ (uebersetzter EIB-Datenpunkttyp) und
+     * Beschreibung sind jeweils nur bei EINER der beiden Herkuenfte
+     * gesetzt, bei der anderen leer.
+     */
     private static function anschluesseBlatt(array $modell): array
     {
         $zeilen = array(array(
@@ -172,6 +238,7 @@ final class DokumentationExcel
         }
     }
 
+    /** Blatt 4: Geraete - die an einer Hardware verschachtelten 'geraete' (z.B. MusicExt unter einem AudioServer), flach mit Bezugsspalte. */
     private static function geraeteBlatt(array $modell): array
     {
         $zeilen = array(array(
@@ -204,6 +271,7 @@ final class DokumentationExcel
         }
     }
 
+    /** Blatt 5: Nutzer. */
     private static function nutzerBlatt(array $nutzer): array
     {
         $zeilen = array(array(
@@ -221,6 +289,7 @@ final class DokumentationExcel
         return $zeilen;
     }
 
+    /** Blatt 6: Nutzergruppen. */
     private static function nutzergruppenBlatt(array $nutzergruppen): array
     {
         $zeilen = array(array(
@@ -236,6 +305,7 @@ final class DokumentationExcel
         return $zeilen;
     }
 
+    /** Blatt 7: Objekte - keine UUID-Spalte (dieselbe uuid=false-Vorgabe wie ueberall sonst in der Dokumentation). */
     private static function objekteBlatt(array $objekte): array
     {
         $zeilen = array(array(
@@ -248,6 +318,14 @@ final class DokumentationExcel
         return $zeilen;
     }
 
+    /**
+     * Blatt 8: Sonstige Ein- und Ausgaenge - Modbus-Register UND virtuelle
+     * Ein-/Ausgaenge in EINEM Blatt (Nutzerentscheidung 2026-09-17: beide
+     * ohne physischen Hardware-Bezug). "Gehoert zu" verweist bei
+     * Modbus-Registern auf ihren Server, bei Unterbefehlen auf ihren
+     * Eingang/Ausgang - dasselbe Flach-mit-Bezug-Prinzip wie bei
+     * Anschluessen/Geraeten.
+     */
     private static function sonstigeIoBlatt(array $modell): array
     {
         $zeilen = array(array(
@@ -338,12 +416,22 @@ final class DokumentationExcel
         }
     }
 
+    /**
+     * $modell/$partnerName: siehe Dokumentation::alsMarkdown(). $optionen
+     * wird nur fuer Signaturgleichheit mit alsMarkdown()/alsHtml()/
+     * DokumentationPdf::alsPdf() entgegengenommen, aber NICHT ausgewertet -
+     * die Excel-Ausgabe zeigt immer alles (kein hardware=false, kein
+     * uuid=true; siehe Spec Abschnitt 3, Punkt 7 zur Objekte-Tabelle).
+     */
     public static function alsExcel(array $modell, array $optionen, string $partnerName): string
     {
         $k = $modell['kopf'];
         $titel = ($k['titel'] !== null && $k['titel'] !== '') ? $k['titel'] : \FM\Lang::t('doku.titel_fallback');
         $dokuTitel = trim($partnerName . ' ' . \FM\Lang::t('doku.anlagendokumentation'));
 
+        // Jedes Blatt zuerst als Array einsammeln statt inline zu erzeugen -
+        // bereich() braucht die fertigen Zeilen, um Spalten- und Zeilenzahl
+        // fuer den AutoFilter-Bereich zu kennen.
         $uebersicht = self::uebersichtBlatt($modell, $titel, $dokuTitel);
         $hardware = self::hardwareBlatt($modell);
         $anschluesse = self::anschluesseBlatt($modell);
@@ -363,6 +451,11 @@ final class DokumentationExcel
         $xlsx->addSheet($objekte, \FM\Lang::t('doku.blatt_objekte'))->autoFilter(self::bereich($objekte));
         $xlsx->addSheet($sonstigeIo, \FM\Lang::t('doku.blatt_sonstige_io'))->autoFilter(self::bereich($sonstigeIo));
 
+        // SimpleXLSXGen::fromArray() setzt den Dokumenttitel intern auf
+        // den Namen des ERSTEN Blatts ("Uebersicht") - hier auf den
+        // echten Anlagentitel ueberschrieben. setTitle() laeuft selbst
+        // durch esc() (SimpleXLSXGen.php:402), Kundendaten sind hier also
+        // unbedenklich, kein zelle()-Escape noetig.
         $xlsx->setTitle($titel . " \xe2\x80\x93 " . $dokuTitel);
 
         return (string)$xlsx;

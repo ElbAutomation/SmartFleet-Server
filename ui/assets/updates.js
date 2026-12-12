@@ -1,10 +1,15 @@
+// Reiter "Updates" (Spec 2026-09-28-server-updates, Abschnitt 7): Upload in
+// Stuecken zu 1 MB, Antreiben der Update-Schritte, Zeitfenster in Ortszeit.
 (function () {
     'use strict';
 
     var NACH_AENDERUNG = ['kopieren', 'migrieren', 'abschluss'];
-
+    // Die acht Schritte eines Laufs in ihrer Reihenfolge (update.schritt.*).
     var SCHRITTE = ['laden', 'pruefen', 'entpacken', 'sichern', 'wartung', 'kopieren', 'migrieren', 'abschluss'];
 
+    // Zustand je Schritt fuer die Schrittliste im Popup (Popup-Redesign):
+    // 'fertig' davor, 'aktiv' der laufende, 'fehler' der gescheiterte, ''
+    // danach.
     function schrittStand(z) {
         var aktuell = -1, fehler = false;
         if (z) {
@@ -20,17 +25,26 @@
         });
     }
 
+    // Kasten mit dem Laufstand auf der Seite: nur solange ein Lauf ansteht
+    // oder eine Handlung verlangt. Ein abgeschlossener oder erledigter Lauf
+    // ist ein alter Stand - sein Ergebnis hat das Popup gezeigt, und beim
+    // Neuladen bleibt er verborgen (Nutzerwunsch 2026-09-28).
     function laufAnzeige(u) {
         var z = u.zustand;
         if (!z) {
             return { sichtbar: false, fortsetzen: false, zurueck: false };
         }
-
+        // Wiederherstellen nur, wenn niemand antreibt (Wartungsflag
+        // verfallen) oder der Rueckfall selbst gescheitert ist - nie
+        // parallel zum eigenen Lauf.
         var zurueck = (u.laeuft && NACH_AENDERUNG.indexOf(z.schritt) >= 0 && !u.wartung_aktiv)
             || (z.schritt === 'fehler' && NACH_AENDERUNG.indexOf(z.fehler_schritt) >= 0);
         return { sichtbar: !!(u.laeuft || zurueck), fortsetzen: !!u.laeuft, zurueck: !!zurueck };
     }
 
+    // Zeitfenster: vier feste Sechs-Stunden-Fenster in Ortszeit, gespeichert
+    // in UTC (Nutzerwunsch 2026-09-28). versatz = Minuten, die zu UTC addiert
+    // die Ortszeit ergeben (-Date.getTimezoneOffset()).
     var FENSTER = [0, 6, 12, 18];
 
     function zweistellig(n) { return ('0' + n).slice(-2); }
@@ -54,6 +68,9 @@
         return { von: von, dauer: ((bis - von) % 1440 + 1440) % 1440 || 1440 };
     }
 
+    // Stundenwert des passenden Fensters oder -1. Eine Stunde Versatz gilt
+    // noch als dasselbe Fenster - sonst fiele ein im Winter gespeichertes
+    // Fenster im Sommer aus der Auswahl.
     function fensterWahl(utc, versatz) {
         var f = fensterMinuten(utc);
         if (!f || f.dauer !== 360) {
@@ -84,7 +101,8 @@
     if (!wurzel) {
         return;
     }
-
+    // Meldung ueber der Reiterleiste (FMMeldungOben, Layout::head()); das
+    // Skript sucht sie per id, der Ort ist gleich.
     if (window.FMMeldungOben) {
         window.FMMeldungOben(document.getElementById('fm-update-meldung'));
     }
@@ -110,6 +128,7 @@
         });
     }
 
+    // Banner mit Schliessen-Kreuz; der Text steht in einem eigenen <span>.
     function banner(box, inhalt, art) {
         box.innerHTML = '';
         if (!inhalt) {
@@ -143,6 +162,8 @@
         meldung(text('code.' + c, r && r.arg ? r.arg : undefined), 'danger');
     }
 
+    // ---------------------------------------------------------- Lauf
+
     function schrittText(z) {
         var s = z.schritt;
         return (s === 'fehler' || s === 'zurueckgespielt') ? text('schritt.' + s, z.fehler) : text('schritt.' + s);
@@ -169,6 +190,8 @@
         $('fm-update-zurueck').hidden = !a.zurueck;
     }
 
+    // ---------------------------------------------------------- Popup
+
     var logAb = 0;
 
     function popupOeffnen(version) {
@@ -187,6 +210,8 @@
         $('fm-update-modal').hidden = true;
     }
 
+    // Neues Stueck des Protokolls anhaengen. Ist der Stand kleiner als der
+    // gemerkte, hat ein neuer Lauf die Datei ersetzt: von vorn lesen.
     function logAnhaengen(log) {
         if (!log) {
             return;
@@ -207,6 +232,7 @@
         logAb = log.bis;
     }
 
+    // Schrittliste und Prozent im Popup (Popup-Redesign).
     function schrittlisteSetzen(z) {
         var stand = schrittStand(z);
         SCHRITTE.forEach(function (s, i) {
@@ -259,7 +285,7 @@
             if (r.data.laeuft) {
                 window.setTimeout(antreiben, 300);
             } else {
-
+                // Rest des Protokolls holen, dann das Ergebnis zeigen.
                 api('status', { log_ab: logAb }).then(function (r2) {
                     if (r2.ok) {
                         logAnhaengen(r2.data.log);
@@ -273,6 +299,8 @@
             window.setTimeout(antreiben, 3000);
         });
     }
+
+    // ---------------------------------------------------------- Upload
 
     function hex(puffer) {
         return Array.prototype.map.call(new Uint8Array(puffer), function (b) {
@@ -289,6 +317,8 @@
         return btoa(s);
     }
 
+    // Geprueftes Paket: Kasten mit Dateiname und Haken statt Upload-Flaeche,
+    // darunter Installieren und Abbrechen (Nutzerwunsch 2026-09-28).
     function zeigeBereit(upload) {
         $('fm-update-bereit-name').textContent = upload ? upload.name : '';
         $('fm-update-bereit-version').textContent = upload ? text('paket_version', upload.v) : '';
@@ -343,8 +373,11 @@
         });
     }
 
-    var VERSATZ = -new Date().getTimezoneOffset();
+    // ---------------------------------------------------------- Zeitfenster
 
+    var VERSATZ = -new Date().getTimezoneOffset();
+    // Fuer beide Formulare (Server-Updates, Updates der Geraete): gespeichertes
+    // UTC-Fenster in Ortszeit auswaehlen.
     function fensterAuswaehlen(auswahl, gespeichert) {
         if (!auswahl || gespeichert === null) {
             return;
@@ -353,7 +386,8 @@
         if (wahl >= 0) {
             auswahl.value = String(wahl);
         } else {
-
+            // Fenster ausserhalb der vier (config.php, aelterer Stand): als
+            // eigene Option, damit Speichern es nicht stillschweigend aendert.
             var o = document.createElement('option');
             o.value = 'utc:' + gespeichert;
             o.textContent = fensterText(gespeichert, VERSATZ);
@@ -371,6 +405,8 @@
     var geraeteZeile = document.querySelector('[data-geraete-fenster-utc]');
     fensterAuswaehlen($('fm-geraete-update-fenster'), geraeteZeile ? geraeteZeile.getAttribute('data-geraete-fenster-utc') : null);
 
+    // Dieselbe Darstellung wie initLocalTime() in fm.js (dort in einer
+    // eigenen IIFE, hier nicht aufrufbar); data-utc-ts bleibt stehen.
     function zeitText(ts, nurDatum) {
         var d = new Date(ts * 1000);
         var de = document.documentElement.lang === 'de';
@@ -385,6 +421,7 @@
         });
     }
 
+    // "Naechste Pruefung" aus der Antwort des Speicherns.
     function zeigeTermin(u) {
         var zeile = $('fm-update-termin');
         if (!zeile) {
@@ -415,6 +452,7 @@
         });
     }
 
+    // Updates der Geraete (Spec 2026-10-06, 2.1)
     var geraeteForm = $('fm-geraete-update');
     if (geraeteForm) {
         geraeteForm.addEventListener('submit', function (ev) {
@@ -430,6 +468,7 @@
         });
     }
 
+    // Installationsstatistik (Spec 2026-10-30)
     var statistikForm = $('fm-statistik');
     if (statistikForm) {
         statistikForm.addEventListener('submit', function (ev) {
@@ -444,6 +483,8 @@
                 });
         });
     }
+
+    // ---------------------------------------------------------- Knoepfe
 
     var dateiFeld = $('fm-update-datei');
     $('fm-update-datei-knopf').addEventListener('click', function () { dateiFeld.click(); });
@@ -523,7 +564,12 @@
         });
     }
     var pruefen = $('fm-update-pruefen');
-
+    // "Jetzt pruefen": ohne Neuladen der Seite (Nutzermeldung 2026-09-28).
+    // Das Symbol dreht sich, bis die Antwort da ist - mindestens eine
+    // Umdrehung, sonst ist ein schneller Abruf nicht zu sehen. Danach
+    // "Letzte Pruefung" direkt setzen und nur den Block der verfuegbaren
+    // Versionen aus der frisch geholten Seite uebernehmen; die Stand-Tabelle
+    // bleibt stehen, weil dieser Knopf in ihr sitzt.
     if (pruefen) {
         pruefen.addEventListener('click', function () {
             pruefen.disabled = true;

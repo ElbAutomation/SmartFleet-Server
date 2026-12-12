@@ -1,3 +1,11 @@
+// Eigene Projektdateien (Reiter "Projekt", miniserver.php): Drag&Drop +
+// Dateiauswahl im Upload-Popup, clientseitiges SHA-256, chunk-weises
+// Hochladen ueber die sitzungsauthentifizierten Endpunkte
+// projekt-custom-{init,chunk,complete}.php, sowie das fetch-gesteuerte
+// Auschecken (sperrt UND laedt herunter, ohne die Seite neu zu laden -
+// Nutzerwunsch 2026-09-13). Eigene Datei statt Teil von fm.js - dasselbe
+// Prinzip wie fm-tunnel.js (ein fokussiertes Thema, das crypto.subtle
+// braucht).
 (function () {
     'use strict';
 
@@ -53,6 +61,11 @@
         });
     }
 
+    /**
+     * Kompletter Ablauf: init -> alle Stuecke chunk() -> complete(). Wirft
+     * (Promise-Ablehnung) mit einer lesbaren Fehlermeldung, wenn irgendein
+     * Schritt einen Nicht-200er liefert.
+     */
     function hochladen(datei, felder, fortschritt) {
         return sha256Hex(datei).then(function (sha256) {
             var initFelder = {
@@ -103,6 +116,11 @@
         });
     }
 
+    /**
+     * Extrahiert den Dateinamen aus einem Content-Disposition-Header -
+     * bevorzugt filename*=UTF-8''<prozentkodiert> (siehe projekt-custom-
+     * checkout.php), sonst das einfache filename="...".
+     */
     function dateinameAusHeader(header, rueckfall) {
         if (!header) {
             return rueckfall;
@@ -112,7 +130,7 @@
             try {
                 return decodeURIComponent(sternMatch[1]);
             } catch (e) {
-
+                // faellt unten durch
             }
         }
         var einfachMatch = header.match(/filename="([^"]+)"/i);
@@ -122,6 +140,7 @@
         return rueckfall;
     }
 
+    /** Startet den Download eines bereits geladenen Blobs ueber einen kurzlebigen <a>-Knoten. */
     function blobHerunterladen(blob, dateiname) {
         var url = URL.createObjectURL(blob);
         var a = document.createElement('a');
@@ -133,8 +152,18 @@
         setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     }
 
+    /**
+     * Auschecken per fetch statt eines echten Formular-Absendens (Nutzerwunsch
+     * 2026-09-13: "wenn ich auschecke soll sich das Formular direkt
+     * aktualisieren", kein Seiten-Neuladen). Bei Erfolg: Datei herunterladen
+     * UND die Zeile lokal umschalten (frei- auf gesperrt-Gruppe, Zeilenfarbe) -
+     * bei Misserfolg (haeufigster Fall: ein anderer Nutzer war schneller) eine
+     * einfache Fehlermeldung, ohne die Seite zu verlassen.
+     */
     function auschecken(knopf) {
-
+        // Verschluesselte Datei: erst das Masterpasswort-Popup
+        // (fm-tresor-schluessel.js), das den Dateischluessel k freigibt.
+        // Fehler erscheinen dann im Popup statt als alert().
         if (knopf.hasAttribute('data-tresordl-siegel') && window.FMTresorDownload) {
             window.FMTresorDownload.anfordern(window.FMTresorDownload.angaben(knopf, function (k) {
                 knopf.disabled = true;
@@ -187,7 +216,11 @@
                 blobHerunterladen(blob, dateiname);
                 if (zeile) {
                     zeile.classList.add('fm-projekt-custom-gesperrt');
-
+                    // .fm-pc-frei steht auf MEHREREN Elementen der Zeile
+                    // (Auschecken-Knopf UND Loeschen-Formular, an
+                    // unterschiedlichen Stellen der Aktionen-Reihenfolge -
+                    // siehe FM\Ui\Projekt::customAktionenRendern()) - alle
+                    // zusammen aus-, die gesperrt-Gruppe einblenden.
                     Array.prototype.forEach.call(zeile.querySelectorAll('.fm-pc-frei'), function (el) {
                         el.hidden = true;
                     });
@@ -241,7 +274,8 @@
                     if (eincheckenHinweis) {
                         eincheckenHinweis.hidden = !checkinFuer;
                     }
-
+                    // Beim Einchecken oben die Karte der ausgecheckten Datei
+                    // (Popup-Redesign): Name, von wem und wann.
                     var bezug = document.getElementById('fm-pcu-bezug');
                     if (bezug) {
                         bezug.hidden = !checkinFuer;
@@ -319,6 +353,8 @@
             window.FMPopup.meldung(fehlerBox, text);
         }
 
+        // Waehrend des Hochladens zeigt die Ablageflaeche den Dateinamen
+        // ueber dem Balken statt Hinweis und Knopf.
         function laedt(name) {
             dropzone.classList.toggle('fm-pc-laedt', name !== '');
             if (nameEl) {
@@ -353,7 +389,7 @@
                     fortschrittBalken.style.width = Math.round(anteil * 100) + '%';
                 }
             }).then(function () {
-
+                // Liste und Bezugsdatei ohne Neuaufbau der Seite (fm.js).
                 if (window.FMSeite) {
                     window.FMSeite.aktualisieren();
                 } else {

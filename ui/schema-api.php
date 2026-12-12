@@ -1,9 +1,15 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Systemschema: duenne HTTP-Verkabelung um FM\Ui\SchemaApi::entscheiden().
+// Die gesamte Rechte-, Lizenz- und Audit-Logik steht dort; hier nur Sitzung
+// laden, CSRF pruefen, JSON lesen, Status zuordnen, JSON senden; die
+// Verkabelung steht in FM\Ui\Anfrage.
+//
+// Aufruf: POST, Rumpf JSON {site, aktion, daten}, Header X-CSRF-Token.
+// Antwort: JSON {ok, code, data}.
+//
+// Der Upload des Hintergrundbildes laeuft NICHT hier durch: er kommt als
+// multipart/form-data und hat mit ui/schema-bild.php einen eigenen
+// Einstieg, weil diese Datei den Rumpf als JSON liest.
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
@@ -23,6 +29,15 @@ require_once __DIR__ . '/../lib/Ui/Firmware.php';
 require_once __DIR__ . '/../lib/Ui/Anfrage.php';
 require_once __DIR__ . '/../lib/Ui/SchemaApi.php';
 
+/**
+ * Der Rueckruf, mit dem SchemaApi eine Bilddatei abraeumt. Steht hier und
+ * nicht in der Bibliothek, weil erst diese Ebene die Konfiguration kennt -
+ * FM\Schema und FM\Ui\SchemaApi sollen ohne Dateisystem testbar bleiben.
+ *
+ * Kein storage_dir konfiguriert heisst: kein Rueckruf. Die Zeile
+ * verschwindet dann trotzdem; ein Schema, das sich nicht loeschen laesst,
+ * weil die Ablage klemmt, waere der groessere Schaden.
+ */
 function schema_bild_rueckruf(array $cfg): ?callable
 {
     if (!isset($cfg['storage_dir']) || !is_string($cfg['storage_dir']) || $cfg['storage_dir'] === '') {

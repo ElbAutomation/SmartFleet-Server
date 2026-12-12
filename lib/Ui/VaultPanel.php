@@ -1,8 +1,4 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -12,6 +8,11 @@ use FM\Rollen;
 
 require_once __DIR__ . '/Popup.php';
 
+/**
+ * Reiter "Passwort Tresor": Geruest (Panel mit Beschriftungen, Symbolvorlagen und
+ * den beiden Popups). Die Logik steht in assets/vault-ui.js. Eine Stelle fuer
+ * alle Seiten, auf denen der Reiter steht (site.php, miniserver.php).
+ */
 final class VaultPanel
 {
     public static function rendern(array $site, array $user, string $csrf, bool $aktiv): void
@@ -42,9 +43,13 @@ final class VaultPanel
         echo '<template id="fm-vault-icon-check">' . Layout::iconCheck() . '</template>' . "\n";
         echo '<template id="fm-vault-icon-zuruecksetzen">' . Layout::iconZuruecksetzen() . '</template>' . "\n";
         echo '<div id="fm-vault-inhalt"></div>' . "\n";
-
+        // Popups (Design wie an den anderen Stellen der WebUI, siehe Popup-Regeln):
+        // Eintrag hinzufuegen und Eintrag loeschen. Reines Geruest, die Logik steht
+        // in vault-ui.js; die Felder tragen kein name-Attribut, nichts wird abgeschickt.
         $schliessen = Layout::esc(Lang::t('kopf.schliessen'));
-
+        // Popup-Redesign (Variante Abschnitte): Eintrag (Bezeichnung, Notiz)
+        // und Zugang (Benutzer, Kennwort mit Auge und Wuerfel). Die Felder
+        // tragen kein name-Attribut, nichts wird abgeschickt (vault-ui.js).
         $feld = function (string $f, string $typ, string $auto, bool $pflicht): string {
             return '<input type="' . $typ . '" data-vault-f="' . $f . '" autocomplete="' . $auto . '"' . ($pflicht ? ' data-pop-pflicht' : '') . '>';
         };
@@ -77,6 +82,7 @@ final class VaultPanel
         echo '</div>' . "\n";
     }
 
+    /** Skripte des Reiters (Krypto zuerst). */
     public static function skripte(): void
     {
         echo '<script src="assets/vault-krypto.js?v=' . Layout::assetVersion('vault-krypto.js') . '"></script>' . "\n";

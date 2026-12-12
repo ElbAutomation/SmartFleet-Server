@@ -10,10 +10,14 @@ Repository.
 
 ## Installation
 
-1. Das Paket entpacken.
-2. Den Ordner `smartfleet-server` per FTP hochladen — ins Wurzelverzeichnis
-   der Domain oder in ein Unterverzeichnis.
+1. Unter „Releases" beim neuesten Release das Quellarchiv
+   (`Source code (zip)`) herunterladen und entpacken.
+2. Den Inhalt des entpackten Ordners per FTP hochladen — ins
+   Wurzelverzeichnis der Domain oder in ein Unterverzeichnis.
 3. Im Browser `setup.php` aufrufen.
+
+Das Repository enthält genau die Dateien einer Installation, mit
+Kommentaren.
 
 Die Setup-Seite prüft die Umgebung, fragt Datenbank, Kennung und
 Mailadresse ab, spielt das Schema ein, **erzeugt die Schlüssel dieser
@@ -65,6 +69,21 @@ später von außen nach und meldet, wenn sie fehlt.
 
 ## Lizenz
 
-Quelloffen einsehbar, aber nicht frei. Betrieb auf eigenen und betreuten
-Installationen unentgeltlich erlaubt; Weitergabe, Veränderung und Übernahme
-von Quelltext nicht. Der deutsche Text in `LICENSE` ist bindend.
+SmartFleet ist Open Source. Der Server steht unter der MIT-Lizenz, siehe
+`LICENSE`.
+
+Mitgelieferte Fremdbestandteile behalten ihre eigenen Lizenzen:
+
+| Bestandteil | Lizenz |
+|---|---|
+| `vendor/` BaconQrCode, DASPRiD Enum | BSD-2-Clause |
+| `vendor/` PHPMailer | LGPL-2.1 |
+| `vendor/` TCPDF | LGPL-3.0-or-later |
+| `vendor/` SimpleXLSXGen, phpseclib | MIT |
+| `ui/assets/` Apache ECharts, Material Symbols | Apache-2.0 |
+| `ui/assets/` Leaflet | BSD-2-Clause |
+| `ui/assets/` gridstack.js, qrcode-generator, zxcvbn-ts | MIT |
+| `ui/assets/` Wortliste (dys2p/wordlists-de) | Unlicense, CC0 oder BSD-3-Clause |
+
+Versionen und Herkunft stehen in `vendor/VERSIONEN.md` und in den
+`README-*.md` unter `ui/assets/`.

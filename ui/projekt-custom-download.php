@@ -1,9 +1,11 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Reiner Download einer eigenen Projektdatei - ohne Auschecken, ohne
+// Sperr-Seiteneffekt (Nutzerwunsch 2026-09-13: "sodass man ohne Ein-/
+// Auschecken einfach herunterladen kann"). Dasselbe Sicherheitsmuster wie
+// projekt-download.php (Sitzung zuerst, Rolle danach, Audit vor der
+// Auslieferung), nur die Namensbildung ist einfacher: der Anzeigename
+// steht schon in der Datenbank, es muss kein sprechender Name aus
+// Standort/Miniserver/Zeitpunkt zusammengesetzt werden.
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
@@ -18,6 +20,7 @@ foreach (array('Config', 'Db', 'Auth', 'Session', 'Audit', 'BackupStore', 'Rolle
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
 
+/** ASCII-Rueckfallebene fuer Content-Disposition - eigene Kopie wie bei projekt-download.php (siehe dortiger Kommentar). */
 function projekt_custom_download_dateiname_ascii(string $name): string
 {
     $ersatz = array('ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'Ä' => 'Ae', 'Ö' => 'Oe', 'Ü' => 'Ue', 'ß' => 'ss');
@@ -28,6 +31,7 @@ function projekt_custom_download_dateiname_ascii(string $name): string
     return $t === '' ? 'projektdatei' : $t;
 }
 
+/** Dasselbe Format wie projekt_download_pruefsummeDatei() - eigene Kopie aus demselben Grund. */
 function projekt_custom_download_pruefsummeDatei(string $sha256, string $dateiname): string
 {
     return $sha256 . '  ' . $dateiname . "\n";
@@ -68,6 +72,8 @@ function projekt_custom_download_entscheiden(
     FM\Audit::log($pdo, $wer, $pruefsumme ? 'download_projekt_custom_pruefsumme' : 'download_projekt_custom',
         $siteId, (string)$row['anzeigename'], $now);
 
+    // Versiegelt: nur mit dem Schluessel, den der Browser nach dem
+    // Masterpasswort freigibt (Spec 2026-10-20, Abschnitt 7).
     $verschluesselt = isset($row['schluessel_tresor']) && $row['schluessel_tresor'] !== null && $row['schluessel_tresor'] !== '';
     if ($verschluesselt && !$pruefsumme) {
         if ($k === null) {
@@ -103,6 +109,8 @@ if (!defined('FM_PROJEKT_CUSTOM_DOWNLOAD_TESTMODUS')) {
         exit;
     }
 
+    // Versiegelte Datei: POST mit CSRF und dem freigegebenen Schluessel k,
+    // nie in der URL. Altbestand und Pruefsumme weiter per GET.
     $post = isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST';
     $ein = $post ? $_POST : $_GET;
     $k = null;

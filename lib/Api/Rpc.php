@@ -1,9 +1,10 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// POST /api/rpc.php - Poll eines SmartFleet-Gateways waehrend einer
+// Fernwartungssitzung (Spec 2026-10-11-esp32-p4b-fernwartung, 4).
+//
+// Pruefung wie api/sync.php (Absender, Zeitfenster, Nonce, Signatur, erst
+// danach parsen), aber kein Ingest, keine Auftraege, kein Tresor. Die
+// Entscheidungen stehen in FM\Rpc.
 declare(strict_types=1);
 
 namespace FM\Api;
@@ -22,7 +23,7 @@ use PDO;
 
 final class Rpc
 {
-
+    /** @return array ['status'=>int,'data'=>array] */
     public static function handle(array $req, array $cfg, PDO $pdo): array
     {
         if ($req['method'] !== 'POST') {
@@ -43,7 +44,8 @@ final class Rpc
         try {
             return RpcLogik::poll($pdo, $geraet, $in, $now);
         } catch (\PDOException $e) {
-
+            // Tabelle fehlt (Migration laeuft beim Oeffnen der Einstellungen):
+            // das Geraet versucht es im naechsten Takt wieder.
             if ($e->getCode() === '42S02') {
                 return array('status' => 503, 'data' => array('error' => 'nicht_bereit'));
             }

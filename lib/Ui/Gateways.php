@@ -1,8 +1,4 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -21,9 +17,20 @@ use FM\Nummern;
 use FM\Store;
 use PDO;
 
+/**
+ * Gateways eines Standorts fuer die Standortseite (Spec
+ * 2026-10-06-mehrere-geraete, 6; gewaehlt: Variante B, eigene Tabelle ueber
+ * den Miniservern). "Gateway" ist der sichtbare Begriff fuer LoxBerry mit
+ * Plugin und SmartFleet-Gateway, wie auf Website und im Handbuch.
+ */
 final class Gateways
 {
-
+    /**
+     * Eine Zeile je Gateway, das primaere zuerst: id, msno, name, name_sync, typ
+     * ('loxberry'|'esp32'), serial, version (Plugin beim LoxBerry, Firmware
+     * beim Gateway), miniserver (Anzahl), last_seen, alter_s, zustand,
+     * update (verfuegbare Version oder null).
+     */
     public static function zeilen(PDO $pdo, string $siteId, int $now, ?array $vorab = null): array
     {
         if ($vorab === null) {
@@ -43,9 +50,9 @@ final class Gateways
         $aus = array();
         foreach ($geraete as $g) {
             $id = (string)$g['id'];
-
+            // Ohne Zeile in fm_nummer: 0, wie Nummern::geraetMsno() mit Ausnahme.
             $msno = isset($vorab['nummern'][$id]) ? $vorab['nummern'][$id] : 0;
-
+            // Bei einem Gateway gilt wie bisher das last_seen des Standorts.
             $ls = $einzeln
                 ? (isset($site['last_seen']) && $site['last_seen'] !== null ? (int)$site['last_seen'] : null)
                 : ($g['last_seen'] !== null ? (int)$g['last_seen'] : null);
@@ -59,7 +66,7 @@ final class Gateways
             $aus[] = array(
                 'id' => $id, 'msno' => $msno,
                 'name' => Miniservers::loxberryName($alias),
-
+                // Der gemeldete Name (ohne Anzeigenamen), fuer "Zuruecksetzen".
                 'name_sync' => isset($g['name_sync']) && $g['name_sync'] !== null ? (string)$g['name_sync'] : '',
                 'typ' => $gateway ? 'esp32' : 'loxberry',
                 'serial' => $g['serial'] === null ? '' : (string)$g['serial'],
@@ -72,6 +79,16 @@ final class Gateways
         return $aus;
     }
 
+    /**
+     * Alles, was zeilen() je Standort braucht, fuer mehrere Standorte mit je
+     * einer Abfrage (Serveroptimierung M15: die Gateway-Liste las bis 1.6.3
+     * je Standort 5 und je Geraet 3 Mal, bei 50 Standorten rund 410 Abfragen
+     * alle 15 s).
+     *
+     * @param array[] $siteRows Zeilen aus fm_site
+     * @return array<string,array> site_id => site, geraete, schwere, anzahl, nummern
+     */
+    /** $schwere: Events::schwereJeMsno() je Standort, falls schon gelesen (site.php). */
     public static function vorab(PDO $pdo, array $siteRows, ?array $schwere = null): array
     {
         $aus = array();
@@ -97,7 +114,8 @@ final class Gateways
                 $aus[$sid]['schwere'] = $je;
             }
         }
-
+        // Nummern der Geraete und Miniserver je Besitzer: wenige Zeilen je
+        // Standort, gezaehlt wird in PHP.
         $st = $pdo->prepare('SELECT site_id, device_id, art, msno FROM fm_nummer WHERE site_id IN (' . $in . ') '
             . 'AND device_id IS NOT NULL AND art IN (?, ?)');
         $st->execute(array_merge($ids, array(Nummern::ART_MS, Nummern::ART_GERAET)));
@@ -113,6 +131,12 @@ final class Gateways
         return $aus;
     }
 
+    /**
+     * Seriennummer fuer die Anzeige: die LoxBerry-ID gilt ueberall nur mit 12
+     * Zeichen (Nutzerwunsch 2026-10-07, Store::LOXBERRY_ID_LAENGE) - gespeichert
+     * wird ohnehin nicht mehr; die Kuerzung hier faengt einen Bestand vor
+     * Migration 068 ab. Die Kennung eines SmartFleet-Gateways bleibt ganz.
+     */
     public static function seriennummer(string $typ, string $id): string
     {
         if ($id === '') {
@@ -121,6 +145,14 @@ final class Gateways
         return $typ !== 'esp32' ? mb_substr($id, 0, \FM\Store::LOXBERRY_ID_LAENGE) : $id;
     }
 
+    /**
+     * Vermerk unter dem Namen eines Miniservers: "ueber <Gateway>" (nur bei
+     * mehreren Gateways), "ohne Gateway" oder Konflikt. null = kein Vermerk.
+     *
+     * @param array $zuordnung ein Eintrag aus Nummern::miniserverZuordnung()
+     * @param array $namen     Gatewaykennung => Anzeigename
+     * @return array|null ['klasse' => string, 'text' => string]
+     */
     public static function vermerk(array $zuordnung, array $namen, bool $mehrere): ?array
     {
         $name = function (?string $id) use ($namen): string {

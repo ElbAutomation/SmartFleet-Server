@@ -1,9 +1,23 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Alarmmanagement: Standardregeln (Spec 7).
+//
+// Beim Anlegen eines Standorts (= erste Anmeldung des LoxBerry) und wenn ein
+// Miniserver erstmals im Inventar auftaucht, legt der Server die passenden
+// Eintraege aus KATALOG als Regeln an. Sie sind gewoehnliche Regeln - ab-
+// schaltbar, aenderbar, loeschbar.
+//
+// KATALOG ist bewusst leer; die endgueltigen Standardregeln werden spaeter
+// festgelegt. Form eines Eintrags:
+//
+//   array('key' => 'verbindung', 'geraet' => 'standort'|'lb'|'ms'|'alle',
+//         'titel_lang' => 'alarm.standard_…', 'quelle' => …, 'quelle_key' => …,
+//         'operator' => …, 'schwelle' => …, 'schweregrad' => …,
+//         'empfaenger' => array(array('art' => 'rolle', 'wert' => 'inhaber')))
+//
+// Jeder Eintrag entsteht je Standort (bei 'ms' je Miniserver) hoechstens
+// einmal: der eindeutige Schluessel standard_key sperrt ein zweites Anlegen,
+// und eine geloeschte Standardregel steht in fm_site_config
+// (AlarmRegel::STANDARD_GELOESCHT) und kommt nicht zurueck.
 declare(strict_types=1);
 
 namespace FM;
@@ -20,6 +34,12 @@ final class AlarmStandard
 {
     const KATALOG = array();
 
+    /**
+     * @param string[] $geraetearten welche Katalogeintraege gelten ('standort', 'alle', 'lb' bzw. 'ms')
+     * @param ?int $maxRegeln null = wirksame Grenze (Lizenzstufe und config.php), 0 = unbegrenzt (nur fuer Tests gesetzt)
+     * @param array $cfg config.php - eine dort gesperrte Grenze gilt auch hier
+     * @return int Zahl der angelegten Regeln
+     */
     public static function anwenden(PDO $pdo, string $siteId, array $geraetearten, ?int $msno, int $now,
         ?array $katalog = null, ?int $maxRegeln = null, array $cfg = array()): int
     {
@@ -28,7 +48,8 @@ final class AlarmStandard
             return 0;
         }
         if ($maxRegeln === null) {
-
+            // Dieselbe Grenze wie beim Anlegen ueber die API: Lizenzstufe,
+            // eingeschraenkt durch eine Sperre in config.php. null = unbegrenzt.
             $w = AlarmRegel::wirksam($cfg, Lizenz::stufeDesPartners($pdo))['max_regeln'];
             $maxRegeln = $w === null ? 0 : $w;
         }
@@ -65,7 +86,7 @@ final class AlarmStandard
                 AlarmRegel::speichern($pdo, $siteId, null, $regel, $e['empfaenger'], 'system', $now);
                 $angelegt++;
             } catch (\PDOException $ex) {
-
+                // 23000: ein gleichzeitiger Lauf hat denselben Eintrag schon angelegt.
                 if ($ex->getCode() !== '23000') {
                     throw $ex;
                 }

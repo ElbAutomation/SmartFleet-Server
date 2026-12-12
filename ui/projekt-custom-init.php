@@ -1,9 +1,10 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Sitzungsauthentifizierter Upload-Start fuer eigene Projektdateien -
+// JSON-Endpunkt fuer server/ui/assets/fm-projekt-custom.js. Rollenpruefung
+// und Audit-Eintrag liegen HIER (nicht in FM\ProjektCustom, das kennt keine
+// Rollen) - Reihenfolge wie ui/action.php: Sitzung, CSRF, (bei Checkin:
+// Zeile bekannt - das prueft FM\ProjektCustom::init() selbst ueber
+// checkin_fuer), Audit VOR der Rolle, Rolle, Wirkung.
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
@@ -57,7 +58,10 @@ if (!defined('FM_PROJEKT_CUSTOM_UPLOAD_TESTMODUS')) {
 
     $now = time();
     $sid = FM\Ui\Layout::sid();
-
+    // Kein FM\Ui\Layout::requireSession(): das leitet per header('Location: ...')
+    // um und beendet das Skript - fuer einen JSON-Endpunkt falsch, der Aufrufer
+    // ist fetch(), kein Browser-Navigationsziel. Stattdessen wie
+    // projekt-download.php direkt FM\Session::check() lesen.
     $chk = FM\Session::check($pdo, $sid, $now);
 
     $in = json_decode((string)file_get_contents('php://input'), true);

@@ -1,8 +1,4 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
@@ -12,6 +8,8 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
+// ACHTUNG: kein Autoloader - jede Klasse, die diese Datei benutzt, wird
+// hier geladen.
 foreach (array('Config', 'Db', 'Session', 'Audit') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
@@ -23,6 +21,9 @@ $pdo = FM\Db::connect($cfg['db']);
 $sid = FM\Ui\Layout::sid();
 $now = time();
 
+// Erst nachsehen, wer da abmeldet - danach ist die Sitzung weg und die
+// Auskunft nicht mehr zu bekommen. Eine unbekannte oder bereits abgelaufene
+// Sitzung ist kein Fehler, dann gibt es nur keinen Audit-Eintrag.
 $chk = FM\Session::check($pdo, $sid, $now);
 if ($chk['ok']) {
     $herkunft = isset($_SERVER['REMOTE_ADDR']) ? substr((string)$_SERVER['REMOTE_ADDR'], 0, 64) : '';

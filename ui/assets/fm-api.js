@@ -1,3 +1,15 @@
+// FMApi.post: der gemeinsame JSON-Aufruf der Partner-UI an die Endpunkte
+// hinter FM\Ui\Anfrage (Serveroptimierung M32). Vorher hatte jedes
+// Seitenskript seinen eigenen fetch-Wrapper mit eigener Fehlerbehandlung.
+//
+// Loest IMMER auf, nie ab: entweder mit dem JSON des Servers oder - bei
+// Netzfehler oder einer Antwort, die kein JSON ist (HTML-Fehlerseite eines
+// PHP-Abbruchs) - mit { ok: false, code: 'antwort', data: {}, ohneAntwort:
+// true, status }. status ist der HTTP-Status, 0 bei Netzfehler. Aufrufer,
+// die bisher eine Ablehnung erwartet haben, pruefen ohneAntwort.
+//
+// Ohne defer eingebunden (Layout::head, share.php, fernwartung-sitzung.php),
+// damit es vor jedem Seitenskript steht.
 (function (global) {
     'use strict';
 

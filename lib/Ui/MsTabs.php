@@ -1,9 +1,20 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
+
+/**
+ * Reiter der Miniserver und Gateways eines Standorts ueber der Karte der
+ * Geraeteseite (miniserver.php, Entwurf "Miniserver-Tabs" Variante B,
+ * Gateways dahinter mit Trennstrich, Entwurf Variante A, beide 2026-11-04).
+ *
+ * Immer genau eine Reihe. Was nicht passt, kuerzt assets/ms-tabs.js: erst die
+ * laengsten Namen mit "...", hoechstens bis auf drei Buchstaben, danach
+ * blaettert die Leiste mit zwei Pfeilen. Ohne JavaScript bleibt die Leiste
+ * eine waagerecht scrollbare Reihe.
+ *
+ * Erst die Miniserver, dann die Gateways (LoxBerry, SmartFleet-Gateway) in
+ * der Reihenfolge der Gateway-Liste, getrennt durch einen senkrechten Strich.
+ * Erscheint ab zwei Eintraegen, auf Miniserver- und auf Gateway-Seiten.
+ */
 
 namespace FM\Ui;
 
@@ -23,7 +34,16 @@ require_once __DIR__ . '/../Lang.php';
 
 final class MsTabs
 {
-
+    /**
+     * Die Miniserver des Standorts in der Reihenfolge der Geraeteliste
+     * (msno aufsteigend), je mit Anzeigename und Zustand - derselbe Zustand
+     * wie in der Statusbox der Uebersicht (Verbindung, dazu offene Fehler
+     * und Warnungen ueber Events::schwereJeMsno()). Dahinter die Gateways
+     * mit Name und Zustand aus Gateways::zeilen() (wie die Gateway-Liste).
+     *
+     * @return array Liste von array('msno' => int, 'name' => string,
+     *   'zustand' => string, 'gateway' => bool)
+     */
     public static function liste(PDO $pdo, string $siteId, int $now): array
     {
         $geraete = array_flip(Nummern::geraeteNummern($pdo, $siteId));
@@ -50,6 +70,14 @@ final class MsTabs
         return $out;
     }
 
+    /**
+     * Markup der Leiste, '' bei weniger als zwei Eintraegen oder wenn die
+     * Seite keinen davon zeigt. Jeder Reiter verlinkt auf das andere Geraet
+     * mit dem aktuellen Reiter der Seite; ms-tabs.js zieht den Link nach,
+     * wenn der Reiter ohne Neuladen wechselt. Hat das Ziel den Reiter nicht
+     * (Gateway: keine Systemwerte, Charts, ...), faellt miniserver.php auf
+     * "Uebersicht" zurueck.
+     */
     public static function html(array $liste, string $siteId, int $aktMsno, string $tab): string
     {
         if (count($liste) < 2 || !in_array($aktMsno, array_column($liste, 'msno'), true)) {

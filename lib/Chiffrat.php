@@ -1,9 +1,22 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Dateiformat SFX1 fuer verschluesselt abgelegte Projektdateien (Spec
+// 2026-10-20-projektdatei-verschluesselung-design.md, Abschnitt 5).
+//
+//   Kopf (25 Byte):  "SFX1" | 0x01 | Datei-ID (16) | Segmentgroesse (uint32 BE)
+//   je Segment:      Laenge (uint32 BE, Chiffretext inkl. Tag) | Nonce (24) | Chiffretext + Tag (16)
+//
+// XChaCha20-Poly1305 aus sodium (Pflichtmodul), zufaellige Nonce je
+// Segment. Zusatzdaten je Segment: Kopf | Segmentnummer | Ende-Flag - so
+// fallen Vertauschen, Weglassen und Abschneiden auf, und ein Segment
+// laesst sich nicht in eine andere Datei verpflanzen. Ein Segment ist
+// genau ein Upload-Stueck: Klartext liegt nie auf der Platte, auch nicht
+// in der Zwischendatei eines laufenden Uploads.
+//
+// ChiffratStrom ist der Stream-Wrapper "fmenc://", ueber den libxml
+// (simplexml, XMLReader), fopen, hash_file und is_file die Datei lesen,
+// ohne dass die Parser etwas davon wissen. Der Schluessel steht in einer
+// Registry im Prozess, nie in der URI - eine URI landet sonst schnell in
+// einer Fehlermeldung.
 declare(strict_types=1);
 
 namespace FM;
@@ -16,10 +29,10 @@ final class Chiffrat
     const KOPF     = 25;
     const NONCE    = 24;
     const TAG      = 16;
-
+    /** Overhead je Segment: Laengenfeld, Nonce, Tag. */
     const SEGMENT  = 44;
     const SCHLUESSEL = 32;
-
+    /** Lesepuffer beim Kopieren/Verschluesseln einer Klartextdatei. */
     const STUECK   = 1048576;
 
     public static function neuerSchluessel(): string
@@ -44,6 +57,7 @@ final class Chiffrat
         return $kopf . pack('N', $nr) . ($ende ? "\x01" : "\x00");
     }
 
+    /** Klartextgroesse einer Zwischendatei mit $segmente geschriebenen Segmenten (0 = noch kein Kopf). */
     public static function klartextBisher(int $dateigroesse, int $segmente): int
     {
         if ($dateigroesse <= 0) {
@@ -52,6 +66,7 @@ final class Chiffrat
         return $dateigroesse - self::KOPF - $segmente * self::SEGMENT;
     }
 
+    /** Beginnt die Datei mit dem SFX1-Kopf? Altbestand (Klartext-.Loxone) nicht. */
     public static function ist(string $pfad): bool
     {
         $fh = @fopen($pfad, 'rb');
@@ -63,6 +78,14 @@ final class Chiffrat
         return $m === self::MAGIC;
     }
 
+    /**
+     * Klartext-Segmente der Reihe nach. Wirft RuntimeException bei falschem
+     * Schluessel, manipuliertem Segment, falscher Reihenfolge, fehlendem
+     * Ende oder Daten hinter dem Ende - nie wird ein ungeprueftes Byte
+     * herausgegeben.
+     *
+     * @return \Generator<int,string>
+     */
     public static function segmente(string $pfad, string $k): \Generator
     {
         $fh = @fopen($pfad, 'rb');
@@ -114,6 +137,7 @@ final class Chiffrat
         }
     }
 
+    /** @param resource $fh */
     private static function genau($fh, int $n): string
     {
         $s = '';
@@ -127,6 +151,7 @@ final class Chiffrat
         return $s;
     }
 
+    /** Prueft das erste Segment - schnelle Antwort auf "passt dieser Schluessel?" vor einer Auslieferung. */
     public static function schluesselPasst(string $pfad, string $k): bool
     {
         if (strlen($k) !== self::SCHLUESSEL) {
@@ -142,6 +167,7 @@ final class Chiffrat
         return false;
     }
 
+    /** sha256 des Klartexts, oder null wenn die Datei sich nicht vollstaendig pruefen laesst. */
     public static function sha256(string $pfad, string $k): ?string
     {
         $h = hash_init('sha256');
@@ -155,6 +181,7 @@ final class Chiffrat
         return hash_final($h);
     }
 
+    /** Klartextgroesse ueber die Laengenfelder, ohne zu entschluesseln; -1 bei kaputter Struktur. */
     public static function klartextGroesse(string $pfad): int
     {
         $fh = @fopen($pfad, 'rb');
@@ -182,6 +209,11 @@ final class Chiffrat
         return $g;
     }
 
+    /**
+     * Verschluesselt eine Klartextdatei nach $ziel (Altbestand -> Kopie als
+     * eigene Projektdatei). Liest immer ein Stueck voraus, damit das letzte
+     * Segment sein Ende-Flag bekommt.
+     */
     public static function ausKlartext(string $quelle, string $ziel, string $k): bool
     {
         $in = @fopen($quelle, 'rb');
@@ -212,6 +244,7 @@ final class Chiffrat
         return true;
     }
 
+    /** @param resource $fh */
     private static function lies($fh): string
     {
         $s = '';
@@ -225,6 +258,13 @@ final class Chiffrat
         return $s;
     }
 
+    /**
+     * Gibt den Klartext aus (Download). Liefert false, wenn die Pruefung
+     * mittendrin scheitert - der Aufrufer hat dann schon Kopfzeilen
+     * gesendet, deshalb vorher schluesselPasst() aufrufen; ein Fehler
+     * danach ist eine manipulierte Datei, und die Ausgabe bricht ab, bevor
+     * das betroffene Segment herausgeht.
+     */
     public static function ausgeben(string $pfad, string $k): bool
     {
         try {
@@ -241,14 +281,20 @@ final class Chiffrat
     }
 }
 
+/**
+ * Stream-Wrapper "fmenc://<id>" fuer lesenden Zugriff auf ein Chiffrat.
+ * Registrierung ueber ChiffratStrom::uri(); entfernen() nach Gebrauch.
+ */
 final class ChiffratStrom
 {
     const SCHEMA = 'fmenc';
 
+    /** @var array<string, array{0:string,1:string}> id => [pfad, schluessel] */
     private static $reg = array();
 
+    /** @var resource|null */
     public $context;
-
+    /** @var \Generator|null */
     private $gen = null;
     private $buf = '';
     private $pos = 0;
@@ -260,7 +306,8 @@ final class ChiffratStrom
         if (!in_array(self::SCHEMA, stream_get_wrappers(), true)) {
             stream_wrapper_register(self::SCHEMA, self::class);
         }
-
+        // Dieselbe Datei mit demselben Schluessel bekommt dieselbe URI - die
+        // Leser fragen den Lesepfad oft mehrfach je Anfrage ab.
         foreach (self::$reg as $id => $e) {
             if ($e[0] === $pfad && hash_equals($e[1], $k)) {
                 return self::SCHEMA . '://' . $id;
@@ -310,6 +357,7 @@ final class ChiffratStrom
         $this->fertig = false;
     }
 
+    /** @return string|false */
     public function stream_read(int $n)
     {
         while (strlen($this->buf) < $n && !$this->fertig) {
@@ -321,7 +369,8 @@ final class ChiffratStrom
                     $this->fertig = true;
                 }
             } catch (RuntimeException $e) {
-
+                // Kein Teil eines ungeprueften Segments geht heraus; der Leser
+                // sieht ein vorzeitiges Ende wie bei einer abgeschnittenen Datei.
                 $this->fertig = true;
                 $this->buf = '';
                 return false;
@@ -371,6 +420,7 @@ final class ChiffratStrom
         return self::stat($e === null ? -1 : Chiffrat::klartextGroesse($e[0]));
     }
 
+    /** @return array|false */
     public function url_stat(string $path, int $flags)
     {
         $e = self::eintrag($path);

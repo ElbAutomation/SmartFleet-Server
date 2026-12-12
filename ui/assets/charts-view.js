@@ -1,14 +1,34 @@
+// Reiter "Charts" (Phase 2 - Darstellung): laedt Kartenbloecke zu 25,
+// zeichnet je Karte eine Sparkline (FMCharts.verlaufMini), bedient das
+// Zahnrad-Popup (Diagrammtyp/Wert-Modus) und das Reihenfolge-Popup
+// (Ziehen per Maus/Finger/Stift und Pfeiltasten, mit Suchfeld). Dasselbe Grundmuster wie charts-auswahl.js:
+// eine IIFE, initialisiert ueber DOMContentLoaded UND erneut nach jedem
+// Auto-Reload-Austausch von <main> (data-gestartet verhindert Doppelstart).
+//
+// Wiederanlauf nach Auto-Reload: fm.js feuert dafuer KEIN Ereignis, sondern
+// ruft aus initInhalt() eine feste, benannte Funktion auf einem globalen
+// Objekt auf (Vorbild window.FMSystemwerte.init(), siehe fm.js Zeile ~410).
+// Deshalb hier derselbe Vertrag statt eines Event-Listeners:
+// window.FMChartsView = { init: alleStarten }, dazu in fm.js ein
+// zusaetzlicher Aufruf direkt neben dem bestehenden FMSystemwerte-Aufruf.
 (function () {
     'use strict';
 
     var SEITE = 25;
 
+    // Griff-Symbol (drei horizontale Linien) links an jeder Zeile des
+    // Reihenfolge-Popups - Nutzerwunsch: "Icon mit horizontalen Linien,
+    // symbolisiert dass man hier anfassen und schieben kann, so wie im
+    // iPhone". Gezeichnetes SVG wie Lupe/Zahnrad, direkt inline (dasselbe
+    // Muster wie das Lupe-Symbol in kartenBauen() - kein Umweg ueber ein
+    // <template>, weil es nur hier gebraucht wird).
     var GRIFF_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
         + 'stroke-linecap="round" aria-hidden="true">'
         + '<line x1="4" y1="7" x2="20" y2="7"></line>'
         + '<line x1="4" y1="12" x2="20" y2="12"></line>'
         + '<line x1="4" y1="17" x2="20" y2="17"></line></svg>';
 
+    /** Teilt eine Gesamtzahl in Bloecke fester Groesse (letzter Block kleiner). */
     function kartenBloecke(gesamt, seite) {
         var bloecke = [];
         for (var off = 0; off < gesamt; off += seite) {
@@ -17,6 +37,7 @@
         return bloecke;
     }
 
+    /** Verschiebt ein Element einer Id-Liste an einen neuen Index - reine Funktion, fuer Drag&Drop UND Tests. */
     function naechsteReihenfolge(liste, verschobenesId, zielIndex) {
         var von = liste.indexOf(verschobenesId);
         if (von === -1) {
@@ -29,6 +50,12 @@
         return neu;
     }
 
+    /**
+     * Verschiebt verschobenesId vor bzw. hinter refId. Der Index zaehlt in
+     * der Liste OHNE den verschobenen Eintrag - so fuegt naechsteReihenfolge()
+     * ein. Bis 2026-10-18 rechnete das Ablegen in der vollen Liste, und eine
+     * nach unten gezogene Zeile landete eine Position zu weit.
+     */
     function reihenfolgeNeben(liste, verschobenesId, refId, dahinter) {
         if (verschobenesId === refId) {
             return liste.slice();
@@ -51,6 +78,15 @@
         return z.msno + '|' + z.block_uuid + '|' + z.out_name;
     }
 
+    // Zahl plus Einheit, in der Schreibweise der Oberflaeche. Dieselbe
+    // Zusammensetzung wie auf der Dashboard-Kachel (dashboard.js, wertText):
+    // ein GESCHUETZTES Leerzeichen dazwischen (Nutzervorgabe 2026-09-25, an
+    // jeder Anzeigestelle gleich; U+00A0 statt eines gewoehnlichen, weil die
+    // Zeile sonst zwischen Wert und Einheit umbrach), und FMCharts.zahlLokal
+    // ist dieselbe Funktion,
+    // die auch die Achsen und der Tooltip benutzen - eine zweite
+    // Formatierung sahe im selben Kartenkopf anders aus als im Diagramm
+    // darunter.
     function wertText(roh, einheit) {
         if (roh === null || roh === undefined) { return ''; }
         var zahlText = (window.FMCharts && window.FMCharts.zahlLokal)
@@ -77,7 +113,7 @@
         var darfAendern = wurzel.getAttribute('data-edit') === '1';
 
         var grid = wurzel.querySelector('[data-cv="grid"]');
-
+        // Meldung ueber der Reiterleiste (FMMeldungOben, Layout::head()).
         var meldung = (window.FMMeldungOben ? window.FMMeldungOben(wurzel.querySelector('[data-cv="meldung"]') || document.querySelector('#fm-meldung-oben [data-cv="meldung"]')) : wurzel.querySelector('[data-cv="meldung"]'));
         var keineKarten = wurzel.querySelector('[data-cv="keine-karten"]');
         var lizenz = wurzel.querySelector('[data-cv="lizenz"]');
@@ -85,7 +121,7 @@
         var mehrAnzeige = wurzel.querySelector('[data-cv="anzeige"]');
         var mehrKnopf = wurzel.querySelector('[data-cv="mehr-laden"]');
 
-        var geladen = [];
+        var geladen = [];  // Liste der Kartenobjekte (Server-Reihenfolge)
         var gesamt = 0;
 
         function t(k) { return T[k] || k; }
@@ -97,7 +133,8 @@
         }
 
         function api(aktion, daten) {
-
+            // Ohne auswertbare Antwort weiter als Ablehnung: die Aufrufer
+            // zeigen dann im catch fehler_antwort.
             return FMApi.post('charts-view.php', { site: site, aktion: aktion, daten: daten || {} }, csrf).then(function (j) {
                 if (j.ohneAntwort) {
                     throw new Error('antwort');
@@ -105,6 +142,9 @@
                 return j;
             });
         }
+
+        // Kreuz, Abbrechen und Hintergrund schliesst popup.js fuer jede
+        // fm-pop-Karte (Serveroptimierung M34).
 
         function fehlertext(code) {
             var karte = {
@@ -117,7 +157,10 @@
 
         function kartenBauen(z) {
             var el = document.createElement('div');
-
+            // Die "-aktiv"-Klasse auf der KARTE (nicht nur auf dem Icon)
+            // reserviert per CSS den Platz fuer die dritte Markierung nur
+            // dann, wenn sie tatsaechlich erscheint - sonst bliebe der Platz
+            // auf jeder anderen Karte leer (Nutzerkorrektur).
             el.className = 'fm-charts-karte' + (z.freigabe_aktiv ? ' fm-charts-karte-freigabe-aktiv' : '');
             el.setAttribute('data-cv-karte', kartenId(z));
             var kopf = document.createElement('div');
@@ -139,7 +182,8 @@
 
             var werkzeug = document.createElement('div');
             werkzeug.className = 'fm-charts-karte-werkzeug';
-
+            // Freigabe-Markierung zuerst (= linkestes Icon, Nutzerwunsch),
+            // dieselbe Groesse wie die Lupe, rot hinterlegt.
             if (z.freigabe_aktiv) {
                 var freigabeIcon = document.createElement('span');
                 freigabeIcon.className = 'fm-charts-karte-freigabe';
@@ -189,7 +233,10 @@
                         if (!el) { return; }
                         var wertEl = el.querySelector('[data-cv-wert]');
                         if (wertEl && punkte.length > 0) {
-
+                            // Dieselbe Schreibweise wie die Achsen und der
+                            // Tooltip im Diagramm darunter. String() gab die
+                            // Zahl roh aus, also mit Punkt als Dezimalzeichen
+                            // - in der deutschen Oberflaeche falsch.
                             wertEl.textContent = wertText(punkte[punkte.length - 1].avg, z.einheit_wirksam);
                         }
                         window.FMCharts.verlaufMini(el.querySelector('.fm-verlauf-chart').id, [
@@ -200,6 +247,8 @@
             });
         }
 
+        // Aktivierte Werte des STANDORTS gegen die Grenze - jeder Wert ist
+        // ein Chart. Kommt nur mit dem ersten Block; max null = unbegrenzt.
         function lizenzZeigen(d) {
             if (!lizenz || typeof d.anzahl !== 'number') { return; }
             var satz;
@@ -241,18 +290,22 @@
             mehrKnopf.addEventListener('click', function () { blockLaden(geladen.length); });
         }
 
+        // ---------------- Zahnrad-Popup ----------------
         var konfigModal = document.getElementById('fm-charts-konfig-modal');
         var konfigTyp = wurzel.querySelector('[data-cv="konfig-typ"]');
         var konfigWertModus = wurzel.querySelector('[data-cv="konfig-wert-modus"]');
         var konfigSpeichernKnopf = wurzel.querySelector('[data-cv="konfig-speichern"]');
         var konfigFehler = wurzel.querySelector('[data-cv="konfig-fehler"]');
         var konfigEinheit = wurzel.querySelector('[data-cv="konfig-einheit"]');
-
+        // Schalter "Einheit anzeigen" (Popup-Redesign): aus = ausdruecklich keine.
         var konfigEinheitAn = wurzel.querySelector('[data-cv="konfig-einheit-an"]');
         var konfigEinheitAuto = wurzel.querySelector('[data-cv="konfig-einheit-auto"]');
         var konfigEinheitAutoZeile = wurzel.querySelector('[data-cv="konfig-einheit-auto-zeile"]');
         var konfigAktuell = null;
 
+        // Ein gesetzter Schalter und ein gefuelltes Feld widersprechen sich;
+        // statt beim Speichern zu entscheiden, welches gilt, wird das Feld
+        // gesperrt und geleert.
         function einheitFeldSperren() {
             if (!konfigEinheit || !konfigEinheitAn) { return; }
             konfigEinheit.disabled = !konfigEinheitAn.checked;
@@ -273,7 +326,9 @@
             if (konfigEinheitAuto) { konfigEinheitAuto.textContent = z.einheit_auto || ''; }
             if (konfigEinheitAutoZeile) { konfigEinheitAutoZeile.hidden = !z.einheit_auto; }
             if (konfigEinheit) {
-
+                // Im Feld steht die UEBERSCHREIBUNG, die automatische nur als
+                // Platzhalter: stuende sie als Inhalt drin, machte ein Klick
+                // auf Speichern aus einer geerbten Einheit eine feste.
                 konfigEinheit.value = (z.einheit === null || z.einheit === undefined) ? '' : z.einheit;
                 konfigEinheit.placeholder = z.einheit_auto || '';
             }
@@ -288,7 +343,9 @@
         if (konfigSpeichernKnopf) {
             konfigSpeichernKnopf.addEventListener('click', function () {
                 if (!konfigAktuell) { return; }
-
+                // null = automatisch, '' = ausdruecklich keine, sonst die
+                // eigene. Ein leeres Feld ist NICHT dasselbe wie der gesetzte
+                // Schalter.
                 var einheit = null;
                 if (konfigEinheitAn && !konfigEinheitAn.checked) {
                     einheit = '';
@@ -313,13 +370,18 @@
             });
         }
 
+        // ---------------- Reihenfolge-Popup ----------------
         var reihenfolgeKnopf = wurzel.querySelector('[data-ch-reihenfolge]');
         var reihenfolgeModal = document.getElementById('fm-charts-reihenfolge-modal');
         var reihenfolgeListe = wurzel.querySelector('[data-cv="reihenfolge-liste"]');
         var reihenfolgeSpeichernKnopf = wurzel.querySelector('[data-cv="reihenfolge-speichern"]');
         var reihenfolgeFehler = wurzel.querySelector('[data-cv="reihenfolge-fehler"]');
-        var reihenfolgeZeilen = [];
+        var reihenfolgeZeilen = []; // volle Liste, Server-Reihenfolge zu Beginn
 
+        // Kein Suchfeld (Nutzerfund: "sinnlos, weil ich dann nirgends die
+        // gefundenen Eintraege hinschieben kann" - ein Filter blendet die
+        // Nachbarzeilen aus, die man als Ziel bräuchte). Die Liste zeigt
+        // immer alle Zeilen.
         function reihenfolgeZeichnen() {
             if (!reihenfolgeListe) { return; }
             reihenfolgeListe.innerHTML = '';
@@ -327,7 +389,9 @@
                 var li = document.createElement('li');
                 li.className = 'fm-charts-reihenfolge-zeile';
                 li.setAttribute('data-id', kartenId(z));
-
+                // Der Griff ist ein Button: ziehen mit Maus, Finger oder
+                // Stift, verschieben mit den Pfeiltasten (Entwurf B
+                // "Diagramm-Reihenfolge", 2026-10-18).
                 var griff = document.createElement('button');
                 griff.type = 'button';
                 griff.className = 'fm-charts-reihenfolge-griff';
@@ -337,7 +401,7 @@
                 var label = document.createElement('span');
                 label.className = 'fm-charts-reihenfolge-label';
                 label.textContent = z.label;
-
+                // Der Miniserver als zweite, gedaempfte Zeile (Popup-Redesign).
                 if (alleMs) {
                     var ms = document.createElement('small');
                     ms.textContent = 'MS ' + z.msno;
@@ -349,6 +413,8 @@
             reihenfolgeFiltern();
         }
 
+        // Suchfeld ueber der Liste: blendet nicht passende Zeilen aus, die
+        // Reihenfolge der uebrigen bleibt ziehbar.
         var reihenfolgeSuche = wurzel.querySelector('[data-cv="reihenfolge-suche"]');
         function reihenfolgeFiltern() {
             if (!reihenfolgeListe || !reihenfolgeSuche) { return; }
@@ -359,6 +425,15 @@
         }
         if (reihenfolgeSuche) { reihenfolgeSuche.addEventListener('input', reihenfolgeFiltern); }
 
+        // Verschieben ueber Event-Delegation auf der Liste statt je Zeile
+        // eigener Listener - eine Liste kann (Enterprise, unbegrenzte
+        // Werteanzahl) tausende Zeilen haben. Pointer-Events statt HTML5-
+        // Drag&Drop: das funktioniert mit Maus, Finger und Stift gleich
+        // (HTML5-Ziehen ist auf Touch-Geraeten je nach Browser unzuverlaessig).
+        // Die Maus zieht an der ganzen Zeile, Finger und Stift nur am Griff -
+        // sonst liesse sich die Liste nicht mehr scrollen. Ein farbiger Strich
+        // ueber oder unter der Zielzeile zeigt, WO eingefuegt wird
+        // (Nutzerfund: "sieht man sehr schlecht wo man hinschiebt").
         var reihenfolgeAnsage = wurzel.querySelector('[data-cv="reihenfolge-ansage"]');
         var zug = null;
 
@@ -413,6 +488,8 @@
             li.classList.toggle('fm-charts-reihenfolge-ziel-unten', nach);
         }
 
+        // Steht Finger oder Maus am oberen/unteren Rand der Liste, scrollt sie
+        // weiter - auch ohne Bewegung, dann kommt kein pointermove.
         function randScrollen() {
             if (!zug) { return; }
             var r = reihenfolgeListe.getBoundingClientRect();
@@ -447,8 +524,10 @@
                 if (!li || (!griff && ev.pointerType !== 'mouse')) { return; }
                 ev.preventDefault();
                 var fang = griff || li;
-
-                try { fang.setPointerCapture(ev.pointerId); } catch (e) {  }
+                // Ohne Capture laufen pointermove/pointerup trotzdem ueber die
+                // Liste; ein Fehler hier (Zeiger schon weg) soll das Ziehen
+                // nicht verhindern.
+                try { fang.setPointerCapture(ev.pointerId); } catch (e) { /* weiter ohne Capture */ }
                 zug = { id: li.getAttribute('data-id'), li: li, y: ev.clientY, ziel: null, nach: false };
                 li.classList.add('fm-charts-reihenfolge-ziehend');
                 window.requestAnimationFrame(randScrollen);
@@ -462,6 +541,8 @@
             reihenfolgeListe.addEventListener('pointercancel', function () { zugEnde(false); });
             reihenfolgeListe.addEventListener('lostpointercapture', function () { zugEnde(false); });
 
+            // Tastatur am Griff: Pfeil hoch/runter um eine sichtbare Zeile,
+            // Pos1/Ende an den Anfang bzw. das Ende der sichtbaren Liste.
             reihenfolgeListe.addEventListener('keydown', function (ev) {
                 var griff = ev.target.closest ? ev.target.closest('.fm-charts-reihenfolge-griff') : null;
                 if (!griff) { return; }
@@ -513,12 +594,15 @@
             });
         }
 
+        // ---------------- "Alle Freigaben loeschen" ----------------
         var alleLoeschenKnopf = wurzel.querySelector('[data-cv-alle-freigaben-loeschen]');
         var alleLoeschenModal = document.getElementById('fm-charts-alle-freigaben-modal');
         if (alleLoeschenKnopf && alleLoeschenModal) {
             alleLoeschenKnopf.addEventListener('click', function () { alleLoeschenModal.hidden = false; });
             alleLoeschenModal.querySelector('[data-cv-alle-freigaben-ja]').addEventListener('click', function () {
-
+                // alleMs (Standort-weite Ansicht): kein msno -> loescht den
+                // ganzen Standort. Sonst: nur diesen einen Miniserver. In
+                // beiden Faellen nur Chart-Freigaben (bereich 'charts').
                 FMApi.post('freigabe.php', { site: site, aktion: 'alle_loeschen', daten: alleMs ? { bereich: 'charts' } : { msno: msno, bereich: 'charts' } }, csrf).then(function (j) {
                     alleLoeschenModal.hidden = true;
                     if (j.ohneAntwort) { return; }
@@ -532,6 +616,10 @@
         var gestartet = false;
         wennSichtbar(wurzel, function () { gestartet = true; blockLaden(0); });
 
+        // Aenderung im Reiter Systemwerte (charts-auswahl.js meldet jedes
+        // erfolgreiche Speichern): Karten und Zaehler sind dann veraltet.
+        // Neu geladen wird erst, wenn der Reiter wieder sichtbar ist, und
+        // nur nach einer Aenderung - ein blosser Reiterwechsel laedt nichts.
         var panel = wurzel.closest ? wurzel.closest('.fm-tabpanel') : null;
         var veraltet = false;
         function neuLaden() {
@@ -541,7 +629,8 @@
             blockLaden(0);
         }
         function aufAenderung() {
-
+            // fm.js tauscht beim Auto-Reload <main> aus - die alte Instanz
+            // meldet sich dann ab, die neue hat ihre eigene Liste.
             if (!document.body.contains(wurzel)) {
                 document.removeEventListener('fm:systemwerte-geaendert', aufAenderung);
                 if (beobachter) { beobachter.disconnect(); }
@@ -566,6 +655,11 @@
         }
     }
 
+    // Erst laden, wenn der Reiter sichtbar ist (Serveroptimierung M14):
+    // fm.js tauscht beim Auto-Reload alle 15 s das ganze <main>, und jede
+    // Komponente in einem VERBORGENEN Reiter holte ihre Daten sonst jedes Mal
+    // neu. Muster wie charts-auswahl.js; ohne Reiter oder MutationObserver
+    // sofort.
     function wennSichtbar(wurzel, fn) {
         var panel = wurzel.closest ? wurzel.closest('.fm-tabpanel') : null;
         if (!panel || panel.classList.contains('fm-tabpanel-active') || typeof MutationObserver === 'undefined') {
@@ -589,7 +683,11 @@
     } else {
         alleStarten();
     }
-
+    // fm.js feuert nach einem Auto-Reload-Austausch von <main> KEIN Ereignis,
+    // sondern ruft aus initInhalt() eine feste Funktion auf einem globalen
+    // Objekt auf (siehe Kopfkommentar) - deshalb hier kein
+    // addEventListener('fm:inhalt-ersetzt', ...), sondern derselbe Vertrag
+    // wie window.FMSystemwerte.
     window.FMChartsView = { init: alleStarten };
 
     if (window.__FM_CHARTSVIEW_TEST__) {

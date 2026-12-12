@@ -1,9 +1,19 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
+
+// Browser-Cache und Kompression fuer die versionierten Assets der Partner-UI
+// (Serveroptimierung M21). Header- und Deflate-Anweisungen in einer .htaccess
+// brauchen AllowOverride FileInfo und die passenden Module - fehlt eines,
+// antwortet Apache fuer das ganze Verzeichnis mit 500, und ein <IfModule>
+// schuetzt davor nicht. Entscheidung 2026-10-26: nur, wenn die Installation
+// vorher geprueft hat, dass es keinen 500 gibt.
+//
+// Deshalb: In einem Testverzeichnis unter ui/assets dieselben Regeln, eine
+// Probedatei, Abruf ueber base_url. Nur bei 200, unveraendertem Inhalt und
+// gesetztem Cache-Control entsteht ui/assets/.htaccess. Die Pruefung laeuft
+// taeglich wieder (Api\Sync): aendert der Hoster etwas, scheitert der Abruf im
+// Testverzeichnis (es erbt die Regeln des Elternverzeichnisses), und die
+// .htaccess wird wieder entfernt.
 
 namespace FM;
 
@@ -11,9 +21,10 @@ require_once __DIR__ . '/Datei.php';
 
 final class AssetCache
 {
-
+    /** Abstand der Pruefungen (Sekunden). */
     const PRUEF_ABSTAND = 86400;
 
+    /** Erste Zeile jeder von hier geschriebenen .htaccess - nur solche werden ersetzt oder entfernt. */
     const MARKE = '# SmartFleet: Browser-Cache fuer versionierte Assets (automatisch geprueft)';
 
     const REGELN = self::MARKE . "\n"
@@ -26,6 +37,10 @@ final class AssetCache
         . "  AddOutputFilterByType DEFLATE text/css application/javascript text/javascript\n"
         . "</IfModule>\n";
 
+    /**
+     * @param callable|null $holen fn(string $url): array{status:int,header:string,body:string} (Test-Haken)
+     * @return string|null 'ok', 'nein' oder null (keine base_url / Verzeichnis nicht beschreibbar)
+     */
     public static function pruefen(array $cfg, ?callable $holen = null, ?string $assets = null): ?string
     {
         $basis = isset($cfg['base_url']) && is_string($cfg['base_url']) ? rtrim($cfg['base_url'], '/') : '';
@@ -35,6 +50,7 @@ final class AssetCache
         }
         $holen = $holen !== null ? $holen : array(self::class, 'holen');
 
+        // Ohne fuehrenden Punkt: viele Hoster sperren Punktdateien global.
         $name = 'fmcachetest-' . bin2hex(random_bytes(6));
         $test = $assets . '/' . $name;
         $inhalt = 'fm-' . bin2hex(random_bytes(6));
@@ -65,6 +81,7 @@ final class AssetCache
         return 'nein';
     }
 
+    /** GET mit 3 s Zeitgrenze, ohne Weiterleitung. @return array{status:int,header:string,body:string} */
     public static function holen(string $url): array
     {
         if (function_exists('curl_init')) {

@@ -1,9 +1,25 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Gemeinsame HTML-Vorlage fuer alle vier Versandstellen (Anmeldecode,
+// Testmail/Einrichtungscode, Notzugang, Alarme - Nutzerwunsch 2026-09-05).
+// Reine HTML-Erzeugung, kein Bezug auf PHPMailer oder einen Versandweg -
+// FM\Mailer bleibt die einzige Stelle, die PHPMailer erwaehnen darf.
+//
+// Tabellenlayout statt Flexbox/Grid: E-Mail-Clients (allen voran Outlook,
+// das Word als Rendermaschine benutzt) unterstuetzen modernes CSS-Layout
+// nicht zuverlaessig, <table> dagegen ueberall. Farben sind dieselben
+// Hex-Werte wie --fm-accent/--fm-bg/--fm-text in fm.css - eine E-Mail
+// kann keine CSS-Variable lesen, deshalb hier als Literal wiederholt statt
+// verlinkt.
+//
+// Zeichenkettenverkettung statt Heredoc: der Bauschritt (tools/strip-php.pl)
+// ist ein Zustandsautomat ohne einen Zustand fuer Heredocs - eine
+// '#'-Zeile darin waere Inhalt statt Kommentar und wuerde falsch behandelt
+// (siehe CLAUDE.md, Abschnitt "Ausgeliefert wird auch der Server ohne
+// Kommentare").
+//
+// Das Logo kommt als eingebettetes Bild (cid:smartfleet-logo) - FM\Mailer
+// haengt server/icons/icon-email.png automatisch an, sobald $html nicht
+// leer ist. Diese Klasse kennt nur den Bezeichner, nicht den Dateipfad.
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -12,6 +28,16 @@ final class MailLayout
 {
     const LOGO_CID = 'smartfleet-logo';
 
+    /**
+     * @param string $ueberschrift Grosse zentrierte Ueberschrift - benennt das
+     *   Thema der Mail (z.B. "Ihr Anmeldecode").
+     * @param string $inhaltHtml Bereits fertiges HTML fuer den Mittelteil
+     *   (Absaetze, ein Code, eine Liste) - vom Aufrufer zusammengesetzt, hier
+     *   nur zentriert eingebettet. Escaping ist Sache des Aufrufers, wie bei
+     *   FM\Ui\Layout::esc() an anderer Stelle.
+     * @param string $baseUrl Der Link im Footer - config.php['base_url'].
+     * @param string $partnerName fm_partner.name - der Name der Installation.
+     */
     public static function render(string $ueberschrift, string $inhaltHtml, string $baseUrl, string $partnerName): string
     {
         $titel          = self::esc($ueberschrift);
@@ -59,12 +85,43 @@ final class MailLayout
         return $html;
     }
 
+    /**
+     * Ein einzelner, gross und monospace dargestellter Code - fuer den
+     * Anmelde- und den Einrichtungscode. Reine Anzeige, keine Umgebungstexte
+     * (die schreibt der Aufrufer selbst davor/danach) - eigene Methode nur,
+     * damit die Schriftart/-groesse nicht an zwei Stellen kopiert wird.
+     */
     public static function code(string $code): string
     {
         return '<p style="margin:0;font-family:\'Courier New\',Courier,monospace;font-size:28px;'
             . 'letter-spacing:4px;font-weight:600;color:#182620;">' . self::esc($code) . '</p>';
     }
 
+    /**
+     * Eine einzelne, hervorgehobene Schaltflaeche - inzwischen fuer den
+     * Notzugang UND das Zuruecksetzen des Passworts gebraucht (die beiden
+     * Versandanlaesse mit einer tatsaechlich klickbaren Aktion). Bewusst eine
+     * einfache Tabelle mit eingefaerbter Zelle statt VML-Bulletproof-Buttons
+     * fuer Outlook Desktop - der Empfaengerkreis dieser Mail sind Partner,
+     * keine Massenkampagne, ein einfacher Link tut es notfalls auch.
+     *
+     * Das Padding sitzt auf der <td>, NICHT auf dem <a> (Fund 2026-09-06,
+     * Nutzer-Feedback aus Outlook: mit dem Padding auf einem
+     * "display:inline-block"-<a> zentrierte Word - Outlook Desktops
+     * Rendermaschine - den Text vertikal nicht mittig in der Flaeche, der
+     * Browser zeigte es dagegen korrekt an). <td>-Padding und -Ausrichtung
+     * beherrscht Word zuverlaessig, das Box-Modell eines <a> dagegen nicht -
+     * das <a> bleibt deshalb ein ganz gewoehnlicher Inline-Link ohne eigenes
+     * Padding oder display.
+     *
+     * Die Textfarbe steht NICHT am <a> (zweiter Fund, selbes Feedback):
+     * Word ueberschreibt die Farbe eines <a> mit seiner eigenen eingebauten
+     * "Hyperlink"-Formatvorlage (sichtbar als Lila statt Weiss) - genau der
+     * Grund, warum Outlook-Vorlagen Linktext grundsaetzlich in einen <span>
+     * mit eigener Farbe packen, den Word nicht anfasst. mso-line-height-rule
+     * verhindert, dass Word sein eigenes Standard-Zeilenmass (aus der
+     * Normal-Dokumentvorlage) statt unseres line-height benutzt.
+     */
     public static function button(string $text, string $url): string
     {
         return '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px auto 0;">'
@@ -75,6 +132,11 @@ final class MailLayout
             . '</td></tr></table>';
     }
 
+    /**
+     * Wie FM\Ui\Layout::esc() - hier dupliziert, damit diese Klasse ohne
+     * Abhaengigkeit auf die Seiten-Vorlage auskommt (Mailer.php darf sie
+     * gerade DESHALB nicht ueber require_once auf Layout.php ziehen).
+     */
     public static function esc(string $s): string
     {
         return htmlspecialchars($s, ENT_QUOTES, 'UTF-8');

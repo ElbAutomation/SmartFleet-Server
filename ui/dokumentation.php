@@ -1,9 +1,19 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Dokumentation: liefert Downloads (format=md/html) der aus der
+// automatischen .Loxone-Projektdatei erzeugten Anlagendokumentation.
+// Rollenschranke betrachter_backup, wie der Backup-Reiter (nicht
+// Administrator wie beim Projekt-Download) - die Doku kann Klartext-
+// Zugangsdaten aus virtuellen Ein-/Ausgaengen und Interkoms enthalten,
+// siehe Spec Abschnitt 4 (Korrektur nach Gesamtpruefung 2026-09-13:
+// urspruenglich faelschlich auf Betrachter/Rang 0 gesetzt).
+//
+// format=ansehen (oeffnete dieselbe HTML-Ansicht in einem neuen Tab)
+// entfaellt seit 2026-09-15 - dieselbe Ansicht steht jetzt eingebettet im
+// Reiter "Dokumentation" selbst (FM\Ui\Dokumentation::rendern()).
+//
+// Eigene Kopie der Dateinamens-/Header-Hilfsfunktionen statt einer
+// geteilten Abhaengigkeit zu projekt-download.php - dasselbe Argument wie
+// dort schon (Isolation zwischen sicherheitskritischen Downloadendpunkten).
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
@@ -53,6 +63,7 @@ function dokumentation_dateiname_ascii(string $name): string
     return $t !== '' ? $t : 'dokumentation';
 }
 
+/** @return array{ok:bool,code:string,pfad:string,name:string,sha256:string,site_name:string,ms_name:string} */
 function dokumentation_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $wer, string $siteId, int $msno, ?string $k = null): array
 {
     $leer = array('ok' => false, 'code' => '', 'pfad' => '', 'name' => '', 'sha256' => '', 'site_name' => '', 'ms_name' => '');
@@ -78,7 +89,9 @@ function dokumentation_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, arr
 
     $name = isset($row['dateiname']) && $row['dateiname'] !== null && $row['dateiname'] !== ''
         ? (string)$row['dateiname'] : $bs->pfadProjekt($siteId, $msno);
-
+    // Die volle Dokumentation (mit Zugangsdaten) entsteht aus der
+    // Projektdatei selbst - bei einer versiegelten nur mit dem Schluessel,
+    // den der Browser nach dem Masterpasswort freigibt (Spec 2026-10-20, 9.2).
     $l = FM\ProjektAblage::lesepfad($bs, $siteId, $msno, $row);
     $verschluesselt = $l['zustand'] === 'offen' || $l['zustand'] === 'versiegelt';
     $versiegelt = isset($row['schluessel_tresor']) && $row['schluessel_tresor'] !== null && $row['schluessel_tresor'] !== '';
@@ -113,6 +126,15 @@ function dokumentation_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, arr
     );
 }
 
+/**
+ * @return array{hardware:bool,uuid:bool}
+ *
+ * Nutzerwunsch 2026-09-15: "die auswahl Hardware anzeigen und UUID kann
+ * entfallen. Immer mit Hardware. UUID kann entfallen." - beide Kontrollkaesten
+ * sind aus dem Formular verschwunden (FM\Ui\Dokumentation::rendern()), die
+ * Downloads liefern seither immer dieselbe feste Wahl, unabhaengig von
+ * etwaigen GET-Parametern.
+ */
 function dokumentation_optionen(): array
 {
     return array('hardware' => true, 'uuid' => false);
@@ -135,6 +157,8 @@ if (!defined('FM_DOKUMENTATION_TESTMODUS')) {
         exit;
     }
 
+    // Versiegelte Projektdatei: POST mit CSRF und dem freigegebenen
+    // Dateischluessel k (nie in der URL); Altbestand weiter per GET.
     $post = isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST';
     $ein = $post ? $_POST : $_GET;
     $k = null;
@@ -181,15 +205,22 @@ if (!defined('FM_DOKUMENTATION_TESTMODUS')) {
         exit;
     }
 
+    // Kein Zwischenspeicher des vollen Modells mehr (Spec 2026-10-20, 9.2):
+    // er enthielt die Zugangsdaten im Klartext neben der Projektdatei. Der
+    // Reiter zeigt nur noch die Vorschau (FM\ProjektAblage::vorschauLaden),
+    // der Download parst jedes Mal neu - Sekunden, nur auf Anforderung.
     $firmwareJeSerial = FM\Ui\Dokumentation::firmwareJeSerial($pdo, $siteId);
     $lesefehler = null;
     $modell = FM\Projektmodell::ausDatei($ergebnis['pfad'], $firmwareJeSerial, $lesefehler);
     if ($modell === null && is_array($lesefehler)) {
-
+        // Der Auszug zitiert die Datei um die Fehlerstelle - bei einer
+        // versiegelten Datei ginge er sonst als Text an den Browser zurueck,
+        // der ihn ohnehin nicht braucht.
         $lesefehler['auszug'] = FM\ChiffratStrom::ist($ergebnis['pfad']) ? '' : ($lesefehler['auszug'] ?? '');
     }
     if ($modell === null) {
-
+        // Dieselben Angaben wie die Fehlerbox im Reiter, statt einer leeren
+        // Seite - ein Aufruf ueber einen alten Link soll nicht stumm scheitern.
         http_response_code(422);
         header('Content-Type: text/plain; charset=utf-8');
         echo FM\Ui\Dokumentation::fehlerText($lesefehler !== null ? $lesefehler : array('art' => 'intern', 'meldung' => ''));
@@ -205,17 +236,24 @@ if (!defined('FM_DOKUMENTATION_TESTMODUS')) {
         $dateiname = dokumentation_dateiname($ergebnis['site_name'], $msno, $ergebnis['ms_name'], $now, 'md');
         header('Content-Type: text/markdown; charset=UTF-8');
     } elseif ($format === 'pdf') {
-
+        // Erst hier geladen, nicht im obigen require-Block - TCPDF (rund
+        // 700 KB tcpdf.php allein) soll nicht bei jedem md/html-Download
+        // mitladen (Nutzerwunsch-getriebene Design-Entscheidung, siehe
+        // Spec Abschnitt 1).
         require_once __DIR__ . '/../lib/Ui/DokumentationPdf.php';
         $inhalt = FM\Ui\DokumentationPdf::alsPdf($modell, $optionen, $partnerName);
         $dateiname = dokumentation_dateiname($ergebnis['site_name'], $msno, $ergebnis['ms_name'], $now, 'pdf');
         header('Content-Type: application/pdf');
     } elseif ($format === 'xlsx') {
-
+        // Erst hier geladen, nicht im obigen require-Block - dieselbe
+        // Begruendung wie beim pdf-Zweig (Spec Abschnitt 4).
         require_once __DIR__ . '/../lib/Ui/DokumentationExcel.php';
         $inhalt = FM\Ui\DokumentationExcel::alsExcel($modell, $optionen, $partnerName);
         if ($inhalt === '') {
-
+            // SimpleXLSXGen::__toString() liefert '' bei einem internen
+            // Schreibfehler (z.B. php://memory laesst sich nicht oeffnen) -
+            // ohne diese Pruefung liefe das als stiller HTTP-200-
+            // Leerdownload durch statt als sichtbarer Fehler.
             http_response_code(500);
             exit;
         }

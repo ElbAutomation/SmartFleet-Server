@@ -1,9 +1,6 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Standort-Detail: die Reiter fuer einen einzelnen Standort, plus die
+// Aktionen, die einen Auftrag fuer den Agenten einreihen (siehe action.php).
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
@@ -13,6 +10,12 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
+// ACHTUNG: kein Autoloader - jede hier benutzte Klasse wird explizit
+// geladen (siehe login.php, an dieser Stelle sind in Subsystem 3 schon
+// zwei Fatal Errors entstanden).
+// 'Schema' wegen FM\Schema::erlaubt() im Bootstrap unten, genau wie
+// 'Dashboard' wegen FM\Dashboard::erlaubt() im Bootstrap unten - die
+// Lizenzfrage faellt dort, nicht in site_seite_rendern() (reine Funktion).
 foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Metrics', 'Events', 'Rollen', 'BackupStore', 'Storage', 'B64', 'Ed', 'Lizenz', 'Audit', 'Vault', 'Dashboard', 'Schema') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
@@ -35,6 +38,15 @@ require_once __DIR__ . '/../lib/Ui/ElementBanner.php';
 require_once __DIR__ . '/../lib/Ui/ChartsAuswahl.php';
 require_once __DIR__ . '/../lib/Lang.php';
 
+// Kein "use" - siehe login.php: alle oeffentlichen Skripte schreiben die
+// Klassen voll qualifiziert, damit es an jeder Stelle gleich aussieht.
+
+/**
+ * Formatiert eine Sekundenzahl menschenlesbar - identische Logik wie
+ * fleet_alter_text() in index.php, hier unter eigenem Namen, weil beide
+ * Skripte unabhaengig voneinander geladen werden (kein gemeinsamer Ort ohne
+ * Autoloader ausser Layout, und das ist keine Formatierungsklasse).
+ */
 function site_alter_text(?int $sekunden): string
 {
     if ($sekunden === null) {
@@ -55,6 +67,21 @@ function site_alter_text(?int $sekunden): string
     return FM\Lang::t('common.vor_tg', (int)round($sekunden / 86400));
 }
 
+/**
+ * Liest den in desired.backup.cron gespeicherten Cron-String fuer die
+ * Formularanzeige zurueck in Uhrzeit + Wochentage - die Umkehrung von
+ * backup_zeitplan_wochentagfeld()/dem Zusammenbau in
+ * backup_zeitplan_entscheiden() (action.php). Nur ein Cron-String, den DIESES
+ * Formular selbst so haette erzeugen koennen (Minute/Stunde als feste Zahl,
+ * Tag/Monat als '*', Wochentag als '*' oder eine reine Kommaliste 0-6), wird
+ * verstanden - alles andere (von Hand editiert, ein Stern mit Schritt, ein
+ * Bereich) liefert 'aktiv' => false: ein Formular, das eine ihm unbekannte
+ * Form still verfaelscht anzeigen wuerde, waere schlimmer als eines, das
+ * ehrlich "nicht gesetzt" zeigt und beim naechsten Speichern erst dann
+ * ueberschreibt, wenn der Partner es dort auch wirklich einschaltet.
+ *
+ * @return array{aktiv: bool, uhrzeit: string, wochentage: array<string,bool>}
+ */
 function site_zeitplan_parse(?string $cron): array
 {
     $leer = array('aktiv' => false, 'uhrzeit' => '', 'wochentage' => array());
@@ -91,6 +118,14 @@ function site_zeitplan_parse(?string $cron): array
     );
 }
 
+/**
+ * Bytes-Grenzwert in ein Zahl/Einheit-Paar fuers Vorbelegen des
+ * MB/GB-Formulars zurueckrechnen - die Umkehrung der Umrechnung in
+ * storage_entscheiden() (action.php). Ohne Grenze (null) ein leeres Feld
+ * mit GB als Vorgabe-Einheit.
+ *
+ * @return array{0: string, 1: string}
+ */
 function site_storage_vorbelegung(?int $limitBytes): array
 {
     if ($limitBytes === null || $limitBytes <= 0) {
@@ -104,6 +139,18 @@ function site_storage_vorbelegung(?int $limitBytes): array
     return array((string)round($limitBytes / $mb, 3), 'MB');
 }
 
+/**
+ * Alles, was UNTER dem Speicherplatz-Formelement steht, in dieser
+ * Reihenfolge (Nutzerwunsch): optional der "leer lassen"-Hilfetext, dann
+ * der Prozentbalken (Farbe nach Schwelle, FM\Storage::WARN_FREI_PROZENT/
+ * ERROR_FREI_PROZENT), dann der Belegt-Text. Ohne Grenze entfaellt der
+ * Balken - "Prozent frei" ist ohne Nenner nicht definiert -, der Text
+ * meldet dann nur die belegte Groesse. Eigene Funktion statt inline an
+ * zwei Stellen (Formular UND schreibgeschuetzte Anzeige), damit beide
+ * garantiert denselben Aufbau zeigen; $mitLeerHinweis ist nur im Formular
+ * wahr - die schreibgeschuetzte Anzeige hat kein Eingabefeld, auf das sich
+ * "leer lassen" beziehen koennte.
+ */
 function site_storage_unterhalb_html(int $belegt, ?int $limitBytes, bool $mitLeerHinweis): string
 {
     $html = '';
@@ -131,6 +178,18 @@ function site_storage_unterhalb_html(int $belegt, ?int $limitBytes, bool $mitLee
     return $html;
 }
 
+/**
+ * Badge-CSS-Klasse und Beschriftung je Miniserver-Zustand - dieselbe
+ * Zuordnung wie in miniserver.php (ms_badge_klasse()/ms_zustand_label()).
+ * Nicht ausgelagert: eine einzelne triviale Funktion pro Seite haelt beide
+ * unabhaengig lesbar (Vorbild: miniserver.php-Kopfkommentar dazu). Ein
+ * eigener Name (site_ms_*) statt FM\Ui\Meldungen::sevBadgeKlasse(), weil dort DIESELBEN
+ * drei Woerter (error/warn/info) etwas anderes bedeuten und deshalb anders
+ * eingefaerbt werden: eine Meldung der Schwere 'info' ist unauffaellig und
+ * bekommt Gruen (fm-badge-ok), ein Miniserver im Zustand 'info' ("noch nie
+ * gesehen") bleibt neutral Grau (fm-badge-off) - kein Befund, aber auch kein
+ * "alles gut".
+ */
 function site_ms_badge_klasse(string $zustand): string
 {
     switch ($zustand) {
@@ -159,20 +218,38 @@ function site_ms_zustand_label(string $zustand): string
     }
 }
 
+/** Symbol je Zustand fuer die Kennzahl-Kacheln - siehe index.php/miniserver.php. */
 function site_ms_tile_icon(string $zustand): string
 {
     switch ($zustand) {
         case 'ok':
-            return '&#10003;';
+            return '&#10003;'; // Haekchen
         case 'warn':
             return '!';
         case 'error':
-            return '&#10005;';
+            return '&#10005;'; // Kreuz
         default:
-            return 'i';
+            return 'i'; // Info
     }
 }
 
+/**
+ * Tooltip-Text fuer das Zustands-Abzeichen EINES Geraets (LoxBerry oder
+ * Miniserver) in der Geraete-Tabelle der Uebersicht - Nutzerwunsch, dasselbe
+ * Verhalten wie auf index.php beim Hover ueber "Fehler"/"Warnung"
+ * (fleet_gruende_tooltip()), nur je Geraet statt je Standort.
+ *
+ * $alterS/$reachable werden UNABHAENGIG vom uebergebenen (bereits mit einer
+ * offenen Meldung verschlechterten, siehe Miniservers::schlechterer())
+ * $zustand ausgewertet: ein Geraet kann verbindungsseitig "ok" sein und
+ * trotzdem als "Fehler" angezeigt werden, nur weil eine offene
+ * Fehlermeldung vorliegt - in dem Fall waere ein aus $zustand
+ * zurueckgerechneter Verbindungsgrund falsch.
+ *
+ * $zustand === 'info' (kein last_seen) hat in Miniservers::zustand()
+ * Vorrang vor jeder Verbindungspruefung - bleibt es nach schlechterer()
+ * dabei, gab es auch keine offene Meldung, die etwas hinzuzufuegen haette.
+ */
 function site_ms_gruende_tooltip(string $zustand, ?int $alterS, bool $reachable, int $fehlerN, int $warnN): string
 {
     if ($zustand === 'ok') {
@@ -196,9 +273,25 @@ function site_ms_gruende_tooltip(string $zustand, ?int $alterS, bool $reachable,
     return implode("\n", $texte);
 }
 
+/**
+ * Verbindungszustand fuer die Systemstatus-Kachel der Uebersicht - EIGENE,
+ * dreistufige Einteilung (Nutzerwunsch), enger gefasst als
+ * Miniservers::zustand() (die kennt nur zwei Schwellen: aktuell/veraltet).
+ * Hier zusaetzlich eine "Verbindung verzoegert"-Zwischenstufe zwischen
+ * "gerade eben gesehen" und "seit ueber 15 Minuten still" - ein einzelner
+ * verpasster Poll (bis zu zwei Minuten) ist noch kein Befund, aber ab da
+ * bis zur harten Stille-Schwelle (Fleet::STALE_S, dieselbe wie ueberall
+ * sonst in der Oberflaeche) ist es auch noch kein Fehler, sondern eine
+ * Vorwarnung.
+ *
+ * @return array{klasse:string,text:string}
+ */
 function site_verbindung_zustand(?int $alterS): array
 {
-
+    // Kein last_seen (ein Standort, der sich angemeldet, aber noch nie
+    // gepollt hat) zaehlt hier wie Offline - fuer den Partner ist "noch nie
+    // gemeldet" aus Sicht der Erreichbarkeit dasselbe wie "gerade nicht
+    // erreichbar", ganz gleich aus welchem Grund.
     if ($alterS === null || $alterS > FM\Ui\Fleet::STALE_S) {
         return array('klasse' => 'error', 'text' => FM\Lang::t('site.verbindung_offline'));
     }
@@ -208,31 +301,46 @@ function site_verbindung_zustand(?int $alterS): array
     return array('klasse' => 'warn', 'text' => FM\Lang::t('site.verbindung_verzoegert'));
 }
 
+/** Symbol je Verbindungszustand - dieselben Zeichen wie die Kennzahl-Kacheln. */
 function site_verbindung_icon(string $klasse): string
 {
     switch ($klasse) {
         case 'ok':
-            return '&#10003;';
+            return '&#10003;'; // Haekchen
         case 'warn':
             return '!';
         default:
-            return '&#10005;';
+            return '&#10005;'; // Kreuz
     }
 }
 
+/**
+ * Rueckmeldung von action.php (ueber den Sitzungs-Flash, FM\Ui\Layout::
+ * flashLesen()) in Bannertext und -klasse.
+ *
+ * Alles rund um eine Meldungs-Aktion (Quittieren/Loeschen, samt der
+ * generischen Codes csrf/standort/sitzung/berechtigung/unvollstaendig, die
+ * ebenso von anderen Aktionen ausgeloest werden) kommt seit miniserver.php's
+ * gefiltertem Systemstatus-Reiter aus FM\Ui\Meldungen::banner() - EINE
+ * Quelle fuer beide Seiten, sonst koennten site.php und miniserver.php beim
+ * naechsten Textwunsch auseinanderlaufen. Nur was Meldungen::banner() nicht
+ * kennt (leerer Text zurueckgibt), faellt auf den Rest dieser Funktion
+ * zurueck.
+ */
 function site_msg_banner(string $code, int $anzahl = 0): array
 {
     $banner = FM\Ui\Meldungen::banner($code, $anzahl);
     if ($banner['text'] !== '') {
         return $banner;
     }
-
+    // Auftraege (ok/typ/geplant/miniserver) - gemeinsam mit miniserver.php.
     $banner = FM\Ui\Auftraege::banner($code);
     if ($banner['text'] !== '') {
         return $banner;
     }
     switch ($code) {
-
+        // Subsystem 6: Stummschalten. Ein eigener Text, weil "Auftrag
+        // eingereiht" hier falsch waere - es entsteht kein Auftrag.
         case 'stumm_an':
             return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_stumm_an'));
         case 'stumm_aus':
@@ -241,7 +349,7 @@ function site_msg_banner(string $code, int $anzahl = 0): array
             return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_dauer'));
         case 'challenge':
             return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_challenge'));
-
+        // Retention (Nutzerwunsch 2026-09-06, Reiter "Einstellungen").
         case 'retention_gespeichert':
             return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_retention_gespeichert'));
         case 'meldungen_retention_gespeichert':
@@ -262,12 +370,13 @@ function site_msg_banner(string $code, int $anzahl = 0): array
             return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_zeitplan_gespeichert'));
         case 'zeitplan_ungueltig':
             return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_zeitplan_ungueltig'));
-
+        // Miniserver-Verwaltung (Reiter "Einstellungen").
         case 'miniserver_umbenannt':
             return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_miniserver_umbenannt'));
         case 'miniserver_geloescht':
             return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_miniserver_geloescht'));
-
+        // Mehrere Gateways je Standort: Gateway umbenennen und entfernen
+        // (Reiter "Einstellungen", Tabelle "Vorhandene Gateways").
         case 'gateway_umbenannt':
             return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_gateway_umbenannt'));
         case 'gateway_entfernt':
@@ -279,6 +388,14 @@ function site_msg_banner(string $code, int $anzahl = 0): array
     }
 }
 
+/**
+ * Popup "Alarme stummschalten" (Vorlage C, 440 px) im Reiter
+ * Alarmmanagement. Oben die Hinweiszeile mit der Folge (keine Alarm-Mails,
+ * in der Uebersicht bleibt der Standort sichtbar), bei laufender
+ * Stummschaltung ihr Ende, dann die Dauer aus FM\Ui\Site::STUMM_DAUERN.
+ * "Aufheben" schickt ein eigenes Formular mit stumm=aus ab - nur, wenn es
+ * etwas aufzuheben gibt.
+ */
 function site_stumm_popup(string $siteId, string $csrf, int $stummBis): string
 {
     $esc = function (string $t): string { return FM\Ui\Layout::esc($t); };
@@ -312,6 +429,11 @@ function site_stumm_popup(string $siteId, string $csrf, int $stummBis): string
         FM\Ui\Popup::fuss(...$knoepfe), array('breite' => 'klein', 'untertitel' => ''));
 }
 
+/**
+ * Passwort Tresor im neuen Tab (?tab=tresor&fenster=1): nur die Box ab der
+ * Ueberschrift, weder Kopfzeile mit Menue noch Breadcrumb, Standort-Titel oder
+ * Reiterleiste. Der Zustand kommt per postMessage vom oeffnenden Tab (vault-ui.js).
+ */
 function site_tresor_fenster_rendern(array $daten, array $user, string $csrf, bool $remoteSupportAktiv, ?array $securityCfg): void
 {
     $site = $daten['site'];
@@ -326,6 +448,27 @@ function site_tresor_fenster_rendern(array $daten, array $user, string $csrf, bo
     echo FM\Ui\Layout::foot();
 }
 
+/**
+ * Rendert den vollstaendigen Inhalt der Standort-Detailseite (alle
+ * Reiter plus die Aktionen-Schaltflaechen) fuer einen bereits geladenen
+ * Datensatz aus Site::daten().
+ *
+ * Reine Ausgabefunktion: kein Datenbankzugriff, kein header()/exit - anders
+ * als der HTTP-Hauptteil unten laesst sie sich deshalb direkt aufrufen und
+ * mit ob_start()/ob_get_clean() abfangen (Review-Punkt 7: ein Test kann so
+ * belegen, dass ein Standortname mit spitzen Klammern oder ein
+ * Meldungstext mit HTML tatsaechlich maskiert in der Ausgabe landet - nicht
+ * nur, dass Site::daten() den rohen Wert unveraendert durchreicht).
+ */
+/**
+ * Tabelle "Vorhandene Gateways" im Reiter Einstellungen (Nutzerwunsch
+ * 2026-10-07), aufgebaut wie "Vorhandene Miniserver": Bearbeiten (Anzeigename)
+ * ab Administrator, Loeschen (= Gateway entfernen) nur Inhaber. Das letzte
+ * Gateway eines Standorts laesst sich nicht entfernen - der Button ist dann
+ * gesperrt und verweist im Tooltip auf "Standort loeschen".
+ *
+ * @param array $gateways Zeilen aus FM\Ui\Gateways::zeilen()
+ */
 function site_gateways_verwaltung_html(array $gateways, string $siteId, string $csrf, array $user): string
 {
     $esc = function (string $t): string { return FM\Ui\Layout::esc($t); };
@@ -335,7 +478,8 @@ function site_gateways_verwaltung_html(array $gateways, string $siteId, string $
     $aria = array('b' => $esc(FM\Lang::t('einstellungen.gemeinsam.bearbeiten')), 'l' => $esc(FM\Lang::t('einstellungen.gemeinsam.loeschen')));
 
     $h = '<h3 class="fm-tabellen-titel fm-gateways-kopf">' . $esc(FM\Lang::t('site.h3_gateway_verwaltung')) . '</h3>' . "\n";
-
+    // Suche erst ab mehr als fuenf Gateways (Entwurf 2026-10-18, Punkt 10):
+    // bei ein, zwei Gateways waere die Leiste hoeher als die Tabelle.
     if (count($gateways) > 5) {
         $h .= '<div class="fm-filter-block" data-filter-target="gw-verwaltung-tabelle">' . "\n"
             . '<div class="fm-form-row fm-filter-suche-zeile">' . "\n"
@@ -393,7 +537,9 @@ function site_gateways_verwaltung_html(array $gateways, string $siteId, string $
     $felder = '<input type="hidden" name="site" value="' . $esc($siteId) . '">'
         . '<input type="hidden" name="csrf" value="' . $esc($csrf) . '">';
     if ($darfBearbeiten) {
-
+        // Wie das Popup "Miniserver bearbeiten": Abschnitt Anzeige mit dem
+        // Anzeigenamen (der Pfeil setzt den gemeldeten Namen ein, ohne
+        // abzuschicken), Abschnitt Gateway mit den gemeldeten Angaben.
         $inhalt = '<form id="fm-gw-form" method="post" action="action.php" class="fm-form-row">' . "\n"
             . '<input type="hidden" name="aktion" value="gateway_umbenennen">' . $felder
             . '<input type="hidden" name="msno" id="fm-gw-msno" value="">' . "\n"
@@ -455,16 +601,45 @@ function site_seite_rendern(
     bool $tresorSichtbar = false,
     bool $alarmeErlaubt = true,
     bool $chartsErlaubt = true,
-
+    // Fertiges Markup des Streifens "Neue Bausteindaten"
+    // (FM\Ui\ElementBanner::html(), leer = kein Streifen). Kommt als
+    // Zeichenkette herein, weil diese Funktion eine reine Ausgabefunktion
+    // ohne Datenbankzugriff bleibt.
     string $elementBanner = '',
-
+    // Lizenz "dashboards" (FM\Dashboard::erlaubt()). Steht am ENDE der
+    // Parameterliste und nicht neben $chartsErlaubt, wo es inhaltlich
+    // hingehoerte: PHP 7.4 kennt keine benannten Argumente, ein Einschub
+    // haette jeden bestehenden Aufruf mit Positionsargumenten (Tests,
+    // Bootstrap unten) stillschweigend verschoben - dieselbe Ueberlegung
+    // wie bei $backups in ms_geraet_seite_rendern().
     bool $dashboardsErlaubt = true,
-
+    // Lizenz "schema" (FM\Schema::erlaubt()). Aus demselben Grund wie
+    // $dashboardsErlaubt ans ENDE gehaengt: PHP 7.4 kennt keine benannten
+    // Argumente, ein Einschub verschoebe jeden bestehenden Aufruf mit
+    // Positionsargumenten stillschweigend.
     bool $schemaErlaubt = true
 ): void
 {
     $site = $daten['site'];
 
+    // Inventar ist kein eigener Reiter mehr - sein Inhalt geht in der neuen
+    // "Uebersicht" auf (Miniserver-Tabelle dieses Standorts) bzw. wandert
+    // kuenftig auf eine eigene Miniserver-Detailseite (noch nicht gebaut -
+    // "live"/Uebersicht ist bis dahin das Grundgeruest dafuer). Der
+    // Schluessel 'live' bleibt intern unveraendert (u.a. der
+    // Vorgabewert unten, miniserver.php-Sprungziele) - nur die Beschriftung
+    // aendert sich.
+    //
+    // "Backups" (Nutzerwunsch 2026-09-07) ist seit heute wieder ein eigener
+    // Reiter - server/ui/download.php war seit Subsystem 3 fertig gebaut und
+    // getestet, aber an keinen Knopf angeschlossen (Klassenkommentar dort:
+    // "der oeffentliche Download-Endpunkt entsteht erst mit der Partner-
+    // UI"). Rollen (Rollen.php-Klassenkommentar: "betrachter_backup ist der
+    // wichtigste Schnitt der ganzen Rollentabelle" - ein Backup traegt die
+    // vollstaendige Konfiguration samt recovery.key): der GESAMTE Reiter ist
+    // unterhalb dieser Rolle unsichtbar, nicht nur der Download-Knopf -
+    // dasselbe Muster wie beim Reiter "Mail" in settings.php ("ein
+    // Administrator soll nicht einmal SEHEN, dass es diesen Reiter gibt").
     $reiter = array(
         'live'          => FM\Lang::t('site.reiter_uebersicht'),
         'meldungen'     => FM\Lang::t('site.reiter_meldungen'),
@@ -475,7 +650,18 @@ function site_seite_rendern(
     if (!FM\Rollen::darf($user, 'betrachter_backup')) {
         unset($reiter['backups']);
     }
-
+    // Reiter "Passwort Tresor" (Standort-Tresor): steht immer in der Leiste;
+    // ohne Lizenz oder Rolle zeigt das Panel nur die Hinweise.
+    // Steht VOR "Einstellungen" (Nutzerwunsch), nicht am Ende der Leiste.
+    //
+    // Reiter "Systemwerte" (Nutzerwunsch 2026-09-22): alle Miniserver des
+    // Standorts in EINER Suche statt nur eines einzelnen (miniserver.php) -
+    // ChartsAuswahl::rendern() mit msno=null. Dieselbe Lizenzregel wie dort:
+    // der Reiter steht, sobald "charts" ODER "alarme" lizenziert ist; ohne
+    // "charts" zeigt das Panel nur den Lizenzhinweis. Steht NACH "Meldungen"
+    // (Nutzerkorrektur: "er muss nach systemstatus sitzen") - "Meldungen" ist
+    // auf site.php das Gegenstueck zu "Systemstatus" auf miniserver.php
+    // (dort steht "Systemwerte" ebenfalls direkt danach).
     $vorne = array();
     foreach ($reiter as $k => $v) {
         if ($k === 'einstellungen') {
@@ -485,18 +671,21 @@ function site_seite_rendern(
         if ($k === 'meldungen' && ($chartsErlaubt || $alarmeErlaubt)) {
             $vorne['systemwerte'] = FM\Lang::t('ms.reiter_systemwerte');
         }
-
+        // Reiter "Alarmmanagement" rechts neben "Systemwerte" - steht immer
+        // in der Leiste, ohne Lizenz zeigt das Panel nur den Hinweis.
         if ($k === 'meldungen') {
             $vorne['alarme'] = FM\Lang::t('alarm.reiter');
         }
         if ($k === 'meldungen' && $chartsErlaubt) {
             $vorne['charts'] = FM\Lang::t('ms.reiter_charts');
         }
-
+        // Reiter "Dashboards": steht IMMER in der Leiste, auch ohne Lizenz -
+        // das Panel zeigt dann den Hinweis. Anders als "charts" daneben, das
+        // nur bei $chartsErlaubt ueberhaupt erscheint.
         if ($k === 'meldungen') {
             $vorne['dashboards'] = FM\Lang::t('site.reiter_dashboards');
         }
-
+        // Reiter "Systemschema" - wie "Dashboards" IMMER in der Leiste.
         if ($k === 'meldungen') {
             $vorne['systemschema'] = FM\Lang::t('site.reiter_systemschema');
         }
@@ -506,8 +695,20 @@ function site_seite_rendern(
         $tab = 'live';
     }
 
+    // Leaflet ist selbst mitgeliefert (server/ui/assets/leaflet-1.9.4.*),
+    // keine CDN-Bindung - siehe index.php/miniserver.php fuer dieselbe
+    // Begruendung.
     $extraHead = '<link rel="stylesheet" href="assets/leaflet-1.9.4.css">' . "\n";
-
+    // Breadcrumb: site.php ist ueber einen Klick auf einen Standort oder
+    // Miniserver erreichbar, hat aber keinen eigenen Menuepunkt - ohne
+    // diesen Wegweiser waere "zurueck zur Uebersicht" nur der Browser-
+    // Zurueck-Knopf.
+    // Der Standortname bleibt IMMER ein Link auf die Uebersicht dieses
+    // Standorts (Nutzerwunsch: aus jedem Reiter dorthin zurueckfinden) -
+    // auch dann, wenn man sich schon dort befindet (ein Klick auf die
+    // eigene Seite ist harmlos). Nur bei "live" (Uebersicht) selbst gibt es
+    // keinen dritten Teil - der waere redundant, die Standortzeile IST
+    // schon die Uebersicht.
     $breadcrumb = array(
         array('label' => FM\Lang::t('nav.standorte'), 'href' => 'index.php'),
         array('label' => $site['name'], 'href' => 'site.php?' . http_build_query(array('id' => $site['id']))),
@@ -521,7 +722,10 @@ function site_seite_rendern(
     );
 
     echo '<div class="fm-card">' . "\n";
-
+    // Oben rechts neben dem Namen "Gateway hinzufuegen", nur fuer Inhaber
+    // (Nutzerwunsch 2026-10-07, statt "Fernwartung" - die steht auf der
+    // Seite des Gateways). Fuehrt in das Popup "Neuer Bereitstellungscode"
+    // mit diesem Standort vorgewaehlt.
     echo '<div class="fm-card-titelzeile">' . "\n";
     echo '<div class="fm-card-title">' . FM\Ui\Layout::esc($site['name']) . '</div>' . "\n";
     if (FM\Rollen::darf($user, 'inhaber')) {
@@ -536,7 +740,10 @@ function site_seite_rendern(
         . '</p>' . "\n";
 
     $banner = site_msg_banner($msg, $msgAnzahl);
-
+    // Eine Stelle fuer Rueckmeldungen ueber der Reiterleiste (Entwurf
+    // 2026-10-18, Punkt 7): das Ergebnis eines Seitenaufbaus steht hier, die
+    // Reiter-Skripte legen ihre Meldungen per FMMeldungOben() dazu, fm.js
+    // leert sie beim Reiterwechsel.
     echo '<div id="fm-meldung-oben" class="fm-meldung-oben">';
     if ($banner['text'] !== '') {
         echo '<div class="fm-banner ' . $banner['klasse'] . '">' . FM\Ui\Layout::esc($banner['text']) . '</div>';
@@ -551,8 +758,26 @@ function site_seite_rendern(
     }
     echo '</div>' . "\n";
 
+    // ---------------- Uebersicht (bisher "Live") ------------------------
+    //
+    // Grundgeruest (weiteres folgt): rechts eine Karte mit den Miniservern
+    // DIESES Standorts, links die Zustandskacheln (dieselbe Bildsprache wie
+    // index.php/miniserver.php), darunter eine Tabelle aller Miniserver -
+    // Zustand aus Miniservers::zustand() (OEFFENTLICH gemacht, siehe dort),
+    // aus den ohnehin schon geladenen Inventarzeilen (Site::daten()
+    // ['inventar']) berechnet, keine zweite Abfrage. Eine Zeile fuer den
+    // LoxBerry selbst kommt dazu - noch ohne eigene Detailseite, die folgt
+    // spaeter (ebenso eine Miniserver-Detailseite, wohin Inventar/Backups
+    // dann wandern - bis dahin bleibt diese Tabelle ihr Ersatz).
+    // Offene error/warn-Meldungen je Geraet (0 = LoxBerry) - siehe
+    // Events::schwereJeMsno(). Ein sonst verbindungsbasiert "ok" wirkendes
+    // Geraet mit einer offenen Meldung soll das auch als Kachel zeigen
+    // (Nutzerwunsch): Miniservers::schlechterer() kombiniert beides, ohne
+    // einen bestehenden error-Zustand durch eine bloss offene warn-Meldung
+    // wieder herunterzustufen.
     $schwereJeMsno = $daten['schwere_je_msno'];
-
+    // Fuer den Tooltip auf demselben Abzeichen (site_ms_gruende_tooltip()) -
+    // siehe Events::anzahlJeMsno() fuer den Grund der eigenen Abfrage.
     $anzahlJeMsno = $daten['anzahl_je_msno'];
 
     $msZeilen = array();
@@ -565,15 +790,19 @@ function site_seite_rendern(
         if (isset($schwereJeMsno[$msno])) {
             $zustand = FM\Ui\Miniservers::schlechterer($zustand, $schwereJeMsno[$msno]);
         }
-
+        // Projektmodell (60 KB) nur fuer modellName(), erst wenn es einen
+        // Miniserver gibt.
         require_once __DIR__ . '/../lib/Projektmodell.php';
         $msZeilen[] = array(
             'msno'      => $msno,
             'name'      => (string)$m['name'],
-
+            // Fuer den Zuruecksetzen-Knopf im Bearbeiten-Popup (Nutzerwunsch
+            // 2026-09-13) - isset()-Rueckfall auf 'name', falls $m aus einer
+            // aelteren Store::miniservers()-Fassung ohne diese Spalte kaeme.
             'name_sync' => isset($m['name_sync']) ? (string)$m['name_sync'] : (string)$m['name'],
             'serial'    => (string)$m['serial'],
-
+            // Lesbarer Typ fuer "Miniserver bearbeiten"; der LoxBerry (msno 0)
+            // hat keinen.
             'mstype'    => ($msno === 0 || !isset($m['mstype'])) ? '' : FM\Projektmodell::modellName((string)$m['mstype']),
             'firmware'  => (string)$m['firmware'],
             'project'   => (string)$m['project'],
@@ -585,13 +814,26 @@ function site_seite_rendern(
         );
     }
 
+    // Der LoxBerry zuerst - kein Miniserver, aber Teil des Standorts. Sein
+    // Zustand ist der des Standorts selbst (last_seen/alter_s aus
+    // Site::daten()): der LoxBerry IST die Verbindung, ueber die der
+    // Standort ueberhaupt etwas meldet. Er zaehlt bei den Kacheln MIT -
+    // ein Standort mit zwei gesunden Miniservern UND einem gesunden
+    // LoxBerry zeigt "3 OK", nicht "2 OK" (Nutzerwunsch).
     $lbZustand = FM\Ui\Miniservers::zustandAgent($site['last_seen'], $site['alter_s']);
     if (isset($schwereJeMsno[0])) {
         $lbZustand = FM\Ui\Miniservers::schlechterer($lbZustand, $schwereJeMsno[0]);
     }
-
+    // Vom Betreiber im LoxBerry selbst vergeben (general.json,
+    // Store::updateLoxberryName()) - "LoxBerry" nur als Rueckfall, solange
+    // kein Sync-Zyklus mit dieser Funktion je gelaufen ist. Miniservers::
+    // loxberryName() ist die eine Quelle dafuer (miniserver.php/systemchart.php
+    // brauchen denselben Ruecksetzwert).
     $lbName = FM\Ui\Miniservers::loxberryName($site);
 
+    // Gateways (Spec 2026-10-06-mehrere-geraete, Variante B): eigene Tabelle
+    // ueber den Miniservern. Ohne vorbereitete Daten (Aufrufer aus Tests)
+    // ein Gateway aus den Angaben des Standorts, wie bisher.
     $gateways = isset($daten['gateways']) ? $daten['gateways'] : array(array(
         'id' => (string)$site['id'], 'msno' => 0, 'name' => $lbName, 'name_sync' => $lbName,
         'typ' => (isset($site['agent_typ']) && $site['agent_typ'] === 'esp32') ? 'esp32' : 'loxberry',
@@ -605,6 +847,15 @@ function site_seite_rendern(
     }
     $msZuordnung = isset($daten['ms_zuordnung']) ? $daten['ms_zuordnung'] : array();
 
+    // Meldungen tragen nur die rohe Miniservernummer (0 = LoxBerry/Plugin
+    // selbst, siehe Events::ingest()/Events::note()) - fuer die Anzeige wird
+    // daraus der tatsaechliche Name, damit JEDE Meldung sichtbar entweder dem
+    // LoxBerry oder einem benannten Miniserver zugeordnet ist, nie einer
+    // nackten Zahl (Nutzerwunsch).
+    // FM\Events::MSNO_SERVER: eine vom Server selbst ausgeloeste Meldung
+    // (z.B. FM\Storage - Speicherplatz auf DIESEM Server), die kein Geraet
+    // beim Kunden betrifft - eigener Name, damit sie nicht faelschlich als
+    // "Miniserver 9999" oder gar als LoxBerry-Meldung erscheint.
     $geraeteNamen = array(0 => $lbName, FM\Events::MSNO_SERVER => FM\Lang::t('site.geraet_server'));
     foreach ($gateways as $gw) {
         $geraeteNamen[(int)$gw['msno']] = $gw['name'];
@@ -621,6 +872,9 @@ function site_seite_rendern(
         $zaehlung[$msZeile['zustand']]++;
     }
 
+    // Kartenpunkte OHNE Sprungziel (href): eine Miniserver-Detailseite gibt
+    // es noch nicht, s.o. - fm-karte.js laesst einen Klick dann einfach
+    // wirkungslos (kein href gesetzt).
     $kartenPunkte = array();
     foreach ($msZeilen as $msZeile) {
         if ($msZeile['lat'] === null || $msZeile['lon'] === null) {
@@ -644,6 +898,9 @@ function site_seite_rendern(
 
     echo '<div class="fm-uebersicht-grid">' . "\n";
 
+    // Systemstatus: eigene Kachel, keine der vier Zustandskacheln - sie
+    // zeigt die Erreichbarkeit des STANDORTS selbst (Nutzerwunsch), nicht
+    // die eines einzelnen Geraets darin.
     echo '<div class="fm-systemstatus fm-systemstatus-' . $verbindung['klasse'] . '">' . "\n";
     echo '<span class="fm-systemstatus-pin" title="' . FM\Ui\Layout::esc(FM\Lang::t('common.standort')) . '">'
         . FM\Ui\Layout::deviceIconSvg('pin-standort', 31) . '</span>' . "\n";
@@ -654,13 +911,20 @@ function site_seite_rendern(
     if (!empty($daten['tunnel_offen'])) {
         echo '<span class="fm-systemstatus-tunnel">' . FM\Ui\Layout::esc(FM\Lang::t('site.fernwartung_aktiv')) . '</span>' . "\n";
     }
-
+    // Nutzerwunsch 2026-09-06: dasselbe Violett wie die Fernwartung dieses
+    // EINEN Standorts (--fm-tunnel) - beides ist "jemand/etwas hat gerade
+    // Fernzugriff", nur das eingebaute Support-Konto gilt fuer die GANZE
+    // Installation, nicht nur fuer diesen Standort. Deshalb ein eigenes,
+    // gleich gefaerbtes Abzeichen statt denselben Text zu verwenden.
     if ($remoteSupportAktiv) {
         echo '<span class="fm-systemstatus-tunnel">' . FM\Ui\Layout::esc(FM\Lang::t('kopf.remote_support_aktiv')) . '</span>' . "\n";
     }
     echo '</div>' . "\n";
     echo '</div>' . "\n";
 
+    // fm-tile-grid-2x2: zwei Reihen zu zwei Kacheln (Nutzerwunsch) - der
+    // Systemstatus links und die Karte rechts uebernehmen ueber CSS Grids
+    // Stretch-Verhalten automatisch dieselbe Hoehe (fm.css).
     echo '<div class="fm-tile-grid fm-tile-grid-2x2">' . "\n";
     foreach (array('error' => 'common.zustand_error', 'warn' => 'common.zustand_warn', 'info' => 'common.zustand_info', 'ok' => 'common.zustand_ok') as $z => $schluessel) {
         echo '<div class="fm-tile fm-tile-' . $z . '">'
@@ -670,22 +934,37 @@ function site_seite_rendern(
     }
     echo '</div>' . "\n";
 
+    // data-static-block="karte": fm.js laesst dieses Element beim
+    // automatischen Neuladen (planeAutoReload()) komplett unangetastet -
+    // siehe dessen Kopfkommentar zu uebernehmeStatischeBloecke().
     echo '<div data-static-block="karte">' . "\n";
-
+    // data-zoom-offset=6: drei Zoomstufen naeher heran als die Vorgabe der
+    // Flottenkarten (9) - ein einzelner Standort braucht keinen so weiten
+    // Ausschnitt wie eine ganze Flotte (fm-karte.js). Die Kartenhoehe selbst
+    // ist in diesem Zusammenhang per CSS reduziert (.fm-uebersicht-grid
+    // .fm-map), damit sie zum Systemstatus daneben passt.
     echo '<div id="fm-karte" class="fm-map" data-zoom-offset="6"></div>' . "\n";
-
+    // JSON_HEX_TAG: Miniservername ist fremde Eingabe und darf kein
+    // "</script>" enthalten koennen - der HTML-Parser sucht danach
+    // unabhaengig vom type-Attribut.
     echo '<script type="application/json" id="fm-karte-daten">'
         . json_encode($kartenPunkte, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)
         . '</script>' . "\n";
     echo '</div>' . "\n";
 
-    echo '</div>' . "\n";
+    echo '</div>' . "\n"; // .fm-uebersicht-grid
 
     echo '<h3 class="fm-tabellen-titel">' . FM\Ui\Layout::esc(FM\Lang::t('site.miniserver_titel')) . '</h3>' . "\n";
     echo '<table class="fm-table" id="inventar-tabelle"><thead><tr>'
         . '<th class="fm-col-zustand">' . FM\Ui\Layout::esc(FM\Lang::t('common.label_zustand')) . '</th>'
         . '<th class="fm-col-geraet">' . FM\Ui\Layout::esc(FM\Lang::t('site.miniserver_titel')) . '</th>'
-
+        // data-sort-dir="asc": Nutzerwunsch, die Tabelle soll per Vorgabe
+        // aufsteigend nach MS-Nr. sortiert sein - das ist bereits die
+        // tatsaechliche Reihenfolge ($msZeilen aus Site::daten()['inventar'],
+        // Store::miniservers() mit ORDER BY msno ASC), das Attribut setzt
+        // hier nur den passenden Pfeil von Anfang an (assets/fm.js:
+        // initSortableTables()/sortiereNachSpalte()), wie bei der
+        // Backup-Tabelle mit ihrem Zeitpunkt weiter unten.
         . '<th class="fm-col-msnr fm-num" data-sort-dir="asc">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_ms_nummer')) . '</th>'
         . '<th class="fm-col-serial">' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_seriennummer')) . '</th>'
         . '<th class="fm-col-firmware">' . FM\Ui\Layout::esc(FM\Lang::t('ms.spalte_firmware')) . '</th>'
@@ -702,11 +981,12 @@ function site_seite_rendern(
                 $msZeile['zustand'], $msZeile['alter_s'], $msZeile['reachable'], $msAnzahl['error'], $msAnzahl['warn']
             );
             $msTooltipAttr = ($msTooltip !== '') ? ' title="' . FM\Ui\Layout::esc($msTooltip) . '"' : '';
-
+            // Ganze Zeile klickbar (data-row-href, initClickableRows()).
             echo '<tr data-row-href="' . FM\Ui\Layout::esc(FM\Ui\Miniservers::geraetUrl($site['id'], (int)$msZeile['msno'])) . '">';
             echo '<td class="fm-col-zustand"><span class="fm-badge ' . site_ms_badge_klasse($msZeile['zustand']) . '"' . $msTooltipAttr . '>'
                 . FM\Ui\Layout::esc(site_ms_zustand_label($msZeile['zustand'])) . '</span></td>';
-
+            // Vermerk "ueber <Gateway>" (nur bei mehreren), "ohne Gateway"
+            // oder Konflikt (FM\Ui\Gateways::vermerk()).
             $vermerk = isset($msZuordnung[(int)$msZeile['msno']])
                 ? FM\Ui\Gateways::vermerk($msZuordnung[(int)$msZeile['msno']], $gatewayNamen, $mehrereGateways) : null;
             echo '<td class="fm-col-geraet"><a href="' . FM\Ui\Layout::esc(FM\Ui\Miniservers::geraetUrl($site['id'], (int)$msZeile['msno'])) . '">'
@@ -723,6 +1003,10 @@ function site_seite_rendern(
     }
     echo '</tbody></table>' . "\n";
 
+    // Gateways (Spec 2026-10-06-mehrere-geraete, Variante B): eigene Tabelle
+    // im Stil der Miniserver-Tabelle, darunter (Nutzerwunsch 2026-10-07).
+    // Keine Aktionen-Spalte: Fernwartung und Update stehen auf der Seite des
+    // Gateways, der Name fuehrt dorthin.
     echo '<h3 class="fm-tabellen-titel fm-gateways-kopf">' . FM\Ui\Layout::esc(FM\Lang::t('site.gateways_titel')) . '</h3>' . "\n";
     echo '<table class="fm-table" id="gateway-tabelle"><thead><tr>'
         . '<th class="fm-col-zustand">' . FM\Ui\Layout::esc(FM\Lang::t('common.label_zustand')) . '</th>'
@@ -737,9 +1021,9 @@ function site_seite_rendern(
         $gwAnzahl = isset($anzahlJeMsno[(int)$gw['msno']]) ? $anzahlJeMsno[(int)$gw['msno']] : array('error' => 0, 'warn' => 0);
         $gwTooltip = site_ms_gruende_tooltip($gw['zustand'], $gw['alter_s'], true, $gwAnzahl['error'], $gwAnzahl['warn']);
         $gwUrl = FM\Ui\Miniservers::geraetUrl($site['id'], (int)$gw['msno']);
-
+        // LoxBerry-ID mit 12 Zeichen (Gateways::seriennummer()).
         $gwSerial = FM\Ui\Gateways::seriennummer($gw['typ'], $gw['serial']);
-
+        // Ganze Zeile klickbar (data-row-href, initClickableRows()).
         echo '<tr data-row-href="' . FM\Ui\Layout::esc($gwUrl) . '">'
             . '<td class="fm-col-zustand"><span class="fm-badge ' . site_ms_badge_klasse($gw['zustand']) . '"'
             . ($gwTooltip !== '' ? ' title="' . FM\Ui\Layout::esc($gwTooltip) . '"' : '') . '>'
@@ -756,10 +1040,24 @@ function site_seite_rendern(
 
     echo '</div>' . "\n";
 
+    // ---------------- Meldungen (Systemstatus, ungefiltert) ---------------
+    //
+    // Der eigentliche Inhalt (Filterleiste, Tabelle, Sammelaktionen, Detail-
+    // Popup) steckt in FM\Ui\Meldungen::rendern() - seit 2026-09-11 auch von
+    // miniserver.php benutzt (dort auf eine Miniservernummer gefiltert,
+    // siehe $rueck dort). $rueck bleibt hier null: action.php leitet nach
+    // einer Aktion ohne diese beiden Felder wie bisher auf site.php zurueck.
     echo '<div class="fm-tabpanel' . ($tab === 'meldungen' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="meldungen" data-auto-reload="15">' . "\n";
     FM\Ui\Meldungen::rendern($daten['meldungen'], $site['id'], $geraeteNamen, $user, $csrf);
     echo '</div>' . "\n";
 
+    // ---------------- Systemwerte (Nutzerwunsch 2026-09-22) ----------------
+    //
+    // Alle Miniserver des Standorts in einer Suche (ChartsAuswahl::rendern()
+    // mit msno=null) statt der einzelnen Miniserver-Ansicht (miniserver.php).
+    // darfAendern/istInhaber wie dort: mindestens Administrator, um Werte zu
+    // aktivieren/deaktivieren; der Tresor-Rang "inhaber" fuer die
+    // Enterprise-Grenzen-Box.
     if (isset($reiter['systemwerte'])) {
         echo '<div class="fm-tabpanel' . ($tab === 'systemwerte' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="systemwerte">' . "\n";
         if (!$chartsErlaubt) {
@@ -772,12 +1070,18 @@ function site_seite_rendern(
         echo '</div>' . "\n";
     }
 
+    // ---------------- Alarmmanagement --------------------------------------
+    //
+    // Sehen ab Betrachter, Aendern ab Administrator am Standort ($user traegt
+    // hier schon die Rolle an diesem Standort). Die API prueft beides erneut.
     echo '<div class="fm-tabpanel' . ($tab === 'alarme' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="alarme">' . "\n";
     if (!$alarmeErlaubt) {
         echo FM\Ui\Layout::funktionHinweise(false, true, 'betrachter', 'lizenz.nur_silver');
     } else {
         require_once __DIR__ . '/../lib/Ui/AlarmReiter.php';
-
+        // Stummschalten (Spec 7.2) gilt fuer alle Regeln des Standorts und
+        // steht deshalb hier (Fassung B des Reiters Auftraege): der Zustand
+        // fuer jeden sichtbar, der Button ab Administrator.
         $stummBis = isset($daten['stumm_bis']) && (int)$daten['stumm_bis'] > $now ? (int)$daten['stumm_bis'] : 0;
         $darfStumm = FM\Rollen::darf($user, 'administrator');
         $stummWerkzeug = ($stummBis > 0
@@ -795,6 +1099,10 @@ function site_seite_rendern(
     }
     echo '</div>' . "\n";
 
+    // ---------------- Charts (Phase 2 - Darstellung, Task 10) --------------
+    //
+    // Anders als "systemwerte" NUR bei chartsErlaubt sichtbar, nicht schon
+    // bei alarmeErlaubt allein - dieser Reiter hat keinen Alarm-Anteil.
     if (isset($reiter['charts'])) {
         echo '<div class="fm-tabpanel' . ($tab === 'charts' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="charts">' . "\n";
         require_once __DIR__ . '/../lib/Ui/ChartsView.php';
@@ -802,6 +1110,17 @@ function site_seite_rendern(
         echo '</div>' . "\n";
     }
 
+    // ---------------- Dashboards ------------------------------------------
+    //
+    // Sehen ab Betrachter, Anlegen/Aendern ab Administrator. Ohne Lizenz
+    // steht nur der Hinweis - der Reiter bleibt trotzdem sichtbar (anders
+    // als "charts", das ohne Lizenz gar nicht erst in der Leiste steht).
+    // Freigabe-Popup und freigabe.js nur einmal je Seite und AUSSERHALB der
+    // Reiter: Lag es im Reiter "Dashboards" (so seit E9 der
+    // Serveroptimierung), oeffnete "Freigabe" im Reiter "Systemschema" ein
+    // Popup in einem ausgeblendeten Reiter - unsichtbar (Sichtpruefung
+    // 2026-10-31). VOR den Reitern, weil freigabe.js das Popup beim Laden
+    // sucht und vor schema-liste.js stehen muss.
     $freigabeModalDa = false;
     if (FM\Rollen::darf($user, 'administrator') && ($dashboardsErlaubt || $schemaErlaubt)) {
         require_once __DIR__ . '/../lib/Ui/FreigabeModal.php';
@@ -819,6 +1138,16 @@ function site_seite_rendern(
     }
     echo '</div>' . "\n";
 
+    // ---------------- Systemschema ----------------------------------------
+    //
+    // Sehen ab Betrachter, Anlegen/Aendern ab Administrator - dieselbe
+    // Aufteilung wie bei den Dashboards. Ohne Lizenz steht nur der Hinweis,
+    // der Reiter bleibt sichtbar.
+    //
+    // Der Hinweis ist lizenz.nicht_freigeschaltet und NICHT lizenz.nur_gold
+    // oder lizenz.nur_silver: Die Funktion "schema" gilt fuer alle vier
+    // Stufen, der Hinweis erscheint also nur bei einer alten oder
+    // unsignierten Matrix - und dann waere "nur fuer Gold" schlicht falsch.
     echo '<div class="fm-tabpanel' . ($tab === 'systemschema' ? ' fm-tabpanel-active' : '')
         . '" data-tabpanel="systemschema">' . "\n";
     if (!$schemaErlaubt) {
@@ -830,9 +1159,26 @@ function site_seite_rendern(
     }
     echo '</div>' . "\n";
 
+    // ---------------- Backups (Nutzerwunsch 2026-09-07) -------------------
+    //
+    // Der Reiter ist bereits oben ($reiter) unterhalb von betrachter_backup
+    // entfernt - wer diesen Codepfad erreicht, hat also mindestens diese
+    // Rolle. Ein zweiter Rollen-Check je Download-Zeile ist deshalb NICHT
+    // noetig (anders als bei "meldungen"/"auftraege", wo der Reiter fuer
+    // jede Rolle sichtbar bleibt und nur einzelne Aktionen gesperrt sind).
+    // server/ui/download.php selbst prueft die Rolle beim Abruf ohnehin noch
+    // einmal nach (Verteidigung in der Tiefe) - ein direkter Aufruf der URL
+    // ohne diese Seite greift trotzdem nicht.
+    //
+    // Der eigentliche Inhalt (Hinweistext, Filterleiste, Tabelle) steckt in
+    // FM\Ui\Backups::rendern() - seit 2026-09-11 auch von miniserver.php
+    // benutzt (dort auf eine Miniservernummer gefiltert), dasselbe Muster
+    // wie beim Meldungen-Reiter.
     if (isset($reiter['backups'])) {
         echo '<div class="fm-tabpanel' . ($tab === 'backups' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="backups">' . "\n";
-
+        // "Backup erstellen" (Fassung B des Reiters Auftraege): ab
+        // Administrator, wie jede Aktion ueber action.php. Auswahl: alle
+        // Geraete, der LoxBerry selbst oder ein Miniserver.
         $backupKnopf = array('knopf' => '', 'popup' => '');
         if (FM\Rollen::darf($user, 'administrator')) {
             $backupGeraete = array(0 => $geraeteNamen[0]);
@@ -849,6 +1195,7 @@ function site_seite_rendern(
         echo '</div>' . "\n";
     }
 
+    // ---------------- Passwort Tresor (Standort-Tresor) ---------------------
     if (isset($reiter['tresor']) && !($tresorSichtbar && FM\Rollen::darf($user, 'betrachter_backup'))) {
         echo '<div class="fm-tabpanel' . ($tab === 'tresor' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="tresor">'
             . FM\Ui\Layout::funktionHinweise($tresorSichtbar, FM\Rollen::darf($user, 'betrachter_backup'), 'betrachter_backup')
@@ -857,15 +1204,34 @@ function site_seite_rendern(
         FM\Ui\VaultPanel::rendern($site, $user, $csrf, $tab === 'tresor');
     }
 
+    // ---------------- Auftraege (Protokoll, Fassung B) --------------------
+    //
+    // Das Protokoll aller Auftraege an den LoxBerry - FM\Ui\Auftraege. Die
+    // Aktionen stehen dort, wo man ihr Ergebnis sieht: Backup im Reiter
+    // Backups, Stummschalten im Alarmmanagement, Fernwartung im Kopf. Neu
+    // laden alle 15 s wie der Systemstatus: ein Auftrag wechselt so von
+    // selbst von "Wartet" auf "Erledigt". Das einzige Formular hier ist ein
+    // Button ohne Eingabe, ein Neuladen zerstoert nichts.
     echo '<div class="fm-tabpanel' . ($tab === 'auftraege' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="auftraege" data-auto-reload="15">' . "\n";
     echo FM\Ui\Auftraege::rendern($daten['auftraege'], $geraeteNamen, $site['id'], $csrf,
         FM\Rollen::darf($user, 'administrator'), FM\Events::keepDaysFor($daten['einstellungen']['config'], $cfgFallback));
     echo '</div>' . "\n";
 
+    // ---------------- Einstellungen ----------------
     echo '<div class="fm-tabpanel' . ($tab === 'einstellungen' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="einstellungen">' . "\n";
     $config = $daten['einstellungen']['config'];
     $desired = $daten['einstellungen']['desired'];
 
+    // ---- Vorhandene Miniserver (Nutzerwunsch 2026-09-13) ----------------
+    // Ganz oben im Reiter, vor allen anderen Einstellungen - dieselbe
+    // Verwaltungslogik wie "Standort Management" (settings.php), hier aber
+    // je EINEM Standort statt global: Umbenennen setzt nur den Anzeigenamen
+    // (Store::miniservers()), Loeschen entfernt Datenbankzeilen UND Dateien
+    // vollstaendig (Store::deleteMiniserver()/BackupStore::
+    // removeMiniserverTree(), siehe action.php). $msZeilen ist bereits
+    // weiter oben fuer die Uebersicht berechnet - dieselben Zeilen, keine
+    // zweite Abfrage; der LoxBerry selbst (msno 0) ist darin NICHT
+    // enthalten, er ist kein fm_miniserver-Datensatz.
     echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('site.h3_miniserver_verwaltung')) . '</h3>' . "\n";
     if (empty($msZeilen)) {
         echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('site.kein_miniserver_angemeldet')) . '</p>' . "\n";
@@ -894,11 +1260,18 @@ function site_seite_rendern(
         echo '</div>' . "\n";
         echo '</div>' . "\n";
 
+        // Umbenennen ab Administrator (wie der Rest des Reiters), Loeschen
+        // erst ab Inhaber (dieselbe Stufe wie Standort loeschen - genauso
+        // unumkehrbar, vernichtet echte Backup-/Projektdateien).
         $msDarfBearbeiten = FM\Rollen::darf($user, 'administrator');
         $msDarfLoeschen   = FM\Rollen::darf($user, 'inhaber');
         $msBearbeitenAria = FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.bearbeiten'));
         $msLoeschenAria   = FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.loeschen'));
 
+        // Sortierung per Vorgabe aufsteigend nach MS-Nr. (Nutzerwunsch) -
+        // data-sort-dir setzt nur den Anfangspfeil, $msZeilen kommt aus
+        // Store::miniservers() ohnehin schon in dieser Reihenfolge (ORDER BY
+        // msno ASC), dasselbe Muster wie #inventar-tabelle weiter oben.
         echo '<table class="fm-table" id="ms-verwaltung-tabelle"><thead><tr>'
             . '<th class="fm-col-geraet">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_geraet')) . '</th>'
             . '<th class="fm-col-msnr fm-num" data-sort-dir="asc">' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_ms_nummer')) . '</th>'
@@ -911,7 +1284,8 @@ function site_seite_rendern(
         }
         echo '</tr></thead><tbody>' . "\n";
         foreach ($msZeilen as $msZeile) {
-
+            // data-zustand bleibt an der Zeile (fuer den Zustand-Filter oben),
+            // auch ohne eigene Spalte dafuer (Nutzerwunsch: Spalte ueberfluessig).
             echo '<tr data-zustand="' . FM\Ui\Layout::esc($msZeile['zustand']) . '">';
             echo '<td class="fm-col-geraet">' . FM\Ui\Layout::esc($msZeile['name']) . '</td>';
             echo '<td class="fm-col-msnr fm-num">' . (int)$msZeile['msno'] . '</td>';
@@ -949,7 +1323,11 @@ function site_seite_rendern(
         echo '</tbody></table>' . "\n";
 
         if ($msDarfBearbeiten) {
-
+            // Popup-Redesign (Spec 2026-09-29, Variante "Mit Geraetedaten"):
+            // Abschnitt Anzeige mit dem Anzeigenamen, Abschnitt Geraet mit
+            // den gemeldeten Eckdaten (vom Skript aus data-* der Zeile).
+            // Zuruecksetzen (Nutzerwunsch 2026-09-13) setzt nur den
+            // synchronisierten Namen ins Feld, ohne abzuschicken.
             $esc = function (string $t): string { return FM\Ui\Layout::esc($t); };
             $inhalt = '<form id="fm-ms-form" method="post" action="action.php" class="fm-form-row">' . "\n"
                 . '<input type="hidden" name="aktion" value="miniserver_umbenennen">' . "\n"
@@ -982,7 +1360,9 @@ function site_seite_rendern(
         }
 
         if ($msDarfLoeschen) {
-
+            // Vorlage E. Die letzte Folge ist der fruehere Warnhinweis: ein
+            // noch angeschlossenes Geraet legt sich beim naechsten Sammellauf
+            // wieder an (fslist/fsget zaehlt jedes Mal alle Geraete).
             echo FM\Ui\Popup::loeschabfrage('fm-ms-loeschen-modal', array(
                 'titel' => FM\Lang::t('site.ms_loeschen_titel'),
                 'frage' => FM\Lang::t('loeschen.frage_miniserver'),
@@ -1002,15 +1382,22 @@ function site_seite_rendern(
         }
     }
 
+    // ---- Vorhandene Gateways (Nutzerwunsch 2026-10-07) ----------------
     echo site_gateways_verwaltung_html($gateways, (string)$site['id'], $csrf, $user);
 
     echo '<hr>' . "\n";
 
+    // ---- Aufbewahrung Messwerte (Telemetrie) --------------------------
     echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('site.h3_aufbewahrung')) . '</h3>' . "\n";
     echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('site.aufbewahrung_messwerte_hinweis')) . '</p>' . "\n";
     $retentionGesperrt = FM\Metrics::locked($cfgFallback);
     $retention = FM\Metrics::retentionFor($config, $cfgFallback);
 
+    // Nutzerwunsch 2026-09-06: ab Rolle Administrator editierbar, SOFERN
+    // nicht ueber config.php[FM\Metrics::CONFIG_KEY] serverweit gesperrt -
+    // dieselbe Vorrangregel wie beim Mailversand (FM\MailConfig::locked()):
+    // eine Sperre gilt fuer JEDE Rolle, auch den Inhaber, und steht deshalb
+    // VOR der Rollenpruefung.
     if ($retentionGesperrt) {
         echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('site.retention_gesperrt_hinweis')) . '</p>' . "\n";
     }
@@ -1026,7 +1413,10 @@ function site_seite_rendern(
             echo '<p class="fm-form-help fm-hinweis-abstand">' . FM\Ui\Layout::esc(FM\Lang::t('site.retention_keine_berechtigung')) . '</p>' . "\n";
         }
     } else {
-
+        // Label OHNE Erklaerung (Nutzerwunsch 2026-09-06) - die steht bereits
+        // im Hinweistext oben ("5-Minuten-Takt, danach Stundenwert"). Die
+        // Einheit "Tage" haengt mit etwas Abstand rechts am Eingabefeld
+        // (.fm-input-einheit), statt Teil des Labeltexts zu sein.
         echo '<form method="post" action="action.php" class="fm-form-row">' . "\n";
         echo '<input type="hidden" name="aktion" value="retention_speichern">' . "\n";
         echo '<input type="hidden" name="site" value="' . FM\Ui\Layout::esc($site['id']) . '">' . "\n";
@@ -1041,6 +1431,7 @@ function site_seite_rendern(
         echo '</form>' . "\n";
     }
 
+    // ---- Meldungsaufbewahrung ------------------------------------------
     echo '<hr>' . "\n";
     echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('site.h3_meldungsaufbewahrung')) . '</h3>' . "\n";
     echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('site.meldungsaufbewahrung_hinweis')) . '</p>' . "\n";
@@ -1070,29 +1461,60 @@ function site_seite_rendern(
         echo '</form>' . "\n";
     }
 
+    // ---- Alarmmanagement: Standortvorgaben fuer Mindestdauer/Erinnerung ----
     if ($alarmeErlaubt) {
         require_once __DIR__ . '/../lib/Ui/AlarmReiter.php';
         echo FM\Ui\AlarmReiter::vorgabenBlock((string)$site['id'], $csrf, FM\Rollen::darf($user, 'administrator'),
             isset($daten['alarm_vorgaben']) ? $daten['alarm_vorgaben'] : array('dauer_s' => 300, 'erinnern_s' => 0));
     }
 
+    // ---- Miniserver Backups: Zeitplan + Aufbewahrung ----
+    // "Backup aktivieren" ist seit 2026-09-06 ERSATZLOS entfallen
+    // (Nutzerentscheidung): die Sicherungsfunktion ist je Standort IMMER
+    // verfuegbar - "Backup jetzt erstellen" im Reiter "Auftraege" braucht
+    // dafuer keine eigene Freigabe. Hier steht deshalb nur noch, WANN
+    // automatisch gesichert wird (Zeitplan) und WIE VIELE Generationen dabei
+    // aufgehoben werden (Aufbewahrung) - beides EIN Formular, EIN
+    // Speichern-Knopf, wie bei "Aufbewahrung Messwerte" oben.
     echo '<hr>' . "\n";
     echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('site.h3_miniserver_backups')) . '</h3>' . "\n";
     echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('site.miniserver_backups_hinweis')) . '</p>' . "\n";
 
+    // Zeitplan (Wochentage/Uhrzeit wie im LoxBerry-Core-Vorbild
+    // webfrontend/htmlauth/system/backup.cgi, Nutzerwunsch 2026-09-06) -
+    // AUSDRUECKLICH ohne dessen Tag-des-Monats/Monat-"Wiederholung alle N
+    // Wochen": laengster Zyklus ist eine Woche, siehe backup_zeitplan_
+    // entscheiden() in action.php. site_zeitplan_parse() liest den
+    // gespeicherten Cron-String zurueck; ein von Hand editierter oder sonst
+    // vom Formular nicht erzeugbarer String zeigt sich als "nicht gesetzt"
+    // statt verfaelscht dargestellt zu werden.
     $zeitplanCron = (isset($desired['backup']['cron']) && is_string($desired['backup']['cron']))
         ? $desired['backup']['cron'] : null;
     $zeitplan = site_zeitplan_parse($zeitplanCron);
-
+    // Aufbewahrung (Backup::keepFor()-Vorgabe 7, server/lib/Backup.php) -
+    // gilt UNABHAENGIG vom Zeitplan, weil manuelle Backups jederzeit
+    // moeglich sind und genauso mitgezaehlt werden (Nutzerwunsch, im
+    // Hilfetext unten erwaehnt).
     $keepAktuell = (isset($desired['backup']['keep']) && is_int($desired['backup']['keep']))
         ? $desired['backup']['keep'] : 7;
-
+    // Statistiken/Logdateien (Nutzerwunsch 2026-09-09): getrennt
+    // entscheidbar, Vorgabe fuer beide ist AUS - dieselbe Vorgabe wie
+    // FM\Backup\Catalog::DEFAULT_SCOPE im Agenten. Vom Backup ausdruecklich
+    // ausgenommen, seit sie 2026-08 wegen ihrer Groesse dort herausflogen -
+    // jetzt optional, mit dem Server als Vorgabe.
     $scopeAktuell = (isset($desired['backup']['scope']) && is_array($desired['backup']['scope']))
         ? $desired['backup']['scope'] : array();
     $statsAktuell = !empty($scopeAktuell['stats']);
     $logsAktuell  = !empty($scopeAktuell['logs']);
     if (FM\Rollen::darf($user, 'administrator')) {
-
+        // EIN .fm-form-row auf dem <form> selbst (nicht je Feld ein eigener
+        // Wrapper) - dasselbe Muster wie das "Erzwinge 2FA"-Formular in
+        // settings.php: nur so greift die CSS-Nachbarschaftsregel
+        // .fm-form-label + .fm-form-help (fm.css), die einen Hilfetext direkt
+        // UNTER sein Feld setzt. Ein eigener <div class="fm-form-row"> je
+        // Feld haette ausserdem JEDEM Feld einen eigenen unteren Rahmen
+        // gegeben (.fm-form-row { border-bottom: ... }), sichtbar als
+        // Trennlinie vor dem Speichern-Knopf (Partner-Rueckmeldung).
         echo '<form method="post" action="action.php" class="fm-form-row" id="fm-anker-backup-zeitplan">' . "\n";
         echo '<input type="hidden" name="aktion" value="backup_zeitplan_speichern">' . "\n";
         echo '<input type="hidden" name="site" value="' . FM\Ui\Layout::esc($site['id']) . '">' . "\n";
@@ -1157,6 +1579,21 @@ function site_seite_rendern(
         echo '<p class="fm-form-help fm-hinweis-abstand">' . FM\Ui\Layout::esc(FM\Lang::t('site.retention_keine_berechtigung')) . '</p>' . "\n";
     }
 
+    // ---- Speicherplatz -------------------------------------------------
+    // Gilt fuer die GESAMTE Dateiablage des Standorts, nicht nur Backups -
+    // siehe FM\Storage/BackupStore::sizeOf(). Nur das Formular selbst ist
+    // ab Rolle Administrator und bei config.php-Sperre eingeschraenkt,
+    // dasselbe Muster wie "Aufbewahrung Messwerte" oben.
+    //
+    // Reihenfolge UNTER dem Formelement (Nutzerwunsch, exakt in dieser
+    // Reihenfolge): Hilfetext ("leer lassen ...") direkt darunter, dann mit
+    // sichtbarem Abstand der Balken, danach der Belegt-Text ("X von Y
+    // belegt"). Alle drei stecken zusammen mit der Eingabe-Zeile in
+    // .fm-storage-spalte (display:inline-flex, flex-direction:column) -
+    // keins von ihnen hat ein eigenes Breitenmass, "align-items: stretch"
+    // (Vorgabe einer Flex-Spalte) zieht sie deshalb auf die Breite des
+    // einzigen Geschwisters mit echtem Inhalt (.fm-storage-eingabe), kein
+    // geratener Pixelwert noetig.
     echo '<hr>' . "\n";
     echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('site.h3_speicher')) . '</h3>' . "\n";
     echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('site.speicher_hinweis')) . '</p>' . "\n";
@@ -1197,18 +1634,33 @@ function site_seite_rendern(
 
     echo '</div>' . "\n";
 
-    echo '</div>' . "\n";
+    echo '</div>' . "\n"; // .fm-card
 
+    // fm-karte.js ist dieselbe Datei wie auf index.php/miniserver.php - fm.js
+    // ruft window.FMKarte.init() auf, nicht die Datei selbst (siehe deren
+    // Kopfkommentar).
     echo '<script src="assets/leaflet-1.9.4.js"></script>' . "\n";
     echo '<script src="assets/fm-karte.js?v=' . FM\Ui\Layout::assetVersion('fm-karte.js') . '"></script>' . "\n";
 
+    // ECharts (server/ui/assets/, keine CDN-Bindung) - fuer den Reiter
+    // "Charts" (charts-view.js ruft window.FMCharts.verlaufMini() je Karte
+    // auf). Unbedingt eingebunden, nicht nur wenn $tab==='charts': alle
+    // Tabpanels dieser Seite liegen gleichzeitig im DOM, der Reiterwechsel
+    // laedt nicht nach - genau der Fund, den miniserver.php schon einmal
+    // beim LoxBerry hatte ("initCharts() bricht ohne window.FMCharts still
+    // ab, kein Fehler, keine Diagramme"). Hier bricht charts-view.js NICHT
+    // still ab (kein try/catch um den Aufruf), sondern faengt den
+    // TypeError im umgebenden Promise-catch und zeigt "Keine auswertbare
+    // Antwort vom Server" - fachlich derselbe fehlende Import, nur eine
+    // andere sichtbare Folge.
     echo '<script src="assets/echarts-5.6.0.min.js?v=' . FM\Ui\Layout::assetVersion('echarts-5.6.0.min.js') . '"></script>' . "\n";
     echo '<script src="assets/fm-charts.js?v=' . FM\Ui\Layout::assetVersion('fm-charts.js') . '"></script>' . "\n";
 
     if ($tresorSichtbar && FM\Rollen::darf($user, 'betrachter_backup')) {
         FM\Ui\VaultPanel::skripte();
     }
-
+    // Masterpasswort-Popup fuer versiegelte Backups, auch ohne
+    // Lizenzfunktion 'tresor' (wie in miniserver.php).
     if (isset($reiter['backups']) && FM\Rollen::darf($user, 'betrachter_backup')) {
         echo FM\Ui\TresorSchluessel::popup($csrf);
         echo FM\Ui\TresorSchluessel::skripte(!$tresorSichtbar);
@@ -1220,33 +1672,49 @@ function site_seite_rendern(
 if (!defined('FM_UI_TESTMODUS')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
-
+    // Loxone-Firmware-Hinweis (Spec 2026-10-30): Stand einmal je Seite.
     FM\Ui\Firmware::vorbereiten($pdo, $cfg);
 
+    // Session zuerst - bevor irgendetwas gelesen wird.
     $session = FM\Ui\Layout::requireSession($pdo);
-
+    // Lizenzstufe einmal je Seite statt je Abfrage (je ein SELECT und
+    // Cert::decode, Serveroptimierung M17).
     $stufeSeite = FM\Lizenz::stufeDesPartners($pdo);
     $user    = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$session['user_id']), $pdo, $stufeSeite);
 
     $siteId = isset($_GET['id']) ? (string)$_GET['id'] : '';
     $tab    = isset($_GET['tab']) ? (string)$_GET['tab'] : 'live';
-
+    // Alter Reiterschluessel (Lesezeichen, Verlauf): heisst jetzt 'tresor'.
     if ($tab === 'zugangsdaten') {
         $tab = 'tresor';
     }
-
+    // Ergebniscode und "Mein Konto"-Flash teilen sich denselben
+    // Sitzungs-Slot, EINMAL gelesen (FM\Ui\Layout::flashLesen()) - $msg
+    // steht seit Nutzerwunsch nicht mehr in der Adresse (?msg=...), $tab/
+    // $siteId bleiben dort (reine Navigation, verlinkbar).
     $flash     = FM\Ui\Layout::flashLesen($pdo);
     $msg       = $flash['msg'];
-
+    // Nur fuer die Sammelaktionen ausgewertet (Nutzerwunsch "Alle
+    // quittieren"/"Alle loeschen") - site_msg_banner() nennt darueber die
+    // tatsaechliche Anzahl statt eines unbestimmten "Meldungen ...".
     $msgAnzahl = $flash['n'];
 
     $now   = time();
     $daten = FM\Ui\Site::daten($pdo, $siteId, $now);
 
+    // Rollen pro Standort (2026-09-17): derselbe Fehlercode wie ein
+    // unbekannter Standort - kein eigener Code, der verraten wuerde, dass
+    // es den Standort gibt, nur eben nicht fuer diesen Nutzer (Spec
+    // Abschnitt 5). VOR der Speicherplatzberechnung, die sich sonst fuer
+    // einen Standort ausfuehren wuerde, den der Nutzer gar nicht sehen darf.
     if (!empty($daten['site']) && !FM\Rollen::darfAmStandort($user, $siteId, 'betrachter', $pdo)) {
         $daten['site'] = null;
     }
 
+    // Belegter Speicherplatz (FM\Storage) - AUSSERHALB Site::daten(), das
+    // bleibt eine reine Datenbankfunktion ohne Dateisystem-/config.php-
+    // Abhaengigkeit. Ein rekursiver Verzeichnis-Scan lohnt sich nur, wenn es
+    // ueberhaupt einen Standort gibt (leeres 'site' unten fuehrt zu 404).
     if (!empty($daten['site'])) {
         $bsGroesse = new FM\BackupStore(isset($cfg['storage_dir']) && is_string($cfg['storage_dir']) ? $cfg['storage_dir'] : '');
         $daten['einstellungen']['belegt'] = FM\Storage::belegt($pdo, $bsGroesse, $siteId, $now);
@@ -1259,9 +1727,19 @@ if (!defined('FM_UI_TESTMODUS')) {
     $sid  = FM\Ui\Layout::sid();
     $csrf = FM\Ui\Layout::csrfToken($sid);
 
+    // Rollen pro Standort (2026-09-17): site_seite_rendern() bleibt eine
+    // reine Funktion ohne Datenbankzugriff (siehe t_47_site.php-Kommentar).
+    // Die fuer DIESEN Standort wirksame Rolle wird deshalb hier, VOR dem
+    // Aufruf, berechnet und ersetzt 'rolle' in der Kopie, die die
+    // Rollenschranken innerhalb der Funktion (Backup-Reiter, Aktionen,
+    // Stummschalten, Miniserver-Verwaltung) UND Layout::head()/Meldungen::
+    // rendern() (beide werden innerhalb mit demselben $user aufgerufen)
+    // auswerten - auf einer Standort-Detailseite ist die "wirksame Rolle
+    // fuer diesen Standort" die richtige Kennzahl fuer die Kopfzeile.
     $userAmStandort = $user;
     $userAmStandort['rolle'] = FM\Rollen::rolleAmStandort($user, $siteId, $pdo);
 
+    // Passwort Tresor im neuen Tab: nackte Seite ohne Kopf und Menue.
     $tresorSichtbar = FM\Ui\VaultApi::reiterSichtbar($pdo, $user, $siteId, $stufeSeite);
     if ($tab === 'tresor' && $tresorSichtbar && isset($_GET['fenster']) && $_GET['fenster'] === '1') {
         site_tresor_fenster_rendern(
@@ -1272,11 +1750,15 @@ if (!defined('FM_UI_TESTMODUS')) {
 
     require_once __DIR__ . '/../lib/AlarmRegel.php';
     $daten['alarm_vorgaben'] = FM\AlarmRegel::vorgaben($pdo, $siteId, $daten['einstellungen']['config']);
-
+    // Anzahlen fuer die Folgenliste der Loeschabfrage (Vorlage E).
     $daten['ms_folgen'] = FM\Ui\Loeschfolgen::miniserver($pdo, $siteId);
-
+    // Reiter Backups: versiegelte Backups laden ueber das Masterpasswort
+    // (Spec 2026-10-21-backup-tresor, 5), ohne Tresor entsteht keins.
     $daten['tresor_da'] = FM\Vault::oeffentlich($pdo, $siteId) !== null;
-
+    // Gateways des Standorts (Spec 2026-10-06-mehrere-geraete, Variante B)
+    // und je Miniserver sein Gateway. Fernwartung nur auf der Seite des
+    // Gateways (Nutzerwunsch 2026-10-07).
+    // Standortzeile (nur last_seen) und Meldungsschwere stehen schon in $daten.
     $daten['gateways'] = FM\Ui\Gateways::zeilen($pdo, $siteId, $now, FM\Ui\Gateways::vorab(
         $pdo, array($daten['site']), array($siteId => $daten['schwere_je_msno'])
     )[$siteId]);

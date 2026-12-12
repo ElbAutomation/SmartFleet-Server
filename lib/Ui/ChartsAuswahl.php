@@ -1,9 +1,7 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Container und Texte fuer die Auswahl der Chart-Werte. Aufbau und Logik
+// liegen in ui/assets/charts-auswahl.js; hier nur das, was der Server weiss:
+// Standort, Miniserver, CSRF-Token, Recht und die uebersetzten Texte.
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -26,13 +24,32 @@ final class ChartsAuswahl
         'wert_angefordert_hinweis', 'wert_nicht_lesbar',
         'werte_aktualisieren', 'werte_aktualisieren_hinweis', 'werte_aktualisieren_ok', 'werte_aktualisieren_grenze',
         'fehler_chart_grenze', 'fehler_chart_anforderungen_grenze', 'fehler_unbekannt', 'fehler_berechtigung',
-
+        // csrf und methode kommen nicht aus ChartsApi, sondern von der
+        // HTTP-Verkabelung (ui/charts-auswahl.php, 403/405) - ohne Text
+        // zeigte das Skript dafuer "Ungueltige Eingabe".
+        // fehler_antwort erzeugt kein Endpunkt: Es ist der Fall "gar keine
+        // auswertbare Antwort" (Netzfehler oder HTML-Fehlerseite), den nur
+        // das Skript sieht.
         'fehler_lizenz', 'fehler_sitzung', 'fehler_csrf', 'fehler_methode', 'fehler_antwort',
         'fehler_ungueltig', 'fehler_gesperrt', 'grenzen_titel', 'grenze_max', 'grenze_detail', 'grenze_stunden',
         'grenze_vorgabe', 'grenze_speichern', 'grenzen_gespeichert', 'grenze_voll_hinweis', 'meldung_schliessen',
         'baustein_aufklappen', 'spalte_msno', 'filter_msno', 'msno_kurz',
     );
 
+    /**
+     * Spalten der Tabelle: Schluessel = der von ChartKatalog::SORT erwartete
+     * Name (der Server sortiert, nicht der Browser), Wert = Sprachschluessel,
+     * CSS-Klasse und ob die Spalte sortierbar ist.
+     *
+     * "ausgang" und "wert" sind seit der Baumansicht (Nutzerwunsch
+     * 2026-09-22) Kindspalten - nur in den aufgeklappten Ausgangs-Zeilen
+     * eines Bausteins befuellt, nicht in dessen Hauptzeile. Ein Baustein
+     * kann mehrere Ausgaenge mit unterschiedlichem Wert tragen, "nach Wert
+     * sortieren" haette auf der Bausteinzeile keine eindeutige Bedeutung
+     * mehr - die Koepfe bleiben deshalb stehen (die Kindzeilen zeigen
+     * weiterhin Ausgang und Wert), sind aber nicht mehr anklickbar
+     * (ChartKatalog::SORT kennt beide Schluessel nicht mehr).
+     */
     const SPALTEN = array(
         array('aktiv', 'chart.spalte_aktiv', 'fm-col-aktiv', true),
         array('bezeichnung', 'chart.spalte_bezeichnung', 'fm-col-bezeichnung', true),
@@ -44,6 +61,13 @@ final class ChartsAuswahl
         array('wert', 'chart.spalte_wert', '', false),
     );
 
+    /**
+     * $msno null = ALLE Miniserver des Standorts (Reiter "Systemwerte" auf
+     * site.php, Nutzerwunsch 2026-09-22) statt eines einzelnen
+     * (miniserver.php) - data-msno bleibt dann leer und data-msno-alle="1"
+     * signalisiert charts-auswahl.js den Wechsel: eine eigene Spalte "MS
+     * No." (vor Bezeichnung) und ein eigener MS-No.-Filter kommen dazu.
+     */
     public static function rendern(string $siteId, ?int $msno, string $csrf, bool $darfAendern, bool $istInhaber = false): string
     {
         $alleMs = $msno === null;
@@ -64,14 +88,26 @@ final class ChartsAuswahl
             . ' data-csrf="' . Layout::esc($csrf) . '"'
             . ' data-edit="' . ($darfAendern ? '1' : '0') . '"'
             . ' data-inhaber="' . ($istInhaber ? '1' : '0') . '"'
-
+            // Die Symbole des Anfordern-Knopfes kommen fertig vom Server, das
+            // Skript muss kein zweites Icon-System mitbringen. Vor der
+            // Anforderung dasselbe Zeichen wie der Filter-Zuruecksetzen-
+            // Knopf (Layout::iconZuruecksetzen()), nur vertikal gespiegelt
+            // (fm.css .fm-icon-gespiegelt) - Nutzerkorrektur 2026-09-22:
+            // dasselbe Symbol wie beim Filter, seit 2026-10-18 gezeichnet
+            // statt des Zeichens &#8634;. Waehrend die Anforderung laeuft, eine
+            // gezeichnete Sanduhr (iconSanduhr()).
             . ' data-icon-anfordern="' . Layout::esc(Layout::iconZuruecksetzen()) . '"'
             . ' data-icon-warten="' . Layout::esc(Layout::iconSanduhr()) . '"'
             . ' data-texte="' . Layout::esc($json === false ? '{}' : $json) . '">' . "\n";
-
+        // Nutzerwunsch 2026-09-22: Meldungen (Fehler wie "keine auswertbare
+        // Antwort") stehen ganz oben, noch vor dem Einleitungstext - nicht
+        // erst darunter, wo ein Fehler leicht uebersehen wird.
         $html .= '<div class="fm-charts-meldung" data-ch="meldung"></div>' . "\n";
         $html .= '<p class="fm-charts-hinweis" data-ch="hilfe"></p>' . "\n";
 
+        // Kein Katalog: der Grund (kein_projekt/bauen_laeuft/projekt_parse/
+        // zuordnung, vom Skript eingesetzt) und, mit Recht, der Knopf zum
+        // Neu-Einlesen. Welcher Text gilt, weiss erst die Antwort von "suche".
         $html .= '<div data-ch="leer" hidden>' . "\n";
         $html .= '<p class="fm-charts-hinweis" data-ch="leer-text"></p>' . "\n";
         if ($darfAendern) {
@@ -80,12 +116,21 @@ final class ChartsAuswahl
         $html .= '</div>' . "\n";
 
         $html .= '<div data-ch="inhalt" hidden>' . "\n";
-
+        // Filter wie im Reiter Backup (Backups::rendern()), aber mit
+        // data-ch-filter statt data-filter: gefiltert, gesucht und sortiert
+        // wird serverseitig (die Tabelle zeigt nur einen Ausschnitt), die
+        // generische Logik in fm.js darf hier nichts binden. Die Optionen
+        // von Raum/Kategorie/Typ fuellt das Skript nach dem Abruf von
+        // "optionen".
         $html .= '<div class="fm-filter-block">' . "\n";
         $html .= '<div class="fm-form-row fm-filter-zeile">' . "\n";
         $alle = \FM\Lang::t('common.alle');
         $ch   = 'data-ch-filter';
-
+        // MS-No.-Filter (Nutzerwunsch 2026-09-22): nur in der site-weiten
+        // Ansicht - miniserver.php kennt seinen Miniserver schon. Optionen
+        // (Nummer -> Anzeigename) fuellt das Skript nach dem Abruf von
+        // "optionen" (msno/msno_namen), dasselbe Muster wie der Typ-Filter
+        // (typ_namen).
         if ($alleMs) {
             $html .= Meldungen::filterAuswahl('msno', \FM\Lang::t('chart.filter_msno'), array(), $alle, $ch);
         }
@@ -98,7 +143,11 @@ final class ChartsAuswahl
         $html .= Meldungen::filterAuswahl('aktiv', \FM\Lang::t('chart.filter_status'), array(
             'ja' => \FM\Lang::t('chart.aktiv_ja'), 'nein' => \FM\Lang::t('chart.aktiv_nein'),
         ), $alle, $ch);
-
+        // Wert-Filter und Zuruecksetzen-Knopf zusammen in einem eigenen
+        // Flex-Element (Nutzerwunsch 2026-09-22): reicht die Zeile nicht
+        // mehr fuer alle Filter, sprang bisher nur der kleine Knopf allein
+        // in eine zweite Zeile - jetzt springen beide gemeinsam, nie der
+        // Knopf fuer sich.
         $html .= '<span class="fm-filter-wert-reset">' . "\n";
         $html .= Meldungen::filterAuswahl('wert', \FM\Lang::t('chart.filter_wert'), array(
             'ja' => \FM\Lang::t('chart.wert_ja'), 'nein' => \FM\Lang::t('chart.wert_nein'),
@@ -115,10 +164,22 @@ final class ChartsAuswahl
         $html .= '</div>' . "\n";
         $html .= '</div>' . "\n";
 
+        // Nutzerwunsch 2026-09-22: kein "Aenderungen speichern"-Knopf mehr -
+        // jede Aktivierung/Deaktivierung geht sofort raus (charts-auswahl.js,
+        // speichernAuto()). Der Zaehler bleibt als reine Anzeige.
         $html .= '<div class="fm-charts-werkzeug">' . "\n";
         $html .= '<div class="fm-charts-werkzeug-links"><span class="fm-charts-zaehler" data-ch="zaehler"></span></div>' . "\n";
         if ($darfAendern) {
-
+            // Nutzerkorrektur 2026-09-22: "Alle abwaehlen" wirkt nur noch
+            // auf die sichtbaren (gefilterten) Zeilen, nicht mehr auf die
+            // gesamte Auswahl - daher der Hinweis als Tooltip direkt am
+            // Knopf, nicht erst in der Bestaetigung. "Aktualisieren" an
+            // dieser Stelle bedeutet jetzt "Werte aktualisieren" (fordert
+            // die sichtbaren Zeilen mit bekanntem Wert erneut an) statt
+            // die Projektdatei neu einzulesen - dieser schwerere Vorgang
+            // bleibt dem Knopf im leeren Zustand vorbehalten (kein_projekt
+            // usw., siehe oben), wo es keine Werte gibt, die man
+            // aktualisieren koennte.
             $html .= '<div class="fm-charts-werkzeug-rechts">'
                 . '<button type="button" class="fm-btn fm-btn-sekundaer" data-ch="abwaehlen" '
                 . 'title="' . $t('chart.abwaehlen_hinweis') . '">' . $t('chart.abwaehlen') . '</button>'
@@ -128,6 +189,12 @@ final class ChartsAuswahl
         }
         $html .= '</div>' . "\n";
 
+        // data-nosort haelt initSortableTables() (fm.js) von dieser Tabelle
+        // fern - sortiert wird serverseitig ueber alle Zeilen, nicht im
+        // Browser ueber die geladenen 300. data-sortable steht trotzdem hier:
+        // daran haengt allein das Pfeil-CSS, das sonst nur fm.js setzt.
+        // Nicht sortierbare Koepfe (Ausgang, Wert - Kindspalten seit der
+        // Baumansicht) bleiben schlichte <th>, ohne diese Attribute.
         $kopf = function (array $spalte) use ($t): string {
             if (!$spalte[3]) {
                 return '<th' . ($spalte[2] !== '' ? ' class="' . $spalte[2] . '"' : '') . '>' . $t($spalte[1]) . '</th>';
@@ -136,30 +203,45 @@ final class ChartsAuswahl
                 . ' data-ch-sort="' . $spalte[0] . '" data-sortable data-nosort>' . $t($spalte[1]) . '</th>';
         };
         $html .= '<div class="fm-tabelle-wrap"><table class="fm-table" id="systemwerte-tabelle"><thead><tr>';
-
+        // MS No. (Nutzerwunsch 2026-09-22): nur in der site-weiten Ansicht,
+        // als erste Spalte, vor allen anderen - miniserver.php zeigt sie
+        // gar nicht erst (dort ist ohnehin nur ein Miniserver zu sehen).
+        // Sortierbar wie die uebrigen Bausteinspalten (ChartKatalog::SORT
+        // kennt 'msno').
         if ($alleMs) {
             $html .= $kopf(array('msno', 'chart.spalte_msno', 'fm-col-msno', true));
         }
         foreach (self::SPALTEN as $spalte) {
             $html .= $kopf($spalte);
-
+            // Eigene, titellose Spalte fuer den Aufklapp-Pfeil des
+            // Baustein-Baums, direkt nach "Aktiv" (Nutzerkorrektur
+            // 2026-09-22: der Pfeil sass zuvor mit im Bezeichnungstext und
+            // verschob dessen Ausrichtung gegenueber den anderen Zeilen -
+            // charts-auswahl.js fuellt sie nur in der Bausteinzeile, sonst
+            // bleibt sie leer). Kein data-ch-sort: eine leere Spalte ohne
+            // Titel ist nichts, wonach sich sortieren liesse.
             if ($spalte[0] === 'aktiv') {
                 $html .= '<th class="fm-devicebaum-pfeil"></th>';
             }
         }
         $html .= '</tr></thead><tbody></tbody></table></div>' . "\n";
-
+        // Blaettern: die ersten 300 Zeilen kommen mit der Suche, je Klick
+        // 100 weitere. Wer mehr sehen will, soll filtern statt laden - der
+        // Hinweis steht deshalb direkt beim Knopf.
         $html .= '<div class="fm-charts-mehr" data-ch="mehr" hidden>'
             . '<p class="fm-charts-hinweis" data-ch="anzeige"></p>'
             . '<button type="button" class="fm-btn fm-btn-sekundaer" data-ch="mehr-laden">' . $t('chart.mehr_laden') . '</button>'
             . '<p class="fm-charts-hinweis" data-ch="enger" hidden>' . $t('chart.filter_enger') . '</p>'
             . '</div>' . "\n";
         $html .= '</div>' . "\n";
-
+        // Zusatzblock (Grenzen des Standorts, "nicht mehr im Katalog")
+        // AUSSERHALB von data-ch="inhalt": liegt keine Projektdatei vor oder
+        // laeuft der Bau noch, ist die Tabelle ausgeblendet - der Inhaber
+        // kaeme sonst an die Grenzen seines Standorts nicht mehr heran.
         $html .= '<div data-ch="extra"></div>' . "\n";
 
         if ($darfAendern) {
-
+            // Bestaetigungen ohne Datenverlust: Vorlage E in Gelb.
             $fehler = Popup::meldung(' data-ch="popup-fehler"');
             $html .= Popup::loeschabfrage('fm-charts-abwaehlen-modal', array(
                 'titel' => \FM\Lang::t('chart.abwaehlen'),

@@ -1,8 +1,4 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -15,13 +11,27 @@ use FM\Rollen;
 use FM\Store;
 use PDO;
 
+/**
+ * Entscheidungen hinter ui/fernwartung-api.php (Popup "Fernwartung").
+ *
+ * Aktionen: zustand, challenge, oeffnen, schliessen; beim Gateway dazu
+ * aufruf und ergebnisse (Spec 2026-10-11-esp32-p4b-fernwartung). Kein header()/exit -
+ * die HTTP-Verkabelung liegt im Endpunkt, damit sich das hier ohne Server
+ * pruefen laesst (dasselbe Muster wie AlarmApi).
+ *
+ * Rolle Administrator am Standort fuer ALLES, auch den Zustand: er traegt die
+ * Adresse der offenen Fernwartung, und die ist ein Zugang.
+ */
 final class FernwartungApi
 {
-
+    /**
+     * @return array ['ok'=>bool,'code'=>string,'data'=>array]
+     */
     public static function entscheiden(PDO $pdo, array $chk, array $wer, string $siteId, string $aktion, array $daten, int $now, int $msno = 0,
                                        array $cfg = array()): array
     {
-
+        // $msno: das Gateway, dessen Tunnel gemeint ist (mehrere Gateways je
+        // Standort); 0 ist das erste.
         $nein = function (string $code): array {
             return array('ok' => false, 'code' => $code, 'data' => array());
         };
@@ -35,6 +45,9 @@ final class FernwartungApi
             return $nein('unbekannt');
         }
 
+        // Gateway (ESP32): Fernwartungssitzung per JSON-RPC statt Tunnel
+        // (Spec 2026-10-11-esp32-p4b-fernwartung). Das Geraet entscheidet
+        // ueber Auftragstyp, Audit und die zusaetzlichen Aktionen.
         require_once __DIR__ . '/../Nummern.php';
         require_once __DIR__ . '/../Rpc.php';
         $geraet = \FM\Nummern::geraetZuMsno($pdo, $siteId, $msno);
@@ -56,14 +69,14 @@ final class FernwartungApi
             if (!$gateway) {
                 return $nein('ungueltig');
             }
-
+            // Jeder Befehl aus der Seite des Gateways in die Spur (Spec 15.4), Abrufe nicht
             $wp = isset($daten['params']) && is_array($daten['params']) ? $daten['params'] : array();
             if ($aktion === 'aufruf' && isset($daten['methode']) && $daten['methode'] === 'web' && isset($wp['m']) && $wp['m'] === 'POST') {
                 $auditAktion = 'rpc_web';
                 $auditDetail = isset($wp['pfad']) && is_string($wp['pfad']) ? mb_substr($wp['pfad'], 0, 40, 'UTF-8') : '';
             }
         } elseif ($aktion === 'paket_start' || $aktion === 'paket_stueck') {
-
+            // Firmwarepaket fuer das Gateway (Spec 16.3); der Start kommt in die Spur
             if (!$gateway) {
                 return $nein('ungueltig');
             }
@@ -78,6 +91,8 @@ final class FernwartungApi
             $auditAktion = 'aktion_' . $typ;
         }
 
+        // Audit VOR der Rollenpruefung, wie action_ausfuehren(): ein Versuch
+        // mit zu kleiner Rolle ist ein realer Vorgang und gehoert in die Spur.
         if ($auditAktion !== null) {
             Audit::log($pdo, $wer, $auditAktion, $siteId, $auditDetail, $now);
         }
@@ -86,14 +101,14 @@ final class FernwartungApi
         }
 
         if ($aktion === 'zustand') {
-
+            // Aus dem Tab der Sitzung: das Geraet fragt im Sekundentakt nach (Spec 15.4)
             if ($gateway && !empty($daten['zuschauer'])) {
                 Rpc::zuschauen($pdo, $siteId, $g, $now);
             }
             return array('ok' => true, 'code' => '', 'data' => $gateway
                 ? Rpc::zustand($pdo, $siteId, $g, $now) : Fernwartung::zustand($pdo, $siteId, $now, $msno));
         }
-
+        // Nach net.set (Spec 14): Ergebnis der Probezeit aus den Meldungen.
         if ($aktion === 'netzstand') {
             $seit = isset($daten['seit']) && is_int($daten['seit']) ? $daten['seit'] : $now;
             return array('ok' => true, 'code' => '', 'data' => array('ergebnis' => Rpc::netzstand($pdo, $siteId, $seit), 'jetzt' => $now));
@@ -106,6 +121,8 @@ final class FernwartungApi
             ));
         }
 
+        // Ein deaktivierter Standort nimmt keine Verbindung an (Nutzerwunsch
+        // 2026-09-06) - weder Nonce noch Auftrag.
         if ($site['state'] !== 'active') {
             return $nein('deaktiviert');
         }

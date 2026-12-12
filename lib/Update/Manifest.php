@@ -1,9 +1,11 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Manifest eines Pakets und Versionsliste des Download-Servers pruefen
+// (Spec 2026-09-28-server-updates, Abschnitte 4 und 5).
+//
+// Alles, was hier nicht besteht, gilt als nicht signiert: Ein unsicherer Pfad
+// in einem sonst gueltigen Manifest verwirft das GANZE Manifest, nicht nur den
+// Eintrag - ein Paket, das config.php oder fmdata/ anfassen will, ist kaputt
+// oder boeswillig, und beides wird nicht zur Haelfte eingespielt.
 declare(strict_types=1);
 
 namespace FM\Update;
@@ -74,6 +76,7 @@ final class Manifest
         return $out;
     }
 
+    /** Relativ, ohne ".."/"."/leere Teile, nie config.php, fmdata/, das Manifest oder das Wartungsflag. */
     public static function pfadSicher(string $p): bool
     {
         if ($p === '' || strlen($p) > 255 || $p[0] === '/' || preg_match('#^[A-Za-z0-9._/@+-]+$#', $p) !== 1) {

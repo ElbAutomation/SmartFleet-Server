@@ -1,9 +1,15 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Projekt-Download: liefert den aktuellen Loxone-Programmstand eines
+// Miniservers aus, nur nach gueltiger Sitzung und nur wenn der Standort das
+// angeforderte Miniserver-Paar wirklich in fm_ms_projekt fuehrt. Dasselbe
+// Sicherheitsmuster wie download.php (Sitzung zuerst, Rolle danach, Audit
+// vor der Auslieferung) - siehe dortigen Klassenkommentar fuer die
+// Begruendung der Reihenfolge.
+//
+// Rollenschranke: mindestens administrator, eine Stufe strenger als der
+// Backup-Download (betrachter_backup) - ein Loxone-Projekt laesst sich ohne
+// Umweg ueber ein ZIP direkt in Loxone Config oeffnen (Spec-Entscheidung
+// 2026-09-11).
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
@@ -18,6 +24,15 @@ foreach (array('Config', 'Db', 'Auth', 'Session', 'Audit', 'BackupStore', 'Rolle
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
 
+/**
+ * Ein einzelnes Namensteil (Standort oder Miniserver) fuer den Dateinamen
+ * bereinigen. Ohne diese Bereinigung waere ein Name mit
+ * Anfuehrungszeichen/Semikolon/Zeilenumbruch ein Weg, den Content-
+ * Disposition-Header zu verwirren. Leerzeichen werden durch Unterstriche
+ * ersetzt (Nutzerwunsch 2026-09-13: "Max Mustermann" ->
+ * "Max_Mustermann") - ein Dateiname mit Leerzeichen wird von manchen
+ * Programmen sonst in Teile zerlegt geoeffnet.
+ */
 function projekt_download_teil_bereinigen(string $s, string $fallback): string
 {
     $ohneKritisch = str_replace(array("\r", "\n", '"', ';', '\\', '/'), '', $s);
@@ -32,6 +47,16 @@ function projekt_download_teil_bereinigen(string $s, string $fallback): string
     return str_replace(' ', '_', $sauber);
 }
 
+/**
+ * Baut einen sprechenden Dateinamen aus Standort, Miniservernummer,
+ * Miniservername und Zeitpunkt (Nutzerwunsch 2026-09-13: "es fehlt der
+ * Miniserver Name und die Nummer" - bei mehreren Miniservern eines
+ * Standorts war sonst nicht erkennbar, welcher gemeint ist) - dieselbe
+ * Bereinigung wie download.php's download_dateiname() (eigene Kopie
+ * statt eines gemeinsamen Ortes: zwei kurze, unabhaengig lesbare
+ * Funktionen statt einer geteilten Abhaengigkeit zwischen zwei
+ * sicherheitskritischen Downloadendpunkten).
+ */
 function projekt_download_dateiname(string $standort, int $msno, string $msName, int $ts): string
 {
     $standortSauber = projekt_download_teil_bereinigen($standort, 'standort');
@@ -39,6 +64,7 @@ function projekt_download_dateiname(string $standort, int $msno, string $msName,
     return $standortSauber . '_' . $msno . '_' . $msNameSauber . '_' . gmdate('Ymd-His', $ts) . '.Loxone';
 }
 
+/** ASCII-Rueckfallebene fuer Content-Disposition - siehe download.php's download_dateiname_ascii(). */
 function projekt_download_dateiname_ascii(string $name): string
 {
     $ersatz = array(
@@ -59,11 +85,24 @@ function projekt_download_dateiname_ascii(string $name): string
     return $t;
 }
 
+/**
+ * Inhalt der .sha256-Datei - dasselbe Format wie download.php's
+ * download_pruefsummeDatei() (Hash, zwei Leerzeichen, Dateiname), lieber
+ * eine eigene Kopie als eine geteilte Abhaengigkeit zwischen den beiden
+ * sicherheitskritischen Downloadendpunkten (dasselbe Argument wie bei den
+ * anderen Funktionen dieser Datei).
+ */
 function projekt_download_pruefsummeDatei(string $sha256, string $dateiname): string
 {
     return $sha256 . '  ' . $dateiname . "\n";
 }
 
+/**
+ * $pruefsumme (Nutzerwunsch 2026-09-13: "auch der sha256 soll herunterladbar
+ * sein, wie bei den Backups") unterscheidet nur den Audit-Eintrag und ob
+ * eine Rueckmeldung ueberhaupt Sinn ergibt - dieselbe "unbekannt"-Regel
+ * gilt fuer beide Faelle, siehe download.php's download_entscheiden().
+ */
 function projekt_download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, array $wer, string $siteId, int $msno, int $now, bool $pruefsumme = false, ?string $k = null): array
 {
     $leer = array('ok' => false, 'code' => '', 'pfad' => '', 'size' => 0, 'name' => '', 'dateiname' => '', 'sha256' => '',
@@ -90,9 +129,14 @@ function projekt_download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, 
         return $leer;
     }
 
+    // dateiname: siehe BackupStore::pfadProjekt()-Kommentar - eine Zeile
+    // von vor der Zufallsnamen-Umstellung (2026-09-13) hat hier NULL, dann
+    // gilt der alte feste Name.
     $name = isset($row['dateiname']) && $row['dateiname'] !== null && $row['dateiname'] !== ''
         ? (string)$row['dateiname'] : $bs->pfadProjekt($siteId, $msno);
-
+    // Verschluesselt abgelegt (Spec 2026-10-20, Abschnitt 8): herunterladbar
+    // nur, wenn sie fuer den Tresor versiegelt ist - ohne Tresor wird sie
+    // nach der Auswertung geloescht und ist bis dahin fuer niemanden lesbar.
     $l = FM\ProjektAblage::lesepfad($bs, $siteId, $msno, $row);
     $verschluesselt = $l['zustand'] === 'offen' || $l['zustand'] === 'versiegelt';
     $versiegelt = isset($row['schluessel_tresor']) && $row['schluessel_tresor'] !== null && $row['schluessel_tresor'] !== '';
@@ -109,6 +153,9 @@ function projekt_download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, 
 
     FM\Audit::log($pdo, $wer, $pruefsumme ? 'download_projekt_pruefsumme' : 'download_projekt', $siteId, $name, $now);
 
+    // Den Dateischluessel gibt der Browser frei, nachdem er den Tresor mit
+    // dem Masterpasswort geoeffnet hat - das Masterpasswort selbst kommt nie
+    // hier an. Die Pruefsumme braucht ihn nicht, sie steht in der Datenbank.
     if ($verschluesselt && !$pruefsumme) {
         if ($k === null) {
             $leer['code'] = 'schluessel';
@@ -147,6 +194,9 @@ if (!defined('FM_PROJEKT_DOWNLOAD_TESTMODUS')) {
         exit;
     }
 
+    // Verschluesselte Projektdatei: POST mit CSRF und dem vom Browser
+    // freigegebenen Dateischluessel k (nie in der URL); Altbestand und
+    // Pruefsumme weiter per GET.
     $post = isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST';
     $ein = $post ? $_POST : $_GET;
     $k = null;
@@ -160,7 +210,10 @@ if (!defined('FM_PROJEKT_DOWNLOAD_TESTMODUS')) {
     }
     $siteId = isset($ein['site']) ? (string)$ein['site'] : '';
     $msno   = isset($ein['msno']) && is_numeric($ein['msno']) ? (int)$ein['msno'] : -1;
-
+    // Nutzerwunsch 2026-09-13: eine .sha256-Datei anbieten, wie bei den
+    // Backups (download.php) - sha256=1 bleibt derselbe Endpunkt, dieselbe
+    // Sitzungs-/Rollenpruefung, nur die Auslieferung am Ende unterscheidet
+    // sich.
     $pruefsumme = isset($ein['sha256']) && $ein['sha256'] === '1';
 
     $user = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$chk['user_id']), $pdo);
@@ -187,13 +240,18 @@ if (!defined('FM_PROJEKT_DOWNLOAD_TESTMODUS')) {
         } elseif ($ergebnis['code'] === 'berechtigung') {
             $code = 403;
         } elseif ($ergebnis['code'] === 'schluessel' || $ergebnis['code'] === 'schluessel_falsch') {
-
+            // Das Popup liest den Code und meldet "Masterpasswort pruefen".
             $code = 409;
         }
         http_response_code($code);
         exit;
     }
 
+    // Die Pruefsumme ist eine einzelne kurze Zeile - keine der Vorkehrungen
+    // fuer die (potenziell grosse) .Loxone-Datei weiter unten ist hier
+    // noetig (Pufferung, Streaming in 64-KB-Haeppchen). Eigener, kurzer Pfad
+    // statt ihn in die Dateiauslieferung zu verschachteln - dasselbe Muster
+    // wie download.php.
     if ($pruefsumme) {
         $inhalt = projekt_download_pruefsummeDatei($ergebnis['sha256'], $ergebnis['dateiname']);
         header('Content-Type: text/plain; charset=UTF-8');
@@ -219,7 +277,8 @@ if (!defined('FM_PROJEKT_DOWNLOAD_TESTMODUS')) {
     if ($groesse !== false) {
         header('Content-Length: ' . (string)$groesse);
     }
-
+    // filename= als ASCII-Rueckfallebene, filename*=UTF-8''<prozentkodiert>
+    // fuer Standortnamen mit Umlauten - dasselbe Muster wie download.php.
     $dateinameAscii = projekt_download_dateiname_ascii($ergebnis['dateiname']);
     header('Content-Disposition: attachment; filename="' . $dateinameAscii . '"'
         . "; filename*=UTF-8''" . rawurlencode($ergebnis['dateiname']));
@@ -227,7 +286,9 @@ if (!defined('FM_PROJEKT_DOWNLOAD_TESTMODUS')) {
     header('X-Content-Type-Options: nosniff');
 
     if ($ergebnis['verschluesselt']) {
-
+        // Entschluesselt im Datenstrom, Segment fuer Segment; das erste ist
+        // oben schon geprueft, eine spaetere Manipulation bricht die
+        // Ausgabe ab, bevor das betroffene Segment herausgeht.
         FM\Chiffrat::ausgeben($ergebnis['pfad'], $ergebnis['k']);
         exit;
     }

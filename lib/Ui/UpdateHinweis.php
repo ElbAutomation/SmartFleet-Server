@@ -1,9 +1,8 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Hinweis "SmartFleet X ist verfuegbar" oben auf jeder Seite, nur fuer
+// Inhaber, bis die Version installiert ist (Spec 2026-09-28-server-updates,
+// Abschnitt 7). Schliessen gilt je Version (Cookie fm_upd_weg, gesetzt von
+// fm.js). Liest nur den Cache der Versionsliste - kein Netz, keine Signatur.
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -16,7 +15,7 @@ require_once __DIR__ . '/../Meta.php';
 
 final class UpdateHinweis
 {
-
+    /** $rolle aus der schon geladenen Nutzerzeile; null liest sie nach. */
     public static function html(PDO $pdo, int $userId, string $cookie, ?string $rolle = null): string
     {
         if ($rolle === null) {

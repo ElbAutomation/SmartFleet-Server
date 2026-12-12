@@ -1,9 +1,21 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Alarmmanagement: Standortpruefungen und Stummschaltung.
+//
+// Die drei Gruende der alten Alarmmail (Subsystem 6), die weder Verbindung
+// noch Systemwert sind - Backup veraltet, LoxBerry-Platte voll, Zertifikat
+// laeuft ab -, schreibt der Server als Meldungen in den Systemstatus
+// (fm_event). Eine Systemstatus-Regel erfasst sie dann wie jede andere
+// Meldung (Spec 5.1, Schritt 1). Laeuft auch ohne Lizenz "alarme": die
+// Meldungen gehoeren zum Systemstatus, den jeder sieht.
+//
+// Die Texte sind fest und ohne veraenderliche Zahlen, wie die Meldungen aus
+// Metrics und Storage: dieselbe Meldung landet so im selben Stundeneimer von
+// fm_event und wird gezaehlt, statt jede Minute eine neue Zeile zu erzeugen -
+// und der Alarmlauf erkennt sie als DIESELBE Meldung (Schluessel aus
+// src|msno|msg).
+//
+// Die Schwellen STALE_S und BACKUP_WARN_S werden von Ui\Fleet bezogen, nicht
+// kopiert - sonst meldete der Alarm etwas anderes, als die Uebersicht zeigt.
 declare(strict_types=1);
 
 namespace FM;
@@ -30,16 +42,24 @@ final class AlarmPruefung
     const ZERT_WARN_S  = 30 * 86400;
     const ZERT_ERROR_S = 7 * 86400;
 
+    /** Das Zertifikat wird hoechstens einmal je Standort und Stunde gelesen. */
     const ZERT_CHECK_INTERVAL_S = 3600;
 
     const SRC_BACKUP = 'alarm_backup';
     const SRC_PLATTE = 'alarm_platte';
     const SRC_ZERT   = 'alarm_zert';
 
+    /**
+     * Prueft alle aktiven Standorte und legt bei Bedarf Meldungen ab.
+     * Backup nur fuer Standorte, die schon einmal gepollt haben (dieselbe
+     * Rangfolge wie bisher: ein nie gepollter Standort ist ein unbekannter
+     * Zustand); Platte nur mit Messwert; Zertifikat unabhaengig vom Poll.
+     */
     public static function laufen(PDO $pdo, int $now, ?array $fleetRows = null, array $cfg = array()): void
     {
         $rows = $fleetRows !== null ? $fleetRows : \FM\Ui\Fleet::rows($pdo, $now);
-
+        // Plattenwerte und gemerkte Zertifikatsablaeufe aller Standorte mit
+        // je einer Abfrage statt dreier je Standort (Serveroptimierung M12).
         $siteIds = array();
         foreach ($rows as $row) {
             if (isset($row['id'])) {
@@ -54,7 +74,8 @@ final class AlarmPruefung
             $zertKeys[] = $checkKey;
         }
         $zertMeta = Meta::viele($pdo, $zertKeys);
-
+        // Loxone-Firmware (Spec 2026-10-30-loxone-firmware-hinweis): die
+        // Miniserver aller Standorte mit einer Abfrage.
         $fwStand = LoxoneFirmware::stand($pdo, $cfg);
         $fwJeSite = $fwStand !== null ? self::firmwareJeSite($pdo, $siteIds) : array();
 
@@ -94,7 +115,8 @@ final class AlarmPruefung
                     continue;
                 }
                 list($code, $args) = LoxoneFirmware::meldung($stufe, $fwStand);
-
+                // Gespeichert die deutsche Fassung (stabiler Schluessel je
+                // Release), angezeigt ueber den Code in der Sprache des Lesers.
                 $msg = (string)Lang::mitSprache('de', function () use ($code, $args) {
                     return Meldungstext::text($code, $args, '');
                 });
@@ -105,6 +127,11 @@ final class AlarmPruefung
         }
     }
 
+    /**
+     * Text einer Standortpruefung in der AKTUELLEN Sprache, oder null fuer
+     * eine andere Quelle. Eine Quelle, ein Level, ein Text: Schluessel und
+     * Zahl haengen nur an Quelle und Level, nie am Messwert.
+     */
     private static function text(string $src, string $sev): ?string
     {
         switch ($src) {
@@ -118,15 +145,27 @@ final class AlarmPruefung
         return null;
     }
 
+    /**
+     * Gespeichert wird immer die deutsche Fassung - der Meldungsschluessel
+     * (sev|src|msno|msg) und der Stundeneimer von fm_event muessen stabil
+     * bleiben, egal in welcher Sprache die ausloesende Anfrage lief.
+     */
     private static function gespeicherterText(string $src, string $sev): string
     {
         return (string)Lang::mitSprache('de', function () use ($src, $sev) { return self::text($src, $sev); });
     }
 
+    /**
+     * Meldungstext fuer Anzeige und Mail: eine Standortpruefung in der
+     * aktuellen Sprache, eine Meldung mit Code (FM\Meldungstext) ebenso,
+     * jede andere unveraendert.
+     *
+     * @param string|array|null $args
+     */
     public static function anzeigeText(string $src, string $sev, string $msg, ?string $detail = null,
         ?string $code = null, $args = null): string
     {
-
+        // Fernwartung: Codes des Agents, uebersetzt; die Adresse nie.
         require_once __DIR__ . '/Fernwartung.php';
         $fw = Fernwartung::anzeige($src, $msg, $detail);
         if ($fw !== null) {
@@ -139,16 +178,30 @@ final class AlarmPruefung
         return Meldungstext::text($code, $args, $msg);
     }
 
+    // Stummschalten (Spec 7.2 aus Subsystem 6, unveraendert uebernommen).
+    // Hoechstens 30 Tage - ein Stummschalten ohne Ablauf ist eines, das man
+    // vergisst, dieselbe Ueberlegung wie beim 24-Stunden-Ablauf des
+    // Notzugangs.
     const STUMM_MAX_S = 30 * 86400;
 
+    /** Schluessel in fm_site_config - die vorhandene Ablage je Standort. */
     const STUMM_KEY = 'stumm_bis';
 
+    /** Bis wann ist dieser Standort stummgeschaltet? 0 heisst: nicht. */
+    /** @param array|null $cfg schon gelesene fm_site_config des Standorts (Store::configs), sonst wird sie gelesen */
     public static function stummBis(PDO $pdo, string $siteId, ?array $cfg = null): int
     {
         $cfg = $cfg !== null ? $cfg : (new Store($pdo))->config($siteId);
         return isset($cfg[self::STUMM_KEY]) ? (int)$cfg[self::STUMM_KEY] : 0;
     }
 
+    /**
+     * Setzt oder loescht die Stummschaltung. $bis === 0 hebt sie auf.
+     * Liest die vorhandene Konfiguration und schreibt sie vollstaendig
+     * zurueck (Store::setConfig ersetzt das ganze JSON).
+     *
+     * @return int der tatsaechlich gesetzte Zeitpunkt, auf STUMM_MAX_S gedeckelt
+     */
     public static function stummSetzen(PDO $pdo, string $siteId, int $bis, int $now): int
     {
         $max = $now + self::STUMM_MAX_S;
@@ -169,6 +222,15 @@ final class AlarmPruefung
         return $bis;
     }
 
+    /**
+     * Plattenbelegung des LoxBerry-Root aus fm_metric_live
+     * (lb.<msno>.lb_disk_root_percent). Mehrere LoxBerrys am Standort (Spec
+     * 2026-10-06-mehrere-geraete): die vollste Platte zaehlt. Alle
+     * Standorte in einer Abfrage.
+     *
+     * @param list<string> $siteIds
+     * @return array<string,float> nur Standorte mit Wert
+     */
     private static function diskPercentAlle(PDO $pdo, array $siteIds): array
     {
         if ($siteIds === array()) {
@@ -188,6 +250,15 @@ final class AlarmPruefung
         return $aus;
     }
 
+    /**
+     * Sekunden bis zum Ablauf des Site-Zertifikats, oder null. Der
+     * Nachschlag in fm_site.chain geschieht hoechstens einmal je Standort
+     * und Stunde; dazwischen gilt das zuletzt gelesene Ablaufdatum aus
+     * fm_meta. Der Schluessel ist ein Hash fester Laenge, weil fm_meta.k nur
+     * VARCHAR(64) ist (siehe Subsystem 6).
+     */
+    /** @return array{0:string,1:string} fm_meta-Schluessel fuer Ablauf und letzte Pruefung */
+    /** @return array<string, array<int,string>> site_id => msno => Firmware */
     private static function firmwareJeSite(PDO $pdo, array $siteIds): array
     {
         if (!$siteIds) {
@@ -209,6 +280,7 @@ final class AlarmPruefung
         return array('alarm_zert_exp_' . $kurz, 'alarm_zert_checked_' . $kurz);
     }
 
+    /** @param array<string,string> $meta vorab gelesene Schluessel (Meta::viele), fehlende gelten als nicht gesetzt */
     private static function zertRestS(PDO $pdo, string $siteId, int $now, array $meta): ?int
     {
         list($expKey, $checkKey) = self::zertKeys($siteId);
@@ -232,6 +304,11 @@ final class AlarmPruefung
         return (int)$expCached - $now;
     }
 
+    /**
+     * Fruehestes Ablaufdatum der Blatt-Zertifikate aller Geraete des
+     * Standorts (fm_device.chain seit 063), ohne Signaturpruefung - der
+     * Standort ist so gefaehrdet wie sein am fruehesten ablaufendes Geraet.
+     */
     private static function liesZertifikatExp(PDO $pdo, string $siteId): ?int
     {
         $st = $pdo->prepare("SELECT chain FROM fm_device WHERE site_id = ? AND state = 'active'");

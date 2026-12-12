@@ -1,9 +1,8 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Die eingebauten Vertrauenswurzeln.
+//
+// DIESE DATEI WIRD VON tools/pki/fm-pki root-init ERZEUGT.
+// Nicht von Hand bearbeiten - der naechste Lauf ueberschreibt sie.
 declare(strict_types=1);
 
 namespace FM;
@@ -15,6 +14,7 @@ final class Roots
         'root:b' => 'GB8RPHDSTd_QZpSosIQVWtI1va6CwmCV2edyv_smkT4',
     );
 
+    /** @return array Kennung => roher 32-Byte-Pubkey */
     public static function all(): array
     {
         $out = array();

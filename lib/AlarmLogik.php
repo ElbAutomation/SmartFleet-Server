@@ -1,16 +1,16 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Reine Regeln des Alarmmanagements - ohne Datenbank, ohne Zeitquelle:
+// Kataloge, Bedingungspruefung und der Zustandsuebergang je Regel und Ziel.
+// Alles, was ein Request liefert, wird gegen diese Kataloge geprueft; eine
+// freie Zahl aus dem Request (Dauer, Erinnerung) gibt es nicht - dasselbe
+// Muster wie Ui\Site::stummDauer().
 declare(strict_types=1);
 
 namespace FM;
 
 final class AlarmLogik
 {
-
+    /** standort = Server-Meldungen und Verbindung Server-LoxBerry, alle = jedes Geraet einzeln. */
     const GERAETE = array('standort', 'lb', 'ms', 'alle');
     const QUELLEN = array('status', 'verbindung', 'wert');
     const OPERATOREN_WERT     = array('eq', 'ne', 'gt', 'lt', 'ge', 'le');
@@ -25,6 +25,10 @@ final class AlarmLogik
     const ERINNERN_VORGABE_S = 0;
     const RUHE_VORGABE_S     = 0;
 
+    /**
+     * Zahlvergleich. = und != werden auf 6 Nachkommastellen gerundet
+     * verglichen (Spec 3.2) - 0,1 + 0,2 ist sonst nicht 0,3.
+     */
     public static function wertErfuellt(string $op, float $wert, float $schwelle): bool
     {
         switch ($op) {
@@ -44,6 +48,7 @@ final class AlarmLogik
         return false;
     }
 
+    /** Levelvergleich info < warn < error. Unbekanntes ist nie erfuellt. */
     public static function levelErfuellt(string $op, string $level, string $schwelle): bool
     {
         if (!isset(self::LEVEL_RANG[$level], self::LEVEL_RANG[$schwelle])
@@ -53,6 +58,30 @@ final class AlarmLogik
         return self::wertErfuellt($op, (float)self::LEVEL_RANG[$level], (float)self::LEVEL_RANG[$schwelle]);
     }
 
+    /**
+     * Ein Schritt der Zustandsmaschine fuer Verbindung und Systemwert
+     * (Spec 5.2). Zustand: null oder {phase, seit, alarm_seit, gemeldet_at};
+     * seit ist der Beginn der aktuellen Phase (fuer die Mindestdauer),
+     * alarm_seit der Beginn des Alarms (fuer die Anzeige).
+     *
+     * $erfuellt === null ist "unbekannt" (Wert veraltet, Standort offline):
+     * es gibt nie eine Mail - sonst meldete ein Verbindungsausfall
+     * zusaetzlich "Temperatur erholt". Ein bestehender Alarm bleibt stehen.
+     * Eine laufende Mindestdauer (schwebend, erholend) bricht dagegen ab:
+     * sie muss an frischen Werten am Stueck beobachtet werden (Review-Befund).
+     *
+     * Zwei getrennte Einstellungen (Nutzerentscheidung 2026-09-29, Variante A):
+     * - $erinnernS: Erinnerung, solange der Alarm anhaelt (0 = nie).
+     * - $ruheS: Ruhezeit nach einer Mail, nur ohne "Erholung melden" - ein
+     *   neues Auftreten nach einer Erholung bleibt bis dahin stumm. Dafuer
+     *   bleibt nach der Erholung ein Merker stehen (Phase "erholt",
+     *   gemeldet_at = letzte Mail), der durch "schwebend" mitreist und nach
+     *   Ablauf verschwindet. Mit "Erholung melden" gibt es keinen Merker: ein
+     *   neues Auftreten meldet sofort.
+     *
+     * @return array{zustand: ?array, ereignis: ?string} ereignis ist
+     *   null, 'ausgeloest', 'erinnerung' oder 'erholt'
+     */
     public static function schritt(?array $z, ?bool $erfuellt, int $now, int $dauerS, int $erinnernS,
         bool $erholungMelden = true, int $ruheS = 0): array
     {
@@ -65,7 +94,8 @@ final class AlarmLogik
                 ? array('phase' => 'erholt', 'seit' => $now, 'alarm_seit' => null, 'gemeldet_at' => $gemeldet)
                 : null;
         };
-
+        // Zeitpunkt der letzten Mail aus einem Merker (erholt) bzw. einem
+        // davon ausgehenden "schwebend".
         $letzteMail = (($phase === 'erholt' || $phase === 'schwebend') && isset($z['gemeldet_at']) && $z['gemeldet_at'] !== null)
             ? (int)$z['gemeldet_at'] : null;
 
@@ -88,7 +118,8 @@ final class AlarmLogik
             $beginn = $phase === 'schwebend' ? (int)$z['seit'] : $now;
             if ($now - $beginn >= $dauerS) {
                 if ($sperrt($letzteMail)) {
-
+                    // Neu aufgetreten in der Sperrzeit: aktiv, aber stumm;
+                    // die Erinnerung zaehlt weiter ab der letzten Mail.
                     return array('zustand' => array('phase' => 'aktiv', 'seit' => $now, 'alarm_seit' => $now,
                         'gemeldet_at' => $letzteMail), 'ereignis' => null);
                 }
@@ -117,6 +148,7 @@ final class AlarmLogik
                 'gemeldet_at' => $z['gemeldet_at']), 'ereignis' => null);
         }
 
+        // erholend
         if ($erfuellt) {
             return array('zustand' => array('phase' => 'aktiv', 'seit' => $alarmSeit, 'alarm_seit' => $alarmSeit,
                 'gemeldet_at' => $z['gemeldet_at']), 'ereignis' => null);
@@ -127,6 +159,13 @@ final class AlarmLogik
         return array('zustand' => $z, 'ereignis' => null);
     }
 
+    /**
+     * Ein Schritt fuer eine Systemstatus-Meldung (Spec 5.3): ohne Zeile
+     * loest sie aus; mit Zeile erst wieder nach Ablauf der Erinnerungszeit
+     * (0 = nie - dann erst nach dem Quittieren, das die Zeile loescht).
+     * Ein Merker "erholt" (Miniserver-Meldung behoben, ohne "Erholung
+     * melden") haelt ein neues Auftreten bis zum Ende der Ruhezeit stumm.
+     */
     public static function meldungSchritt(?array $z, int $now, int $erinnernS, int $ruheS = 0): array
     {
         $frisch = array('zustand' => array('phase' => 'aktiv', 'seit' => $now, 'alarm_seit' => $now,

@@ -1,10 +1,19 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
+// Kleiner Autoloader fuer die mitgelieferten Fremdbibliotheken unter
+// vendor/. Kein Composer auf einem Hosting-Paket verfuegbar, also kein
+// PSR-4-Framework - nur die zwei Namensraeume, die wir tatsaechlich
+// mitliefern, fest auf ihre Verzeichnisse abgebildet.
+//
+// vendor/ liegt als Geschwister von lib/ (wie ui/, api/, schema/, icons/) -
+// GENAU EIN ".." von hier aus, nicht zwei. Frueher lag vendor/ im Arbeitsrepo
+// eine Ebene ueber server/ (server/lib/../../vendor traf dort zufaellig
+// zu), im ausgelieferten flachen Paket (lib/ direkt an der Installations-
+// wurzel) waere das EINE Ebene UEBER der Installation gelandet - ausserhalb
+// von allem, was ein Webhoster ueberhaupt freigibt. build-server.sh liefert
+// vendor/ deshalb jetzt als Geschwister von lib/ mit aus, und das Arbeitsrepo
+// haelt server/vendor/ genauso, damit hier EIN Pfad fuer beide Lagen gilt.
 spl_autoload_register(function (string $klasse): void {
     $karten = array(
         'BaconQrCode\\'  => __DIR__ . '/../vendor/bacon/bacon-qr-code/src/',

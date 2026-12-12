@@ -1,9 +1,7 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Entscheidungslogik des reiteruebergreifenden Freigabe-Popups: Rechte-,
+// Lizenz- und Audit-Pruefung, dieselbe Struktur wie FM\Ui\ChartsViewApi.
+// ui/freigabe.php ist nur die duenne HTTP-Verkabelung.
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -52,14 +50,21 @@ final class FreigabeApi
         }
 
         if ($aktion === 'alle_loeschen') {
-
+            // Optionales msno: aufgerufen von der Charts-Uebersicht EINES
+            // Miniservers loescht nur dessen Freigaben, aufgerufen von der
+            // Standort-weiten Uebersicht (kein msno) alle des Standorts.
+            // bereich: nur die Freigaben der Seite, auf der der Button steht
+            // (ChartFreigabe::BEREICHE); fehlt er, gilt 'charts' - der
+            // einzige Aufrufer bisher.
             $msnoAlle = (isset($daten['msno']) && is_int($daten['msno']) && $daten['msno'] >= 0 && $daten['msno'] <= 999)
                 ? $daten['msno'] : null;
             $bereich = isset($daten['bereich']) ? $daten['bereich'] : 'charts';
             if (!is_string($bereich) || !isset(ChartFreigabe::BEREICHE[$bereich])) {
                 return $fehl('ungueltig');
             }
-
+            // Dashboards und Systemschemata: genau die ids, die die Liste
+            // zeigt (ein Dashboard traegt immer msno 0, msno grenzt hier
+            // nichts ab).
             if ($bereich !== 'charts') {
                 $ziele = isset($daten['ziele']) ? $daten['ziele'] : null;
                 if (!is_array($ziele) || count($ziele) > 1000) {
@@ -86,7 +91,8 @@ final class FreigabeApi
 
         $msno = (isset($daten['msno']) && is_int($daten['msno']) && $daten['msno'] >= 0 && $daten['msno'] <= 999)
             ? $daten['msno'] : null;
-
+        // Die erlaubten art-Werte sind die Schluessel des Typkatalogs - EINE
+        // Liste fuer Endpunkt und Datenmodell, nicht zwei.
         $art  = isset($daten['art']) && is_string($daten['art']) && isset(ChartFreigabe::TYPEN[$daten['art']])
             ? $daten['art'] : null;
         $zielA = isset($daten['ziel_a']) && is_string($daten['ziel_a']) ? $daten['ziel_a'] : null;
@@ -96,6 +102,8 @@ final class FreigabeApi
         }
         $ziel = ChartFreigabe::ziel($art, $zielA, $zielB);
 
+        // Lizenz nur fuer art='wert' (dieselbe Bedingung wie chart_wert_lizenz_ok()) -
+        // art='system' (Telemetrie) war nie lizenzgesperrt.
         if ($art === 'wert') {
             $tier = $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo);
             $pfad = $matrixPfad !== null ? $matrixPfad : Lizenz::STANDARD_PFAD;
@@ -105,11 +113,21 @@ final class FreigabeApi
         }
 
         if ($art === 'dash') {
-
+            // Ein Dashboard haengt nicht an einem Geraet, es traegt seine
+            // Geraete in den Kacheln - msno ist deshalb IMMER 0. Eine Zeile
+            // mit msno != 0 waere ueber die Oberflaeche nie wieder zu finden
+            // (ui/dashboard.php und dashboard.js suchen mit msno 0), share.php
+            // wuerde sie aber ausliefern.
             if ($msno !== 0) {
                 return $fehl('ungueltig');
             }
-
+            // Das Ziel ist die Dashboard-id, und sie muss zu DIESEM Standort
+            // gehoeren. Ohne diese Pruefung koennte ein Administrator ueber
+            // seinen eigenen Standort einen Link auf das Dashboard eines
+            // fremden Standorts erzeugen - und share.php liefert ihn danach
+            // ohne Anmeldung aus. Dieselbe Pruefung steht ein zweites Mal in
+            // share_entscheiden(), weil eine Zeile auch von Hand oder aus
+            // einer aelteren Fassung stammen kann.
             $dash = Dashboard::lesen($pdo, $ziel);
             if ($dash === null || $dash['site_id'] !== $siteId) {
                 return $fehl('unbekannt');
@@ -122,11 +140,17 @@ final class FreigabeApi
         }
 
         if ($art === 'schema') {
-
+            // Wort fuer Wort dieselbe Pruefung wie bei 'dash': Ein
+            // Systemschema haengt nicht an einem Geraet, es traegt seine
+            // Geraete in den Elementen - msno ist deshalb IMMER 0.
             if ($msno !== 0) {
                 return $fehl('ungueltig');
             }
-
+            // Das Ziel ist die Schema-id, und sie muss zu DIESEM Standort
+            // gehoeren. Ohne diese Pruefung koennte ein Administrator ueber
+            // seinen eigenen Standort einen Link auf das Schema eines
+            // fremden Standorts erzeugen - und share.php liefert ihn danach
+            // ohne Anmeldung aus, samt Grundriss.
             $schema = Schema::lesen($pdo, $ziel);
             if ($schema === null || $schema['site_id'] !== $siteId) {
                 return $fehl('unbekannt');
@@ -138,6 +162,9 @@ final class FreigabeApi
             }
         }
 
+        // Freigabelinks selbst sind eine Lizenzfunktion (ab Silver). Lesen
+        // meldet sie dem Popup, damit es gesperrt aufgeht; Loeschen bleibt
+        // erlaubt, Speichern nicht.
         $tierF = $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo);
         $freigabenErlaubt = ChartFreigabe::erlaubt(
             $tierF, $matrixPfad !== null ? $matrixPfad : Lizenz::STANDARD_PFAD, $signerPub32
@@ -172,7 +199,11 @@ final class FreigabeApi
                     }
                     $gueltigDauer = $daten['gueltig_dauer'];
                 }
-
+                // Ein fehlendes 'theme' ist KEIN Fehler: Es gilt dann die
+                // Vorgabe, also genau das Verhalten von vor dieser Aenderung.
+                // Ein FALSCHER Wert dagegen schon - sonst entschiede eine
+                // Zeichenkette aus dem Request, was share.php in den <body>
+                // schreibt.
                 $theme = ChartFreigabe::THEME_STANDARD;
                 if (array_key_exists('theme', $daten) && $daten['theme'] !== null) {
                     if (!is_string($daten['theme']) || !in_array($daten['theme'], ChartFreigabe::THEMES, true)) {
@@ -180,7 +211,13 @@ final class FreigabeApi
                     }
                     $theme = $daten['theme'];
                 }
-
+                // Stufe und Zoomausschnitt bringt bei einem Dashboard JEDE
+                // KACHEL selbst mit (Spec Abschnitt 8) - das Popup sendet die
+                // beiden Felder trotzdem, weil es dasselbe fuer alle Arten
+                // ist. Sie werden deshalb hier verworfen und auf den
+                // Vorgabewert der Spalte gesetzt, statt gespeichert zu
+                // werden: ein abgelegter Wert, den niemand liest, wird
+                // irgendwann geglaubt.
                 $stufeWert = (string)$daten['stufe'];
                 if ($art === 'dash' || $art === 'schema') {
                     $stufeWert = 'fein';

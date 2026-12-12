@@ -1,9 +1,10 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Versionsnummer des Servers (Spec 2026-09-28-server-updates, Abschnitt 3).
+//
+// Die Nummer steht in lib/VERSION, nicht in einer PHP-Konstante: Das
+// Exportskript schreibt sie, und der Updater liest sie einer FREMDEN
+// Installation aus (Selbsttest nach dem Kopieren) - beides geht mit einer
+// Textdatei ohne PHP-Parser.
 declare(strict_types=1);
 
 namespace FM;
@@ -14,6 +15,7 @@ final class Version
 {
     const DATEI = __DIR__ . '/VERSION';
 
+    /** Installierte Version; '0.0.0', wenn die Datei fehlt oder unbrauchbar ist. */
     public static function aktuell(string $datei = self::DATEI): string
     {
         $v = @file_get_contents($datei);
@@ -26,6 +28,7 @@ final class Version
         return preg_match('/^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$/', $v) === 1;
     }
 
+    /** Numerisch je Teil - als Text waere 1.10.0 < 1.9.0. */
     public static function vergleiche(string $a, string $b): int
     {
         if (!self::gueltig($a) || !self::gueltig($b)) {

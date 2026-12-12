@@ -1,9 +1,7 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Sitzungsauthentifizierter Uebertragungsabschluss - siehe
+// projekt-custom-init.php fuer die Begruendung der Sitzungspruefung ohne
+// FM\Ui\Layout::requireSession().
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
@@ -76,7 +74,8 @@ if (!defined('FM_PROJEKT_CUSTOM_UPLOAD_TESTMODUS')) {
     $bs = new FM\BackupStore($cfg['storage_dir']);
 
     $r = projekt_custom_complete_entscheiden($pdo, $bs, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $in, $now);
-
+    // Rueckmeldung oben wie bei den uebrigen Aktionen des Reiters (Entwurf
+    // 2026-10-18, Punkt 9): das Skript laedt danach die Seite nach.
     if ($r['status'] === 200) {
         FM\Session::setFlash($pdo, $sid, array(
             'banner_msg' => 'projekt_custom_hochgeladen',

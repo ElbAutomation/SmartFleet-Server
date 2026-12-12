@@ -1,8 +1,4 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -14,6 +10,15 @@ use FM\Store;
 use FM\Vault;
 use PDO;
 
+/**
+ * Entscheidungsfunktion fuer den Standort-Tresor: Sitzung, Standort, Rolle
+ * (am Standort), Lizenz, Audit. Kein header()/exit - die Verkabelung liegt
+ * in ui/vault.php.
+ *
+ * Unterhalb von betrachter_backup ist die Antwort dieselbe wie bei einem
+ * nicht vorhandenen Standort ("unbekannt"), damit sich Existenz nicht
+ * abfragen laesst. Der Audit-Eintrag steht VOR der Wirkung.
+ */
 final class VaultApi
 {
     const MIN = array(
@@ -21,10 +26,17 @@ final class VaultApi
         'manuell_setzen' => 'administrator', 'manuell_loeschen' => 'administrator',
         'einrichten' => 'inhaber', 'erneuern' => 'inhaber', 'entfernen' => 'inhaber',
         'neu_anfordern' => 'inhaber',
-
+        // Wiederherstellungscode (Spec 2026-10-21-backup-tresor, 6).
         'wh_lesen' => 'inhaber', 'wh_setzen' => 'inhaber', 'wh_bestaetigen' => 'inhaber',
     );
 
+    /**
+     * Ob der Reiter "Zugangsdaten" an diesem Standort erscheint: mindestens
+     * betrachter_backup am Standort UND Lizenzstufe mit Matrixschluessel
+     * 'tresor'. Reine Entscheidung ohne Ausgabe; dieselben optionalen
+     * Test-Parameter wie entscheiden(), damit ein Test eine eigene Matrix
+     * einspeisen kann, ohne dass der Produktivcode eine Hintertuer traegt.
+     */
     public static function reiterSichtbar(
         PDO $pdo, array $wer, string $siteId,
         ?string $stufe = null, ?string $matrixPfad = null, ?string $signerPub32 = null
@@ -37,6 +49,13 @@ final class VaultApi
         return Lizenz::hat($tier, 'tresor', $pfad, $signerPub32);
     }
 
+    /**
+     * Ob "Tresor einrichten" im Reiter "Standort Management" erscheint:
+     * Inhaber UND Lizenzstufe mit Matrixschluessel 'tresor' oder 'projekt'
+     * (ohne 'tresor' nur fuer die Projektdateien, siehe entscheiden()). Reine
+     * Entscheidung ohne Ausgabe; die optionalen Parameter wie bei
+     * reiterSichtbar() (Test-Matrix, kein Schalter im Produktivpfad).
+     */
     public static function einrichtenSichtbar(
         PDO $pdo, array $wer,
         ?string $stufe = null, ?string $matrixPfad = null, ?string $signerPub32 = null
@@ -49,6 +68,12 @@ final class VaultApi
         return Lizenz::hat($tier, 'tresor', $pfad, $signerPub32) || Lizenz::hat($tier, 'projekt', $pfad, $signerPub32);
     }
 
+    /**
+     * Reiht den Auftrag "vault_resend" fuer den Client ein: die Tresor-Passwoerter erneut
+     * uebertragen. $neu = der Tresor wurde neu angelegt (der Client verwirft den alten
+     * Schluessel und uebernimmt den neuen). Doppelklicks faengt idem ab: bei $neu haengt es
+     * am neuen Identitaetsschluessel, sonst an einem Fuenf-Minuten-Fenster.
+     */
     private static function auftragNeuAnfordern(PDO $pdo, string $siteId, bool $neu, string $identPub, int $now, array $wer): void
     {
         $idem = substr(hash('sha256', $siteId . '|vault_resend|' . ($neu ? 'neu:' . $identPub : 'manuell:' . intdiv($now, 300))), 0, 32);
@@ -77,7 +102,10 @@ final class VaultApi
         }
         $tier = $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo);
         $pfad = $matrixPfad !== null ? $matrixPfad : Lizenz::STANDARD_PFAD;
-
+        // Ohne die Lizenzfunktion 'tresor' dient der Tresor nur der
+        // Verschluesselung der Projektdateien (Funktion 'projekt', alle
+        // Stufen): einrichten, Masterpasswort aendern, entfernen und die
+        // Schluessel lesen ja, Eintraege nein.
         $voll = Lizenz::hat($tier, 'tresor', $pfad, $signerPub32);
         if (!$voll && (!Lizenz::hat($tier, 'projekt', $pfad, $signerPub32)
                 || in_array($aktion, array('manuell_setzen', 'manuell_loeschen', 'neu_anfordern'), true))) {
@@ -87,7 +115,7 @@ final class VaultApi
         switch ($aktion) {
             case 'status':
                 $o = Vault::oeffentlich($pdo, $siteId);
-
+                // wh: ob es einen Wiederherstellungscode gibt ("Masterpasswort vergessen?")
                 return array('ok' => true, 'code' => '', 'data' => array('vorhanden' => $o !== null,
                     'wh' => $o !== null && Vault::whLesen($pdo, $siteId) !== null));
             case 'lesen':
@@ -101,9 +129,16 @@ final class VaultApi
                 Audit::log($pdo, $wer, 'vault_einrichten', $siteId, '', $now);
                 $r = Vault::einrichten($pdo, $siteId, $daten, $now);
                 if ($r['ok']) {
-
+                    // Neuer Tresor: der Client soll seine Passwoerter neu schicken und den
+                    // neuen Schluessel uebernehmen (sonst kaeme nie etwas an).
+                    // Auch ohne 'tresor' (dort nimmt der Server keine Passwoerter
+                    // an): das Gateway verwirft einen alten Pin und pinnt den
+                    // neuen Tresor - ohne ihn versiegelt es keine Backups (Spec
+                    // 2026-10-21-backup-tresor).
                     self::auftragNeuAnfordern($pdo, $siteId, true, isset($daten['ident_pub']) ? (string)$daten['ident_pub'] : '', $now, $wer);
-
+                    // Ausgewertete, aber nicht abgelegte Projektdateien neu
+                    // anfordern - mit dem Tresor werden sie jetzt versiegelt
+                    // abgelegt (Spec 2026-10-20, Abschnitt 10).
                     require_once __DIR__ . '/../ProjektAblage.php';
                     \FM\ProjektAblage::nachTresorEinrichten($pdo, $siteId, $now);
                     Vault::meldungLoeschen($pdo, $siteId, 'tresor_fehlt');
@@ -114,7 +149,9 @@ final class VaultApi
                 $w = Vault::whLesen($pdo, $siteId);
                 return $w === null ? $fehl('kein_code') : array('ok' => true, 'code' => '', 'data' => array('wh' => $w));
             case 'wh_setzen':
-
+                // Neuer Code ueber das Masterpasswort oder Wiederherstellung
+                // mit dem alten Code - fuer den Server derselbe Vorgang, die
+                // Spur sagt, welcher.
                 Audit::log($pdo, $wer, isset($daten['anlass']) && $daten['anlass'] === 'wiederherstellen'
                     ? 'vault_wiederherstellen' : 'vault_wh_neu', $siteId, '', $now);
                 $r = Vault::whSetzen($pdo, $siteId, $daten, $now);
@@ -149,7 +186,8 @@ final class VaultApi
             case 'entfernen':
                 Audit::log($pdo, $wer, 'vault_entfernen', $siteId, '', $now);
                 Vault::entfernen($pdo, $siteId);
-
+                // Was nur dieser Tresor oeffnen konnte, ist jetzt unlesbar: die
+                // versiegelten Projektdateien gehen im selben Zug (Entscheidung 13).
                 $geloescht = array(0, 0);
                 $backups = 0;
                 if ($ablage !== null) {

@@ -1,9 +1,15 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Sitzungen der Partner-UI, in einer eigenen Tabelle statt PHPs
+// Sitzungsverwaltung.
+//
+// Begruendung (siehe fm_psession in schema/007_ui.sql): PHPs session.save_path
+// zeigt beim Hoster typischerweise auf ein gemeinsames Verzeichnis, lesbar
+// fuer andere Kunden desselben Servers. Wer diese Sitzung uebernimmt, saehe
+// die Konfiguration aller Kundenanlagen samt recovery.key.
+//
+// Gespeichert wird NUR der Hash der Sitzungs-ID. Die Klartext-ID gibt es
+// genau einmal - als Rueckgabewert von start() - und geht ins Cookie. Wer
+// die Tabelle liest, kann damit keine Sitzung uebernehmen.
 declare(strict_types=1);
 
 namespace FM;
@@ -12,13 +18,24 @@ use PDO;
 
 final class Session
 {
-
+    /** @var array<string,?string> sid_hash => flash aus check(), fuer takeFlash() im selben Request */
     private static $flashGelesen = array();
 
+    // Untaetigkeits-Ablauf: 8 Stunden.
     const IDLE = 28800;
-
+    // Absolute Obergrenze ab der Anmeldung: 30 Tage. Wird durch Aktivitaet
+    // NICHT verschoben - sonst gilt eine einmal geoeffnete Sitzung ewig.
     const MAX_LIFE = 2592000;
 
+    /**
+     * Legt eine neue Sitzung an und liefert die Sitzungs-ID im Klartext.
+     * Das ist die einzige Stelle, an der der Klartext ueberhaupt existiert -
+     * der Aufrufer traegt ihn ins Cookie ein.
+     *
+     * $pending: true direkt nach richtigem Passwort, aber vor dem zweiten
+     * Faktor. Die Sitzung existiert schon, darf aber nichts ausser der
+     * Code-Eingabe.
+     */
     public static function start(PDO $pdo, int $userId, string $herkunft, bool $pending, int $now): string
     {
         $sid  = bin2hex(random_bytes(32));
@@ -41,6 +58,13 @@ final class Session
         return $sid;
     }
 
+    /**
+     * Prueft eine Sitzungs-ID und schiebt bei Gueltigkeit die Untaetigkeits-
+     * Frist weiter. Ein Update je Pruefung ist vertretbar; wer das sparen
+     * will, handelt sich einen zweiten Zustand ein.
+     *
+     * @return array ['ok'=>bool,'user_id'=>int,'pending'=>bool]
+     */
     public static function check(PDO $pdo, string $sid, int $now): array
     {
         $miss = array('ok' => false, 'user_id' => 0, 'pending' => false);
@@ -59,10 +83,13 @@ final class Session
             return $miss;
         }
 
+        // Neue Frist: Untaetigkeit von jetzt an, aber nie ueber die absolute
+        // Obergrenze ab der Anmeldung hinaus.
         $newExpires = min($now + self::IDLE, (int)$row['created_at'] + self::MAX_LIFE);
         $upd = $pdo->prepare('UPDATE fm_psession SET last_seen = ?, expires_at = ? WHERE sid_hash = ?');
         $upd->execute(array($now, $newExpires, $hash));
-
+        // Der Flash steht schon in dieser Zeile - takeFlash() im selben
+        // Request braucht ihn nicht noch einmal zu lesen (M17).
         self::$flashGelesen[$hash] = isset($row['flash']) ? $row['flash'] : null;
 
         return array(
@@ -72,6 +99,10 @@ final class Session
         );
     }
 
+    /**
+     * Nach bestandenem zweitem Faktor: macht eine wartende Sitzung
+     * vollwertig.
+     */
     public static function promote(PDO $pdo, string $sid, int $now): bool
     {
         if ($sid === '') {
@@ -85,6 +116,9 @@ final class Session
         return $st->rowCount() === 1;
     }
 
+    /**
+     * Beendet eine einzelne Sitzung (Abmelden).
+     */
     public static function end(PDO $pdo, string $sid): void
     {
         if ($sid === '') {
@@ -94,6 +128,12 @@ final class Session
         $pdo->prepare('DELETE FROM fm_psession WHERE sid_hash = ?')->execute(array($hash));
     }
 
+    /**
+     * Beendet alle Sitzungen eines Nutzers, auf allen Geraeten - wirkt
+     * sofort.
+     *
+     * @return int Zahl der beendeten Sitzungen.
+     */
     public static function endAllFor(PDO $pdo, int $userId): int
     {
         $st = $pdo->prepare('DELETE FROM fm_psession WHERE user_id = ?');
@@ -101,6 +141,12 @@ final class Session
         return $st->rowCount();
     }
 
+    /**
+     * Entfernt abgelaufene Sitzungen. Arbeitet mit LIMIT, damit es die
+     * Zeitscheibe des Polls nicht sprengt.
+     *
+     * @return int Zahl der entfernten Sitzungen.
+     */
     public static function prune(PDO $pdo, int $now, int $limit = 500): int
     {
         $st = $pdo->prepare('DELETE FROM fm_psession WHERE expires_at < ? LIMIT ' . (int)$limit);
@@ -108,6 +154,14 @@ final class Session
         return $st->rowCount();
     }
 
+    /**
+     * Legt kurzlebige Daten fuer die naechste Anfrage DIESER Sitzung ab
+     * (Nutzerwunsch: das globale "Mein Konto"-Popup, Ui\Layout::head(), muss
+     * nach einem Redirect ueber einen Fehler und die eingegebenen Werte
+     * Bescheid wissen, ohne das ueber die URL zu transportieren). Ein neuer
+     * Aufruf ersetzt einen noch ungelesenen Flash vollstaendig - es gibt
+     * immer hoechstens einen je Sitzung.
+     */
     public static function setFlash(PDO $pdo, string $sid, array $data): void
     {
         unset(self::$flashGelesen[hash('sha256', $sid)]);
@@ -119,6 +173,12 @@ final class Session
             ->execute(array(json_encode($data), $hash));
     }
 
+    /**
+     * Liest den Flash dieser Sitzung UND loescht ihn im selben Zug - ein
+     * erneutes Laden derselben Seite (Reload, Lesezeichen) darf ihn kein
+     * zweites Mal zeigen. Liefert null, wenn keiner vorliegt oder die
+     * Sitzung unbekannt ist.
+     */
     public static function takeFlash(PDO $pdo, string $sid): ?array
     {
         if ($sid === '') {

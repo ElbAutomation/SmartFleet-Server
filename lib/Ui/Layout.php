@@ -1,9 +1,10 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Seitengeruest der Partner-UI: Kopf, Navigation, Fuss, und die
+// HTML-Maskierung, die von jeder Seite benutzt wird.
+//
+// Diese Oberflaeche ist von LoxBerry vollstaendig unabhaengig (Spec 7.0):
+// kein lbheader, keine /system/css/-Dateien, keine LoxBerry-Bibliothek. Der
+// Servercode ist beim Hoster und auf einem LoxBerry identisch.
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -25,13 +26,41 @@ require_once __DIR__ . '/../Totp.php';
 
 final class Layout
 {
-
+    // Name des Cookies mit der Sitzungs-ID (Klartext, siehe FM\Session).
     const SID_COOKIE = 'fm_sid';
 
+    /**
+     * Hinweis "neue Version" (UpdateHinweis): requireSession() merkt die
+     * Verbindung, head() rendert ihn mit der Rolle aus $user - ohne eigene
+     * Abfrage der Rolle und nicht auf Seiten ohne Kopf (M17).
+     */
     private static $updatePdo = null;
-
+    // Name des Cookies mit der Farbwahl - gesetzt von fm.js, gelesen hier,
+    // damit die Seite nicht erst hell aufblitzt und dann dunkel wird.
     const THEME_COOKIE = 'fm_theme';
 
+    // Eintraege der oberen Navigation: Schluessel => ['lang' =>
+    // Uebersetzungsschluessel der Beschriftung (Lang::t()), 'mindestrolle' =>
+    // kleinste Rolle, die den Punkt ueberhaupt SIEHT, oder null fuer "jede
+    // Rolle"]. Der Schluessel selbst ist der Wert, den eine Seite als $aktiv
+    // uebergibt.
+    //
+    // 'fleet' zeigt Standorte (ein Standort = ein Kunde, ein LoxBerry,
+    // beliebig viele Miniserver), 'miniserver' die flache Sicht auf alle
+    // Miniserver zusammen - das ist es, was der Partner als "die Flotte"
+    // versteht, auch wenn der interne Klassenname Ui\Fleet historisch beim
+    // Standort geblieben ist. Weitere Funktionen ergaenzen diese Liste
+    // spaeter.
+    //
+    // Nutzerwunsch 2026-09-06: 'mindestrolle' ist bewusst nur die eine
+    // Haelfte einer groesseren, spaeter zu bauenden Unterscheidung
+    // ("sichtbar, aber nicht editierbar" vs. "unsichtbar" je Rolle) - fuer
+    // die Navigation selbst gibt es nur die zweite Stufe (ein Menuepunkt
+    // steht ganz oder gar nicht da), die erste (sichtbar, aber gesperrt)
+    // ist bereits das bestehende Muster einzelner Formulare/Schaltflaechen
+    // INNERHALB einer Seite (FM\Rollen::darf() an jeder Aktion, z.B.
+    // settings.php). "Systemadministration" braucht die staerkere Stufe:
+    // ein Administrator soll nicht einmal SEHEN, dass es diesen Reiter gibt.
     private static $navItems = array(
         'fleet'      => array('lang' => 'nav.standorte', 'mindestrolle' => null),
         'miniserver' => array('lang' => 'nav.miniserver', 'mindestrolle' => null),
@@ -39,6 +68,16 @@ final class Layout
         'settings'   => array('lang' => 'nav.einstellungen', 'mindestrolle' => 'inhaber'),
     );
 
+    /**
+     * Hinweise, wenn eine Funktion nicht benutzbar ist - der Reiter bleibt
+     * immer sichtbar. Fehlt die Lizenz (Matrix, FM\Lizenz::hat()), steht der
+     * Lizenzhinweis; fehlt die Rolle, ZUSAETZLICH der Rollenhinweis. Leer,
+     * wenn beides passt.
+     *
+     * fm-banner-fest: kein Schliessen-Kreuz (fm.js). Die Box beschreibt den
+     * Zustand des Reiters, keine Meldung; geschlossen blieb ein leerer Reiter
+     * zurueck (Lizenztest 2026-10-19).
+     */
     public static function funktionHinweise(bool $lizenzOk, bool $rolleOk, string $mindestRolle, string $lizenzSchluessel = 'lizenz.nur_gold'): string
     {
         $html = '';
@@ -52,6 +91,37 @@ final class Layout
         return $html;
     }
 
+    /**
+     * HTML-Maskierung. Sicherheitsfunktion, keine Formatierung - wird fuer
+     * JEDEN Wert benutzt, der in die Seite geht (Nutzername, Standortname,
+     * Meldungstext). Diese Werte stammen von aussen: der Standortname aus
+     * der Anmeldung eines Agenten, Meldungstexte aus def.log eines
+     * Miniservers.
+     */
+    /**
+     * Sprachumschalter fuer eine unangemeldete Seite (login.php, notzugang.php,
+     * passwort-vergessen.php) - alle drei liegen in ui/, deshalb der relative
+     * Pfad "lang.php" statt "ui/lang.php" wie in setup.php (das an der Wurzel
+     * liegt). Gemeinsame Stelle, damit die drei Seiten nicht je eine eigene
+     * Kopie des Umschalter-Markups pflegen (setup.php bleibt eigenstaendig,
+     * weil es ausserhalb von ui/ liegt und sein eigenes <style> mitbringt).
+     *
+     * $rueckweg: wohin lang.php nach dem Setzen des Cookies zurueckfuehrt -
+     * derselbe Wert wie $formAction in login_seite_ausgeben() (z.B.
+     * 'notzugang.php?k=...'), damit ein Sprachwechsel mitten in einem
+     * mehrstufigen Ablauf nicht den Kontext verliert (Schluessel/Token in der
+     * URL bleiben erhalten).
+     *
+     * FM\Lang wird hier NICHT per require_once nachgeladen - wie ueberall in
+     * diesem Projekt (kein Autoloader) traegt der Aufrufer die Verantwortung,
+     * es vorher geladen zu haben (login.php/notzugang.php tun das bereits).
+     *
+     * Beschriftung als Kuerzel (DE/EN, aus dem Sprachschluessel selbst,
+     * GROSS geschrieben) statt des vollen Namens aus FM\Lang::SPRACHEN -
+     * Nutzerwunsch, ausdruecklich nur an dieser Stelle (setup.php hat seinen
+     * eigenen, unabhaengigen Umschalter und zeigt weiterhin die vollen
+     * Namen). Der volle Name bleibt als title-Attribut erhalten.
+     */
     public static function sprachumschalter(string $rueckweg): string
     {
         $aktuell = \FM\Lang::aktuell();
@@ -71,6 +141,19 @@ final class Layout
         return htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
     }
 
+    /**
+     * Zeitangabe fuer die Anzeige. Der Server rechnet und speichert
+     * ausschliesslich in UTC (harte Regel: die Zeitzone eines Webhosters ist
+     * unbekannt) - der Partner soll aber seine eigene Ortszeit sehen, und die
+     * kennt nur der Browser. Ausgeliefert wird deshalb der rohe
+     * Unix-Zeitstempel als data-Attribut, mit einer lesbaren UTC-Fassung als
+     * Erstanzeige; initLocalTime() (fm.js) ersetzt den Text unmittelbar nach
+     * dem Laden durch die Lokalzeit. Ohne JavaScript bleibt die UTC-Fassung
+     * stehen - lesbar, nur ohne Umrechnung, kein Ausfall.
+     *
+     * $format 'date' liefert nur den Tag (z.B. Ablauf eines Zertifikats),
+     * 'datetime' (Vorgabe) Tag und Uhrzeit.
+     */
     public static function zeit(int $ts, string $format = 'datetime'): string
     {
         $istDatum = ($format === 'date');
@@ -79,12 +162,34 @@ final class Layout
         return '<span data-utc-ts="' . $ts . '"' . $fmtAttr . '>' . self::esc($text) . '</span>';
     }
 
+    /**
+     * Wie zeit(), aber fuer ein title-Attribut, in dem kein Markup stehen
+     * kann: $vorlage traegt {zeit}; geliefert werden die drei Attribute
+     * (mit fuehrendem Leerzeichen). Erstanzeige in UTC, initLocalTime()
+     * setzt die Ortszeit ein.
+     */
     public static function zeitTitel(string $vorlage, int $ts): string
     {
         return ' title="' . self::esc(str_replace('{zeit}', gmdate('Y-m-d H:i', $ts) . ' UTC', $vorlage)) . '"'
             . ' data-utc-title-ts="' . $ts . '" data-utc-title="' . self::esc($vorlage) . '"';
     }
 
+    /**
+     * Dezimalzahl fuer die Anzeige, mit dem Trennzeichen der aktuellen
+     * Sprache (Nutzerwunsch: "Dezimaltrennzeichen im gesamten Projekt durch
+     * die Locale-Einstellung ersetzen") - Komma bei de, Punkt bei en. Anders
+     * als zeit() (Zeitzone, nur im Browser bekannt) ist das reine
+     * Textformatierung ohne Rueckgriff auf initLocalTime() - eine Bytezahl
+     * haengt nicht vom Browser ab, nur von der Sprache, und die kennt der
+     * Server bereits (FM\Lang::aktuell()).
+     *
+     * $sprache ist optional (Vorgabe: FM\Lang::aktuell()) - ausschliesslich
+     * fuer Tests: FM\Lang::aktuell() cacht sein Ergebnis fuer die Dauer des
+     * gesamten PHP-Prozesses (erster Aufruf gewinnt), und der Testlaeufer
+     * (tests/php/run.php) laedt ALLE t_*.php-Dateien in EINEM Prozess - ein
+     * Test, der hier auf 'en' umschaltete, wuerde jeden spaeteren Test in
+     * der Sammlung ebenfalls auf Englisch umstellen, siehe t_78_lang.php.
+     */
     public static function dezimal(float $wert, int $nachkommastellen = 1, ?string $sprache = null): string
     {
         $sprache = $sprache ?? Lang::aktuell();
@@ -93,6 +198,11 @@ final class Layout
         return number_format($wert, $nachkommastellen, $dezimalpunkt, $tausenderpunkt);
     }
 
+    /**
+     * Bytes menschenlesbar (ersetzt die frühere site_groesse_menschlich()) -
+     * mit demselben Dezimaltrennzeichen wie dezimal() ($sprache: siehe dort).
+     * Unter 1024 Bytes keine Nachkommastelle: "512 B" statt "512,0 B".
+     */
     public static function groesse(int $bytes, int $nachkommastellen = 1, ?string $sprache = null): string
     {
         if ($bytes < 1024) {
@@ -108,6 +218,20 @@ final class Layout
         return self::dezimal($wert, $nachkommastellen, $sprache) . ' ' . $einheiten[$i];
     }
 
+    /**
+     * Cache-Bruch fuer ein Asset unter ui/assets/: die letzte Aenderungszeit
+     * als Querystring. Ohne das haelt ein Browser (oder ein davorliegender
+     * Proxy) fm.css/fm.js unter derselben Adresse beliebig lange fuer
+     * frisch, obwohl die Datei sich per FTP-Deploy geaendert hat - genau das
+     * hat dazu gefuehrt, dass ein CSS-Fix beim Nachpruefen unsichtbar blieb.
+     * Kein `filemtime()` erreichbar (Datei fehlt, Rechte) faellt auf '0'
+     * zurueck statt zu werfen - eine falsch gecachte Datei ist kein Grund,
+     * die ganze Seite abzuschiessen.
+     *
+     * Public, weil index.php/miniserver.php/site.php sie auch fuer
+     * fm-karte.js brauchen - dessen <script>-Tag steht ausserhalb von
+     * head(), im von der jeweiligen Seite selbst gebauten Markup.
+     */
     public static function assetVersion(string $datei): string
     {
         $pfad = __DIR__ . '/../../ui/assets/' . $datei;
@@ -115,6 +239,58 @@ final class Layout
         return $mtime !== false ? (string)$mtime : '0';
     }
 
+    /**
+     * Liefert den Kopf der Seite bis zum Beginn des Inhaltsbereichs
+     * (<main> ist offen). $aktiv waehlt den hervorgehobenen Navigationspunkt,
+     * $user traegt mindestens 'email'.
+     *
+     * $extraHead: rohes HTML fuer zusaetzliche <link>/<style>-Elemente einer
+     * einzelnen Seite (z.B. das Stylesheet einer eingebundenen Bibliothek) -
+     * OHNE eigenen esc(), der Aufrufer liefert fertiges Markup, keine
+     * Fremdeingabe. Vorgabe leer: jede andere Seite bleibt unveraendert.
+     *
+     * $breadcrumb: NUR fuer Seiten, die nicht direkt ueber $aktiv/self::nav()
+     * erreichbar sind (z.B. site.php - erreicht ueber einen Klick auf einen
+     * Standort oder Miniserver, nicht ueber einen eigenen Menuepunkt).
+     * Vorgabe leer: keine Breadcrumb-Zeile, wie bei jeder Hauptmenue-Seite.
+     * Liste von ['label' => string, 'href' => string|null] - href fehlt oder
+     * ist null fuer die aktuelle Seite (letzter Teil, kein Link). Werte
+     * werden HIER maskiert, der Aufrufer liefert rohen Text.
+     *
+     * $autoReload (Nutzerwunsch): Seiten mit reinen Anzeigedaten (Standort-
+     * und Miniserver-Uebersicht, die meisten Reiter von site.php) sollen
+     * sich von selbst aktuell halten. Setzt data-auto-reload am body -
+     * fm.js liest es (initAutoReload()) und laedt die Seite alle 15s neu.
+     * NICHT fuer Seiten mit Formularen, deren Zwischenzustand ein Reload
+     * zerstoeren wuerde (Einstellungen, Auftraege-Reiter, Login, ...) -
+     * dort bleibt der Aufrufer bei der Vorgabe false.
+     *
+     * $kontoFlash (Nutzerwunsch): der Rueckweg aus settings_eigenes_konto_
+     * bearbeiten() darf weder Meldungscode noch Name/E-Mail ueber die
+     * Adresse transportieren (Klartext in URL, Browserverlauf, Server-Log).
+     * Der Aufrufer (das jeweilige UI-Skript, NICHT diese reine
+     * Ausgabefunktion) loest ihn ueber FM\Session::takeFlash() auf einen
+     * kurzlebigen Zustand in der Sitzung auf und reicht ihn hier als reine
+     * Daten durch - null heisst "kein Flash" (Vorgabe, deckt jeden noch
+     * nicht angepassten Aufrufer ab).
+     *
+     * $remoteSupportAktiv (Nutzerwunsch): ein rotes Abzeichen links neben
+     * der eigenen Mailadresse, solange das eingebaute Support-Konto aktiv
+     * ist - gut sichtbar auf JEDER Seite, damit es niemand vergisst wieder
+     * zu deaktivieren. Der Aufrufer loest das ueber FM\Auth::
+     * remoteSupportAktiv($pdo) auf, aus demselben Grund wie bei $kontoFlash.
+     *
+     * $securityCfg (Reiter "Sicherheit", Nutzerwunsch 2026-09-06): steuert,
+     * ob das "Mein Konto"-Popup TOTP/E-Mail als zweiten Faktor ueberhaupt
+     * anbietet - der Aufrufer loest das ueber FM\SecurityConfig::load($pdo)
+     * auf. null (Vorgabe) heisst "nichts erlaubt", nicht "alles" - im
+     * Zweifel keine Option anbieten, die serverseitig ohnehin abgelehnt wird.
+     */
+    /**
+     * Setzt das Sprach-Cookie (ein Jahr, wie die Farbwahl). Secure nur bei
+     * TLS - sonst kommt es ueber eine Testinstallation per HTTP nicht an.
+     * Ohne Wirkung, wenn schon Ausgabe gesendet wurde (Testlaeufer).
+     */
     public static function spracheCookie(string $sprache): void
     {
         if (!isset(Lang::SPRACHEN[$sprache]) || headers_sent()) {
@@ -149,7 +325,10 @@ final class Layout
         $bodyAttrs = $bodyClass . ($autoReload ? ' data-auto-reload="15"' : '');
         $email = isset($user['email']) ? (string)$user['email'] : '';
         $eigeneId = isset($user['id']) ? (int)$user['id'] : 0;
-
+        // Die Sprache im Profil geht dem Cookie vor (Nutzerwunsch
+        // 2026-09-29) - auf jedem Geraet, auf dem sich der Nutzer anmeldet.
+        // Das Cookie wird angeglichen, damit auch Seiten ohne Kopfzeile
+        // (Anmeldung, Freigaben) in dieser Sprache erscheinen.
         if (isset($user['sprache']) && is_string($user['sprache']) && isset(Lang::SPRACHEN[$user['sprache']])) {
             Lang::fuerAnfrage($user['sprache']);
             $cookie = isset($_COOKIE[Lang::COOKIE]) ? (string)$_COOKIE[Lang::COOKIE] : '';
@@ -167,11 +346,16 @@ final class Layout
         $html .= self::faviconLink();
         $html .= '<title>' . self::esc($titel) . ' - SmartFleet</title>' . "\n";
         $html .= '<link rel="stylesheet" href="assets/fm.css?v=' . self::assetVersion('fm.css') . '">' . "\n";
-
+        // Ohne defer: Seitenskripte am Ende von <body> laufen vor allen
+        // defer-Skripten und brauchen FMApi schon dann.
         $html .= '<script src="assets/fm-api.js?v=' . self::assetVersion('fm-api.js') . '"></script>' . "\n";
         $html .= '<script src="assets/fm.js?v=' . self::assetVersion('fm.js') . '" defer></script>' . "\n";
         $html .= '<script src="assets/popup.js?v=' . self::assetVersion('popup.js') . '" defer></script>' . "\n";
-
+        // FMMeldungOben(el): legt die Meldungsflaeche eines Reiter-Skripts in
+        // die Stelle ueber der Reiterleiste (#fm-meldung-oben, Entwurf
+        // 2026-10-18, Punkt 7). Inline im Kopf, weil die Reiter-Skripte beim
+        // Parsen starten, fm.js aber erst danach (defer). Ohne Stelle oder
+        // ausserhalb eines Reiters bleibt das Element, wo es ist.
         $html .= '<script>window.FMMeldungOben=function(el){if(!el||!el.closest){return el;}'
             . 'var s=document.getElementById("fm-meldung-oben"),p=el.closest("[data-tabpanel]");'
             . 'if(!s||!p){return el;}el.setAttribute("data-meldung-reiter",p.getAttribute("data-tabpanel"));'
@@ -180,14 +364,24 @@ final class Layout
         $html .= '</head>' . "\n";
         $html .= '<body' . $bodyAttrs . '>' . "\n";
 
+        // Das Schliessen-Kreuz jeder Meldung, als gezeichnetes SVG und an
+        // EINER Stelle. Die Skripte bauen ihre Meldungen erst zur Laufzeit
+        // und koennen deshalb kein serverseitig gerendertes Symbol
+        // mitbekommen - ausser ueber ein <template>. Steht ausserhalb von
+        // $ohneKopf: eine nackte Seite zeigt genauso Meldungen.
         $html .= '<template id="fm-filter-leer" data-text="' . self::esc(\FM\Lang::t('common.filter_leer')) . '" data-reset="' . self::esc(\FM\Lang::t('site.filter_zuruecksetzen')) . '"></template>' . "\n";
         $html .= '<template id="fm-icon-x" data-label="' . self::esc(\FM\Lang::t('common.meldung_schliessen')) . '">' . self::iconX() . '</template>' . "\n";
 
+        // $ohneKopf: nackte Seite (z. B. Passwort Tresor im neuen Tab) - weder Kopfzeile
+        // mit Menue noch "Mein Konto"-Popup, Meldungen oder Breadcrumb.
         $kontoOffen = ($kontoFlash !== null) && !empty($kontoFlash['offen']);
         if (!$ohneKopf) {
         $html .= '<header class="fm-head">' . "\n";
         $html .= '<div class="fm-head-brand">' . self::iconSvg() . 'SmartFleet</div>' . "\n";
-
+        // Bis 1080 px (Entwurf 2026-10-18, Punkt 8): Rolle und Menue-Knopf
+        // bleiben in der Kopfzeile, Menue und Nutzerbereich klappen als
+        // Liste auf (fm.js initKopfMenue()). Breiter loest sich
+        // .fm-head-menue per display: contents auf - die Zeile wie bisher.
         $rolleLabelsKopf = Rollen::labels();
         $rolleKopf = (isset($user['rolle']) && is_string($user['rolle'])) ? $user['rolle'] : '';
         if (isset($rolleLabelsKopf[$rolleKopf])) {
@@ -200,34 +394,69 @@ final class Layout
         $html .= '<div class="fm-head-menue" id="fm-head-menue">' . "\n";
         $html .= '<nav class="fm-nav">' . self::nav($aktiv, $user) . '</nav>' . "\n";
         $html .= '<div class="fm-head-user">' . "\n";
-
+        // Nutzerwunsch 2026-09-06: gut sichtbar, solange das eingebaute
+        // Support-Konto aktiv ist - links neben der eigenen Mailadresse,
+        // damit es bei jedem Blick in den Kopf auffaellt.
         if ($remoteSupportAktiv) {
             $html .= '<span class="fm-badge fm-badge-error">' . self::esc(Lang::t('kopf.remote_support_aktiv')) . '</span>' . "\n";
         }
-
+        // Nutzerwunsch 2026-09-05: ein Klick auf die eigene Mailadresse
+        // oeffnet das "Mein Konto"-Popup (weiter unten) - dasselbe Design wie
+        // das Bearbeiten-Popup der Nutzerverwaltung (settings.php), aber ein
+        // EIGENSTAENDIGES Formular: es zeigt weder Rolle noch Aktiv/Inaktiv
+        // (das bleibt dem Inhaber vorbehalten) und verlangt beim
+        // Passwortwechsel das aktuelle Passwort (Reviewbefund 10, wie
+        // settings_passwort_aendern()). Global in head(), weil der Klick von
+        // JEDER Seite aus funktionieren soll, nicht nur von settings.php.
         if ($eigeneId > 0) {
             $html .= '<button type="button" id="fm-eigenes-konto-oeffnen" class="fm-user-email-knopf" '
                 . 'data-modal-oeffnen="fm-eigenes-konto-modal">' . self::esc($email) . '</button>' . "\n";
         } else {
-
+            // Ohne gueltige Nutzerkennung gibt es kein Popup zum Verlinken
+            // (siehe eigenesKontoModal()) - reiner Text wie vor dieser
+            // Aenderung, kein Knopf, der ins Leere zeigt.
             $html .= '<span class="fm-user-email">' . self::esc($email) . '</span>' . "\n";
         }
-
+        // Rollen (Spec 7.0.2, Task-14-Brief): die eigene Rolle gut sichtbar -
+        // sie erklaert, warum anderswo Schaltflaechen fehlen. Eine
+        // unbekannte/fehlende Rolle (siehe Rollen::rang()) zeigt bewusst
+        // KEIN Abzeichen statt eines falschen - lieber nichts als Rang 0
+        // faelschlich als "Betrachter" zu beschriften.
         $rolleLabels = Rollen::labels();
         $rolleWert   = (isset($user['rolle']) && is_string($user['rolle'])) ? $user['rolle'] : '';
         if (isset($rolleLabels[$rolleWert])) {
-
+            // Rollen::labels() liefert weiterhin die GUELTIGEN Schluessel (fuer
+            // die isset()-Pruefung oben) - der angezeigte Text kommt aus Lang,
+            // nicht mehr aus dem festen deutschen Wert dort.
+            //
+            // Nutzerwunsch 2026-09-06: farblich nach Rang - Inhaber rot, mit
+            // sinkendem Rang absteigend abgestuft (dieselbe Farbfolge wie die
+            // Statusabzeichen: --fm-danger/--fm-warn/--fm-info, Betrachter
+            // bleibt neutral). Der Rollenschluessel selbst ist die
+            // Klassenkennung (fm-user-rolle-<rolle>) statt einer eigenen
+            // Rang-zu-Farbe-Zuordnung hier im Code - die Zuordnung steht
+            // einmalig in fm.css.
             $html .= '<span class="fm-user-rolle fm-user-rolle-' . self::esc($rolleWert) . '">'
                 . self::esc(Lang::t('rolle.' . $rolleWert)) . '</span>' . "\n";
         }
         $html .= self::spracheSwitch($sprache);
-
+        // Hell/Dunkel (Entwurf B "Hell/Dunkel-Button", 2026-10-18): das
+        // Symbol zeigt, wohin der Klick fuehrt - hell ein Mond, dunkel eine
+        // Sonne. Beide stehen im Markup, fm.css blendet je nach body.fm-dark
+        // eines aus; so stimmt das Symbol schon beim ersten Zeichnen und nach
+        // dem Umschalten, ohne dass fm.js es tauschen muss.
         $html .= '<button type="button" id="fm-theme-toggle" class="fm-btn-ghost fm-icon-btn" '
             . 'aria-label="' . self::esc(Lang::t('kopf.hell_dunkel')) . '" '
             . 'title="' . self::esc(Lang::t('kopf.hell_dunkel')) . '">'
             . '<span class="fm-theme-mond">' . self::iconMond() . '</span>'
             . '<span class="fm-theme-sonne">' . self::iconSonne() . '</span></button>' . "\n";
-
+        // Nutzerwunsch: Symbol statt Text (spart Platz in der Kopfzeile,
+        // dieselbe Zeile traegt schon Sprachumschalter, Hell/Dunkel-Knopf,
+        // Rolle und Mailadresse). Die Beschriftung bleibt ueber aria-label
+        // UND title erhalten - title fuer den Tooltip bei der Maus,
+        // aria-label fuer Screenreader, da die sichtbare Flaeche selbst
+        // keinen Text mehr traegt. Das SVG ist aria-hidden, die
+        // Zugaenglichkeit haengt allein am Link.
         $html .= '<a class="fm-btn-ghost fm-icon-btn" id="fm-logout-btn" href="logout.php" '
             . 'aria-label="' . self::esc(Lang::t('kopf.abmelden')) . '" '
             . 'title="' . self::esc(Lang::t('kopf.abmelden')) . '">'
@@ -240,14 +469,38 @@ final class Layout
         $html .= '</div>' . "\n";
         $html .= '</div>' . "\n";
         $html .= '</header>' . "\n";
-
+        // Der Streifen "Neue Bausteindaten" (FM\Ui\ElementBanner) steht
+        // ZWISCHEN </header> und <main> - und das ist keine Geschmacksfrage:
+        // fm.js tauscht beim automatischen Neuladen (alle 15 s) das ganze
+        // <main> aus (siehe ersetzeMainAusHtml()). Innerhalb von <main>
+        // verlore der Streifen dabei seine Ereignisbehandlung, und ein
+        // gerade angezeigter Fehlertext waere weg. Hier draussen ueberlebt
+        // er den Tausch unveraendert, und sein Skript wird genau einmal
+        // gebunden (initElementBanner(), nicht Teil von initInhalt()).
+        //
+        // Fertiges, bereits maskiertes Markup - der Aufrufer baut es mit
+        // ElementBanner::html(), weil dafuer $pdo und $cfg noetig sind, die
+        // das Seitengeruest selbst nicht kennt. Leerer String = kein
+        // Banner, der Normalfall.
         if ($elementBanner !== '') {
             $html .= $elementBanner;
         }
-
+        // Nutzerwunsch: der Rueckweg aus settings_eigenes_konto_bearbeiten()
+        // (Erfolg wie Fehler) laeuft ueber $kontoFlash, NICHT ueber die
+        // Adresse - die URL zeigt danach wieder genau die aufgerufene Seite
+        // (z.B. "?tab=nutzer"), ohne Meldungscode oder Nutzerdaten darin.
+        // Ein Fehler bleibt IM Popup sichtbar, das Popup bleibt offen - der
+        // Banner oben auf der Seite entfaellt dann (sonst stuende derselbe
+        // Fehler zweimal da).
         $html .= self::eigenesKontoModal($user, $kontoOffen ? $kontoFlash : null, $securityCfg);
         }
 
+        // Eine eigene Kopfzeile ANSTELLE der Navigation - fertiges, bereits
+        // maskiertes Markup, gebaut mit shareKopf(). Sie steht ausserhalb des
+        // $ohneKopf-Blocks und damit VOR <main>, wo die normale Kopfzeile
+        // auch steht: Nur dort geht sie ueber die volle Fensterbreite. Die
+        // Dashboard-Vollansicht bekommt darueber denselben Kopf wie die
+        // oeffentliche Freigabe-Seite.
         if ($eigenerKopf !== '') {
             $html .= $eigenerKopf;
         }
@@ -269,6 +522,11 @@ final class Layout
         return $html;
     }
 
+    /**
+     * Baut die Breadcrumb-Zeile - siehe head() fuer die Datenform. Ein Teil
+     * ohne href (oder mit href===null) ist die aktuelle Seite: reiner Text,
+     * kein Link, unabhaengig davon, an welcher Position er steht.
+     */
     private static function breadcrumb(array $teile): string
     {
         $stuecke = array();
@@ -284,6 +542,13 @@ final class Layout
             . '</nav>' . "\n";
     }
 
+    /**
+     * Der Sprachumschalter oben rechts: ein Link je unterstuetzter Sprache
+     * (Lang::SPRACHEN), der aktuelle als reiner Text hervorgehoben.
+     * lang.php setzt das Cookie und fuehrt zur selben Seite zurueck ($back)
+     * - eine Cookie-Aenderung mitten in head() waere zu spaet, der Kopf
+     * dieser Antwort ist zu diesem Zeitpunkt schon gerendert.
+     */
     private static function spracheSwitch(string $aktuelleSprache): string
     {
         $rueckweg = isset($_SERVER['REQUEST_URI']) ? (string)$_SERVER['REQUEST_URI'] : 'index.php';
@@ -302,6 +567,28 @@ final class Layout
         return $html;
     }
 
+    /**
+     * "Mein Konto"-Popup: Name, E-Mail, Passwort und zweiter Faktor - jeder
+     * Nutzer verwaltet das ausschliesslich selbst (Spec 7.0.2), deshalb GLOBAL
+     * in head() statt nur in settings.php, damit der Klick auf die eigene
+     * Mailadresse von JEDER Seite aus funktioniert.
+     *
+     * Bewusst ein EIGENES Formular, keine Wiederverwendung des Bearbeiten-
+     * Popups aus settings.php (das existiert nur dort und zeigt Rolle/
+     * Aktiv-Schalter) - Nutzerwunsch: "alles bis auf die Rolle und
+     * Aktivieren/Deaktivieren ... das soll der User gar nicht erst sehen".
+     *
+     * Ohne gueltige Nutzerkennung (z.B. eine Seite, die head() vor einer
+     * vollstaendigen Sitzungspruefung aufruft) wird nichts ausgegeben - ein
+     * Popup zum Bearbeiten von niemandem ergibt keinen Sinn.
+     *
+     * $flash (Nutzerwunsch): nach einem gescheiterten Speichern bleibt das
+     * Popup offen, mit den eingegebenen Werten (ausser Passwoertern) und dem
+     * Fehler darin - non-null bedeutet "offen", die Werte kommen dann aus
+     * $flash['name']/['email'] (dem zuletzt versuchten Formularinhalt),
+     * nicht aus $user. head() liest $flash ueber FM\Session::takeFlash()
+     * (ein kurzlebiger Zustand in der Sitzung, nicht in der URL).
+     */
     private static function eigenesKontoModal(array $user, ?array $flash = null, ?array $securityCfg = null): string
     {
         $eigeneId = isset($user['id']) ? (int)$user['id'] : 0;
@@ -325,6 +612,13 @@ final class Layout
         $sid  = self::sid();
         $csrf = self::csrfToken($sid);
 
+        // Nutzerwunsch 2026-09-06 (Nachtrag): der zweite Faktor wird nicht
+        // mehr auf settings.php eingerichtet, sondern direkt in diesem
+        // Popup, gleich WELCHE Seite gerade offen ist - ein mehrstufiger
+        // Ablauf (Methode waehlen, Code/QR anzeigen, bestaetigen), der sich
+        // ueber denselben Flash-Mechanismus wie ein Speicherfehler durch den
+        // Redirect traegt ($flash['schritt']). Aendert sich nichts an einem
+        // Schritt, faellt er auf '' zurueck - der normale Anzeigezustand.
         $schritt = isset($flash['schritt']) ? (string)$flash['schritt'] : '';
         $totpUri = isset($flash['uri']) ? (string)$flash['uri'] : '';
         $totpGruppen = isset($flash['gruppen']) ? (string)$flash['gruppen'] : '';
@@ -333,25 +627,45 @@ final class Layout
         $totpErlaubt  = !empty($sec['totp_2fa_erlaubt']);
         $erzwungen    = !empty($sec['zwei_faktor_erzwingen']);
 
+        // Nutzerwunsch 2026-09-06 (Nachtrag, korrigiert): das Popup bleibt
+        // ueber X/Hintergrund/Escape IMMER schliessbar, auch waehrend eines
+        // aktiven Zwei-Faktor-Schritts (Code-Eingabe) - das Sperren des X
+        // war ein Missverstaendnis einer frueheren Fassung dieses Wunsches
+        // und wurde revidiert. Was tatsaechlich gewuenscht ist: ein
+        // FALSCHER Code darf die Box nicht von selbst verschwinden lassen.
+        // Die Fehlermeldung erscheint deshalb NICHT im Banner unten am
+        // Popup, sondern IN der blauen Box selbst - die Box bleibt dabei
+        // stehen (settings.php haelt schritt beim naechsten Redirect bewusst
+        // auf demselben Wert), statt beim ersten Fehlversuch zurueck auf die
+        // Einrichten-Knoepfe zu springen. Schliessen (X/Hintergrund/Escape
+        // oder Speichern) setzt weiterhin alles zurueck, siehe fm.js.
         $fehlerImSchritt = ($schritt !== '' && $fehlertext !== '');
 
+        // Popup-Redesign (Spec 2026-09-29): Reiter Profil, Passwort,
+        // Zwei-Faktor auf den Popup-Bausteinen. Waehrend eines Zwei-Faktor-
+        // Schritts gibt es keine Reiter, dann steht nur der Schritt im
+        // Popup. Ein Fehler beim Passwort oeffnet den Reiter Passwort.
         $pwFehler = $flash !== null && isset($flash['msg'])
             && in_array((string)$flash['msg'], array('passwort_zu_kurz', 'passwort_wiederholung', 'aktuelles_passwort'), true);
         $aktiv = $pwFehler ? 'passwort' : 'profil';
         $gespeicherteAdresse = isset($user['email']) ? (string)$user['email'] : '';
-
+        // Die Meldung (Erfolg wie Fehler) steht OBEN unter dem Titel.
         $meldung = ($fehlertext !== '' && !$fehlerImSchritt)
             ? '<div class="fm-banner ' . $fehlerKlasse . '" id="fm-ek-fehler">' . self::esc($fehlertext) . '</div>'
             : '';
         $html = '';
 
+        // Waehrend eines aktiven Zwei-Faktor-Schritts bleibt vom
+        // Hauptformular NICHTS sichtbar - rein serverseitig entschieden.
         if ($schritt === '') {
             $html .= Popup::reiter('konto', array(
                 'profil' => array(Lang::t('kopf.reiter_profil'), Popup::icon('person')),
                 'passwort' => array(Lang::t('kopf.reiter_passwort'), Popup::icon('schluessel')),
                 'zweifaktor' => array(Lang::t('kopf.reiter_zweifaktor'), Popup::icon('schild')),
             ), $aktiv);
-
+            // Eigene id, weil der Speichern-Knopf ausserhalb dieses <form>
+            // steht (form="fm-ek-form") - der Reiter Zwei-Faktor hat sein
+            // eigenes <form>, und zwei <form> lassen sich nicht schachteln.
             $html .= '<form id="fm-ek-form" method="post" action="settings.php" class="fm-form-row">' . "\n";
             $html .= '<input type="hidden" name="aktion" value="eigenes_konto_bearbeiten">' . "\n";
             $html .= '<input type="hidden" name="csrf" value="' . self::esc($csrf) . '">' . "\n";
@@ -359,7 +673,8 @@ final class Layout
             $profil = Popup::zeile(Lang::t('kopf.name'), '<input type="text" name="name" value="' . self::esc($name) . '">');
             $profil .= Popup::zeile('E-Mail', '<input type="email" name="email" id="fm-ek-email" value="' . self::esc($email) . '"'
                 . ($istRemoteSupport ? ' readonly' : '') . ' required data-pop-pflicht>', array('pflicht' => true));
-
+            // Sprache im Profil (Nutzerwunsch 2026-09-29): Oberflaeche nach
+            // dem Anmelden und alle Mails an diesen Nutzer.
             $spracheWahl = (isset($user['sprache']) && is_string($user['sprache']) && isset(Lang::SPRACHEN[$user['sprache']]))
                 ? $user['sprache'] : Lang::aktuell();
             $optionen = '';
@@ -368,7 +683,11 @@ final class Layout
                     . self::esc($anzeige) . '</option>';
             }
             $profil .= Popup::zeile(Lang::t('kopf.sprache'), '<select name="sprache">' . $optionen . '</select>');
-
+            // Eine Aenderung der Anmeldeadresse verlangt bei aktivem TOTP den
+            // aktuellen App-Code (settings_eigenes_konto_bearbeiten() prueft
+            // ihn nur bei tatsaechlich geaenderter Adresse) - die Zeile
+            // erscheint deshalb erst, wenn die Adresse von der gespeicherten
+            // abweicht. E-Mail-2FA laeuft als eigener Schritt nach Speichern.
             if ($mfa === 'totp') {
                 $profil .= Popup::zeile(Lang::t('kopf.zwei_faktor_code'),
                     '<input type="text" name="zwei_faktor_code" autocomplete="one-time-code">',
@@ -383,7 +702,8 @@ final class Layout
                 . '<input type="password" name="neues_passwort_wdh" id="fm-ek-pw-wdh" autocomplete="new-password">'
                 . '<span class="fm-status-icon" aria-hidden="true"></span></span>' . Popup::knopfPlatz(2) . '</span>',
                 array('attr' => ' data-pop-sperre="fm-ek-pw="'));
-
+            // Nur fuer einen Passwortwechsel noetig - erscheint deshalb erst,
+            // wenn ein neues Passwort eingegeben wird, und ist dann Pflicht.
             $pw .= Popup::zeile(Lang::t('kopf.aktuelles_passwort'),
                 '<input type="password" name="aktuelles" autocomplete="current-password" data-pop-pflicht>',
                 array('pflicht' => true, 'attr' => ' data-pop-wenn="fm-ek-pw"'));
@@ -392,12 +712,30 @@ final class Layout
             $html .= '</form>' . "\n";
         }
 
+        // Nutzerwunsch 2026-09-06 (Nachtrag): der zweite Faktor wird direkt
+        // unter "Passwort wiederholen" eingerichtet, im selben Popup, egal
+        // von welcher Seite aus es geoeffnet wurde - vorher fuehrte jeder
+        // Einrichtungsknopf auf settings.php und riss den Nutzer aus seiner
+        // aktuellen Seite. $schritt fuehrt durch den Ablauf: '' zeigt die
+        // Zeile mit Status/Einrichten-Knoepfen, 'totp_code'/'email_code'
+        // den jeweiligen Bestaetigungsschritt.
+        // Nutzerwunsch 2026-09-06 (Nachtrag): kein eigener blauer Kasten mehr
+        // fuer die Code-Eingabe - sieht jetzt aus wie jedes andere Formular
+        // hier (weisser Hintergrund, .fm-form-row), der Bestaetigen-Knopf
+        // haengt dafuer wie "Speichern" per form="..." AUSSERHALB des
+        // eigentlichen <form> und ist dadurch genauso zentriert (geerbtes
+        // text-align:center von .fm-modal-karte, das .fm-form-row selbst
+        // wieder auf links setzt - ein Knopf ausserhalb des Formulars bleibt
+        // davon unberuehrt).
         if ($schritt === 'totp_code') {
             $qr = Totp::qrSvg($totpUri);
             if ($qr !== '') {
                 $html .= $qr . "\n";
             }
-
+            // Nutzerwunsch 2026-09-06 (Nachtrag): der Code steht UNTER dem
+            // QR-Code (statt davor), mit Kopieren-Knopf daneben - fuer den
+            // Fall, dass Scannen nicht klappt oder die App das Abtippen
+            // erlaubt.
             $html .= '<p>' . self::esc(Lang::t('kopf.totp_code_label')) . ' <code id="fm-ek-totp-geheimnis">' . self::esc($totpGruppen) . '</code>'
                 . self::kopierenKnopf('fm-ek-totp-geheimnis') . '</p>' . "\n";
             if ($fehlerImSchritt) {
@@ -427,7 +765,11 @@ final class Layout
             $html .= '</form>' . "\n";
             $html .= Popup::fuss('<button type="submit" form="fm-ek-schritt-form" class="fm-btn">' . self::esc(Lang::t('kopf.bestaetigen')) . '</button>');
         } elseif ($schritt === 'email_aendern_code') {
-
+            // Nutzerwunsch 2026-09-06 (Nachtrag): eine geaenderte Adresse bei
+            // aktivem E-Mail-2FA wird erst NACH dieser Bestaetigung wirksam -
+            // der Code ging an die NEUE Adresse, nicht die alte (das war
+            // vorher umgekehrt und brauchte einen eigenen "Code senden"-
+            // Knopf, der damit entfaellt).
             $html .= '<p>' . self::esc(Lang::t('kopf.email_aendern_code_gesendet')) . '</p>' . "\n";
             if ($fehlerImSchritt) {
                 $html .= '<p class="fm-schritt-fehler">' . self::esc($fehlertext) . '</p>' . "\n";
@@ -442,7 +784,14 @@ final class Layout
             $html .= Popup::fuss('<button type="submit" form="fm-ek-schritt-form" class="fm-btn">' . self::esc(Lang::t('kopf.bestaetigen')) . '</button>');
         } else {
             $zfAnfang = strlen($html);
-
+            // Genau EIN <form>, weil in jedem der drei sich ausschliessenden
+            // Zustaende (kein Faktor / erzwungen / abschaltbar) hoechstens
+            // eine Aktion zur Auswahl steht. Zwei Einrichten-Knoepfe teilen
+            // sich dieses eine <form> ueber ihren jeweils eigenen
+            // name="aktion"-Wert am <button> selbst (Standard-HTML, kein
+            // verstecktes Konfliktfeld wie beim "Code senden"-Formular oben)
+            // - es wird nur das Namen/Wert-Paar des tatsaechlich geklickten
+            // Knopfes mitgeschickt.
             $html .= '<form method="post" action="settings.php" class="fm-form-row">' . "\n";
             $html .= '<input type="hidden" name="csrf" value="' . self::esc($csrf) . '">' . "\n";
             $html .= '<input type="hidden" name="user_id" value="' . $eigeneId . '">' . "\n";
@@ -462,7 +811,12 @@ final class Layout
                     $html .= '<span>' . self::esc(Lang::t('kopf.zwei_faktor_keine_option')) . '</span>';
                 }
             } elseif ($mfa === 'email' && $erzwungen) {
-
+                // Reiter "Sicherheit", "Erzwinge 2FA": der Nutzer kann sein
+                // per Vorgabe eingeschaltetes E-Mail-2FA dann nicht selbst
+                // abschalten - kein Knopf statt eines, der in eine
+                // Fehlermeldung liefe.
+                // Statt eines Hilfetexts unter der Zeile steht der Grund
+                // direkt im Status: Pflicht, nicht abschaltbar.
                 $html .= '<span>' . self::esc(Lang::t('kopf.status_aktiv_email_pflicht')) . '</span>';
             } else {
                 $html .= '<span>' . self::esc($mfa === 'email' ? Lang::t('kopf.status_aktiv_email') : Lang::t('kopf.status_aktiv_totp')) . '</span> '
@@ -475,6 +829,10 @@ final class Layout
                 . Popup::reiterInhalt('konto', 'zweifaktor', substr($html, $zfAnfang), $aktiv === 'zweifaktor');
         }
 
+        // Nutzerwunsch 2026-09-06 (Nachtrag): waehrend eines aktiven
+        // Zwei-Faktor-Schritts ist "Speichern" gesperrt - es wuerde sonst
+        // das Hauptformular (Name/E-Mail/Passwort) absenden, waehrend eine
+        // Code-Bestaetigung noch aussteht, was keinen Sinn ergibt.
         if ($schritt === '') {
             $html .= '<div class="fm-modal-speichern-zeile" data-pop-nur-reiter="konto:profil,konto:passwort"'
                 . ($aktiv === 'zweifaktor' ? ' hidden' : '') . '>'
@@ -488,6 +846,13 @@ final class Layout
         ));
     }
 
+    /**
+     * Kleiner Knopf, der den Text von $zielId in die Zwischenablage kopiert
+     * (initCopyButtons() in fm.js) - dieselbe Interaktion wie settings.php
+     * (settings_kopieren_knopf(), z.B. beim Bereitstellungscode), hier als
+     * eigene Fassung, weil settings.php ihrerseits Layout.php einbindet und
+     * nicht umgekehrt.
+     */
     public static function kopierenKnopf(string $zielId): string
     {
         return '<button type="button" class="fm-btn-icon" data-copy-target="' . self::esc($zielId) . '" '
@@ -499,6 +864,13 @@ final class Layout
             . '</svg></button>';
     }
 
+    /**
+     * Bannertexte fuer den Rueckweg aus settings_eigenes_konto_bearbeiten()
+     * (?konto_msg=...) - dasselbe Muster wie settings_msg_banner() in
+     * settings.php, hier eigenstaendig: dieser Banner erscheint auf JEDER
+     * Seite, nicht nur auf settings.php, und die dortige Funktion ist nicht
+     * ohne Autoloader von hier aus erreichbar.
+     */
     private static function kontoMsgBanner(string $code): array
     {
         switch ($code) {
@@ -541,6 +913,29 @@ final class Layout
         }
     }
 
+    /**
+     * Reine Anzeige-Hilfe: faerbt das Statussymbol neben Passwort und
+     * Wiederholung live um, waehrend getippt wird - rot mit Kreuz, bis das
+     * Passwort die Mindestlaenge erreicht bzw. die Wiederholung exakt
+     * uebereinstimmt, danach gruen mit Haken. Reines Feedback, KEINE
+     * Sicherheitsentscheidung - die Laenge und der Abgleich pruefen
+     * serverseitig ohnehin (FM\Auth::MIN_LEN, settings_nutzer_bearbeiten()/
+     * settings_eigenes_konto_bearbeiten()). Ohne JavaScript bleiben die
+     * Symbole schlicht leer, das Formular funktioniert trotzdem.
+     *
+     * Frueher eine lokale Funktion in login.php (login_passwort_pruefung_
+     * skript()) - hierher verschoben, weil das Bearbeiten-Popup der
+     * Nutzerverwaltung UND das "Mein Konto"-Popup (beide ausserhalb von
+     * login.php) dasselbe Verhalten brauchen; login.php ruft jetzt ebenfalls
+     * diese Fassung auf.
+     *
+     * $leerGiltAlsUnveraendert (Partner-Rueckmeldung): in den beiden
+     * Bearbeiten-Popups ist ein LEERES Passwortfeld gueltig - es heisst
+     * "unveraendert lassen", kein Fehler. Ein rotes Kreuz auf einem noch gar
+     * nicht beruehrten Feld waere dort irrefuehrend. login.php's
+     * Kontoerstellung dagegen VERLANGT ein Passwort - dort bleibt die
+     * bisherige sofortige rot/gruen-Bewertung (Vorgabe false).
+     */
     public static function passwortPruefungSkript(
         string $passwortId,
         string $wiederholenId,
@@ -573,6 +968,14 @@ final class Layout
         return $js;
     }
 
+    /**
+     * Schliesst, was head() oeffnet.
+     */
+    /**
+     * Seite "nicht gefunden" mit 404 und Ende des Aufrufs. $art 'site' oder
+     * 'ms' waehlt Texte und Breadcrumb; dieselbe Seite auch, wenn es das Ziel
+     * gibt, nur nicht fuer diesen Nutzer. Braucht FM\SecurityConfig.
+     */
     public static function nichtGefunden(PDO $pdo, array $cfg, array $user, string $art, ?array $kontoFlash, bool $zurueck = true): void
     {
         $site = $art === 'site';
@@ -592,13 +995,33 @@ final class Layout
     public static function foot(): string
     {
         $html = '</main>' . "\n";
-
+        // Versionszeile unter der Hauptbox (Spec 2026-09-28-server-updates,
+        // Abschnitt 3) - ausserhalb von <main>, rechtsbuendig.
         $html .= '<footer class="fm-version">SmartFleet ' . self::esc(\FM\Version::aktuell()) . '</footer>' . "\n";
         $html .= '</body>' . "\n";
         $html .= '</html>' . "\n";
         return $html;
     }
 
+    /**
+     * Prueft die Sitzung anhand des Cookies und leitet auf die Anmeldung
+     * um, wenn keine gueltige Sitzung vorliegt. Eine Sitzung mit
+     * pending=1 (Passwort richtig, zweiter Faktor fehlt) zaehlt hier wie
+     * "nicht angemeldet" - sie darf nur die Code-Eingabe der Anmeldeseite
+     * sehen, sonst nichts. Bei Umleitung endet das Skript hier.
+     *
+     * @return array ['ok'=>true,'user_id'=>int,'pending'=>false]
+     */
+    // Darf diese Sitzung eine geschuetzte Seite sehen?
+    //
+    // Herausgezogen aus requireSession, damit die ENTSCHEIDUNG pruefbar ist:
+    // requireSession selbst ruft header() und exit auf und laesst sich in einem
+    // Testlaeufer nicht aufrufen, ohne ihn zu beenden. Diese Funktion ist die
+    // eigentliche Sicherheitsregel und hat eigene Tests.
+    //
+    // pending zaehlt wie NICHT angemeldet: Passwort richtig, zweiter Faktor
+    // fehlt noch. So eine Sitzung darf ausschliesslich die Code-Eingabe sehen -
+    // wuerde sie hier durchgelassen, haette der zweite Faktor keine Wirkung.
     public static function sessionOk(array $chk): bool
     {
         if (!isset($chk['ok']) || !$chk['ok']) {
@@ -607,12 +1030,34 @@ final class Layout
         return empty($chk['pending']);
     }
 
+    /**
+     * Liest (und loescht) den "Mein Konto"-Flash der aktuellen Sitzung fuer
+     * head()s $kontoFlash-Parameter - der duenne, unvermeidbar unreine Teil
+     * (Cookie + Datenbank), den jedes UI-Skript vor seinem sonst reinen
+     * Rendern einmal aufruft, statt die Cookie-Lese-Logik viermal zu
+     * wiederholen (index.php/site.php/miniserver.php/settings.php).
+     */
     public static function kontoFlashLesen(PDO $pdo): ?array
     {
         $sid = self::sid();
         return Session::takeFlash($pdo, $sid);
     }
 
+    /**
+     * Liest denselben Sitzungs-Flash EINMAL und trennt ihn in den
+     * Ergebnisbanner einer Aktion (z.B. "nutzer_bearbeitet") und den
+     * "Mein Konto"-Flash - beide teilen sich denselben Sitzungs-Slot
+     * (FM\Session::setFlash() haelt hoechstens einen), nie gleichzeitig
+     * gesetzt. Ersetzt in settings.php/site.php/miniserver.php den
+     * frueheren Weg ueber ?msg=... in der Adresse (Nutzerwunsch: auch der
+     * Ergebniscode einer Aktion soll nicht in der URL/im Browserverlauf/im
+     * Server-Log stehen, wie schon beim "Mein Konto"-Popup) - die
+     * schreibende Seite legt dafuer statt ?msg=... einen Flash mit
+     * 'banner_msg' (und optional 'banner_n' fuer die Anzahl einer
+     * Sammelaktion) an.
+     *
+     * @return array{msg: string, n: int, konto: ?array}
+     */
     public static function flashLesen(PDO $pdo): array
     {
         $flash = self::kontoFlashLesen($pdo);
@@ -639,6 +1084,10 @@ final class Layout
         return $chk;
     }
 
+    /**
+     * Hinweis auf eine neue Server-Version (Spec 2026-09-28-server-updates,
+     * Abschnitt 7) - fail-open: ein Fehler hier darf keine Seite verhindern.
+     */
     private static function updateHinweis(array $user): string
     {
         if (self::$updatePdo === null || !isset($user['id'])) {
@@ -654,21 +1103,39 @@ final class Layout
         }
     }
 
+    /**
+     * Leitet ein CSRF-Merkzeichen aus der Sitzungs-ID ab.
+     *
+     * Bewusst KEINE eigene Ablage (Datenbankspalte oder zweites Cookie) -
+     * das Merkzeichen gehoert in die Sitzung, sonst entstehen zwei
+     * Zustaende, die auseinanderlaufen koennen (Task 8). Die Sitzungs-ID
+     * selbst ist ein 32 Byte langer Zufallswert (siehe Session::start()) und
+     * steht nur im HttpOnly-Cookie - eine fremde Seite kennt sie nicht und
+     * kann dieses Merkzeichen deshalb nicht berechnen, auch wenn sie den
+     * angemeldeten Partner zu einem Formularversand verleitet.
+     */
     public static function csrfToken(string $sid): string
     {
         return hash('sha256', 'fm-csrf|' . $sid);
     }
 
+    /** Merkzeichen aus Formular oder Kopf gegen das erwartete; leer ist nie gleich. */
     public static function csrfGleich(string $soll, string $ist): bool
     {
         return $ist !== '' && hash_equals($soll, $ist);
     }
 
+    /** Sitzungs-ID aus dem Cookie, leer ohne Cookie. */
     public static function sid(): string
     {
         return isset($_COOKIE[self::SID_COOKIE]) ? (string)$_COOKIE[self::SID_COOKIE] : '';
     }
 
+    /**
+     * Liest die Farbwahl aus dem Cookie. Alles ausser dem Wert 'dark' gilt
+     * als hell - eine unbekannte oder fehlende Wahl fuehrt nicht zu einem
+     * Fehler.
+     */
     private static function currentTheme(): string
     {
         if (isset($_COOKIE[self::THEME_COOKIE]) && $_COOKIE[self::THEME_COOKIE] === 'dark') {
@@ -677,6 +1144,21 @@ final class Layout
         return 'light';
     }
 
+    /**
+     * Das Server-Icon vor "SmartFleet" im Kopf, inline statt <img src=...> -
+     * derselbe Grund wie in setup.php: dieser Hoster liefert .svg-Dateien
+     * per HTTP mit 404 aus (gemessen), inline haengt an keiner
+     * Hoster-Eigenheit. icon-transparent.svg (ohne den gruenen Quadrat-
+     * Hintergrund), nicht icon.svg - der Kopf ist schmal, ein eigener
+     * Kachel-Hintergrund waere hier ein zweites, unpassendes Element.
+     */
+    /**
+     * $groesse/$farbe parametrisiert (Nutzerwunsch 2026-09-06: dasselbe Logo
+     * gross auf der Anmeldeseite, siehe login.php) - Vorgabe 44/currentColor
+     * bleibt exakt der bisherige, einzige Aufrufer (Kopf-Marke) unveraendert.
+     * Der Cache ist deshalb nach Groesse+Farbe geschluesselt, nicht mehr ein
+     * einzelner Wert.
+     */
     public static function iconSvg(int $groesse = 44, string $farbe = 'currentColor'): string
     {
         static $cache = array();
@@ -696,12 +1178,31 @@ final class Layout
             '<svg width="' . $groesse . '" height="' . $groesse . '" style="display:block;flex:none" ',
             $inhalt
         );
-
+        // Die "Wolke" (Ringe, Diagonalen, vier Punkte) ist fest schwarz
+        // (#08120B) - auf dem dunklen Kopf ginge sie sonst unter. Nur diese
+        // Linien wechseln auf currentColor (folgt automatisch der Text-
+        // farbe des Kopfes, hell wie dunkel); die eigenen Farben der
+        // Geraete-Zeichnung darunter (orange/tuerkis/grau) bleiben unberuehrt
+        // - die stellen ein echtes Geraet dar, keinen Text.
         $inhalt = str_replace('#08120B', $farbe, $inhalt);
         $cache[$schluessel] = $inhalt;
         return $cache[$schluessel];
     }
 
+    /**
+     * Favicon als Data-URI statt <link href="icons/favicon.svg"> - derselbe
+     * Grund wie bei iconSvg()/deviceIconSvg(): dieser Hoster liefert .svg-
+     * Dateien per HTTP mit 404 aus, unabhaengig von eigener .htaccess. Ein
+     * <link>, der auf eine echte Datei zeigt, waere dort ein kaputtes
+     * Favicon; eine Data-URI haengt an nichts Externem und funktioniert
+     * damit auf jedem Hoster.
+     *
+     * Eigene Datei favicon.svg, NICHT icon.svg (Partner-Rueckmeldung
+     * 2026-09-18): Das volle Marken-Icon (vier Ringe, Diagonalen,
+     * Mittelgeraet) verliert bei 16px jede Kontur und wirkt wie eine Bluete.
+     * favicon.svg traegt eine eigens dafuer vereinfachte, bei 16px noch
+     * lesbare Zeichnung - Begruendung dort im Dateikommentar.
+     */
     public static function faviconLink(): string
     {
         static $cache = null;
@@ -718,6 +1219,14 @@ final class Layout
         return $cache;
     }
 
+    /**
+     * Inline-SVG fuer eine kleine Geraete-/Typ-Markierung (Miniserver,
+     * LoxBerry, Standort-Pin) - derselbe Grund wie bei iconSvg(): dieser
+     * Hoster liefert .svg-Dateien per HTTP mit 404 aus, inline haengt an
+     * keiner Hoster-Eigenheit. Anders als iconSvg() wird keine Farbe
+     * ersetzt - diese Zeichnungen tragen ihre eigenen Farben, keinen an den
+     * Seitenhintergrund angepassten "Wolken"-Umriss.
+     */
     public static function deviceIconSvg(string $datei, int $groesse = 20): string
     {
         static $cache = array();
@@ -740,6 +1249,17 @@ final class Layout
         return $cache[$schluessel];
     }
 
+    /**
+     * Rohes SVG-Asset aus server/icons/ (Phase 4: SVG-Anschlussskizzen) -
+     * $datei traegt hier die Endung (anders als deviceIconSvg(), das sie
+     * selbst anhaengt), weil diese Methode fuer beliebige Dateien in der
+     * Ablage gedacht ist, nicht nur fuer kleine, nach Konvention benannte
+     * Symbole. Entfernt NUR die <?xml ... ?>-Prolog-Zeile (mehrere
+     * eingebettete SVGs im selben HTML-Dokument duerfen sie nicht mehrfach
+     * mitbringen, sonst ist das HTML ungueltig) - anders als
+     * deviceIconSvg() KEINE erzwungene width/height: diese Zeichnungen
+     * sollen ueber ihre eigene viewBox plus umgebendes CSS skalieren.
+     */
     public static function assetSvgRoh(string $datei): string
     {
         static $cache = array();
@@ -755,6 +1275,14 @@ final class Layout
         return $cache[$datei];
     }
 
+    /**
+     * Kleines Strichzeichnungs-Icon (Feather-Icons-Stil, 24x24-Raster,
+     * 2px-Strich) fuer Aktions-Knoepfe - stroke="currentColor" uebernimmt
+     * automatisch die Textfarbe des umgebenden Knopfes, anders als
+     * iconSvg()/deviceIconSvg() oben keine Datei, sondern eingebettete
+     * Pfaddaten (die Symbole sind zu klein, um eine eigene .svg-Datei je
+     * Symbol zu rechtfertigen).
+     */
     public static function aktionIconSvg(string $pfade): string
     {
         return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
@@ -762,16 +1290,23 @@ final class Layout
             . $pfade . '</svg>';
     }
 
+    /**
+     * Pfeil in eine Ablage - Download. Ein einziger Ort statt einer Kopie je
+     * Reiter (Backup, Projekt, ...): zwei Fassungen desselben Symbols
+     * liefen sonst beim naechsten Icon-Wechsel auseinander.
+     */
     public static function iconDownload(): string
     {
         return self::aktionIconSvg('<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/>');
     }
 
+    /** Pfeil aus einer Ablage heraus, nach oben - Einchecken. Der senkrechte Spiegel von iconDownload(). */
     public static function iconUpload(): string
     {
         return self::aktionIconSvg('<path d="M12 21V9"/><path d="M7 14l5-5 5 5"/><path d="M4 5h16"/>');
     }
 
+    /** Kamera - "Als Bild speichern" (chart.php/systemchart.php, Vollbild-Verlauf). */
     public static function iconKamera(): string
     {
         return self::aktionIconSvg(
@@ -780,21 +1315,36 @@ final class Layout
         );
     }
 
+    /** Gestricheltes Rechteck - "Bereich zoomen" (chart.php/systemchart.php, Bereich-Zoom-Knopf). */
     public static function iconBereichZoom(): string
     {
         return self::aktionIconSvg('<rect x="3" y="3" width="18" height="18" rx="1" stroke-dasharray="3 3"/>');
     }
 
+    /**
+     * Kreispfeil gegen den Uhrzeigersinn - Filter oder Suche zuruecksetzen
+     * (vorher das Schriftzeichen &#8634;), gespiegelt auch "Werteliste
+     * anfordern" in den Systemwerten. Eigenes Symbol, weil iconUndo() fuer
+     * "Auscheckung zurueckziehen" steht.
+     */
     public static function iconZuruecksetzen(): string
     {
         return self::aktionIconSvg('<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>');
     }
 
+    /** Kreisfoermiger Ruecksetzpfeil - Auscheckung zurueckziehen. */
     public static function iconUndo(): string
     {
         return self::aktionIconSvg('<path d="M3 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L3 10"/>');
     }
 
+    /**
+     * Doppelter Kreispfeil - automatische Aktualisierung (chart.php/
+     * systemchart.php, Ein/Aus-Schalter fuer die Daueranzeige). Bewusst ein
+     * eigenes Symbol statt iconUndo(): dessen einzelner Ruecksetzpfeil steht
+     * an anderer Stelle bereits fuer "rueckgaengig machen", ein Doppelpfeil
+     * ist das ueblichere Zeichen fuer "aktualisieren".
+     */
     public static function iconAktualisieren(): string
     {
         return self::aktionIconSvg(
@@ -804,6 +1354,11 @@ final class Layout
         );
     }
 
+    /**
+     * Kreis aus zwei Pfeilen - "Update verfuegbar" neben der Miniserver-
+     * Firmware (Ui\Firmware). Dieselbe Form wie iconAktualisieren(), eigene
+     * Methode, damit ein spaeterer Wechsel des einen das andere nicht mitzieht.
+     */
     public static function iconUpdate(): string
     {
         return self::aktionIconSvg(
@@ -813,12 +1368,19 @@ final class Layout
         );
     }
 
+    /**
+     * Button "Alle Freigaben loeschen" (Reiter Charts, Listen Dashboards und
+     * Systemschemata; Entwurf Variante B, 2026-11-04): Text-Button in
+     * Gefahrfarbe, zunaechst verborgen - das Seitenskript zeigt ihn, sobald
+     * die Liste eine Freigabe enthaelt. $attr ist der Hook des Skripts.
+     */
     public static function alleFreigabenKnopf(string $attr): string
     {
         return '<button type="button" class="fm-btn-alle-freigaben"' . $attr . ' hidden>'
             . self::iconTeilen() . '<span>' . self::esc(Lang::t('freigabe.alle_loeschen')) . '</span></button>' . "\n";
     }
 
+    /** Box mit Pfeil nach oben - "Freigabe" (chart.php/systemchart.php, Freigabe-Knopf). */
     public static function iconTeilen(): string
     {
         return self::aktionIconSvg(
@@ -827,6 +1389,16 @@ final class Layout
         );
     }
 
+    /**
+     * Sanduhr - eine angestossene Aktion laeuft noch (Systemwerte: der Wert
+     * wurde angefordert, die Antwort des Miniservers steht noch aus).
+     * Nutzerkorrektur 2026-09-22: eine erste Fassung mit geraden Diagonalen
+     * traf sich in der Mitte in einem einzigen Punkt und sah bei 18px
+     * Kantenlaenge (runde Linienenden, siehe aktionIconSvg()) eher nach
+     * einem Ventilsymbol aus. Jetzt zwei geschwungene Linien je Seite mit
+     * einem kurzen, sichtbaren Steg in der Mitte statt eines Punktes -
+     * dadurch bleibt die Wespentaille des Glases auch klein erkennbar.
+     */
     public static function iconSanduhr(): string
     {
         return self::aktionIconSvg(
@@ -836,6 +1408,7 @@ final class Layout
         );
     }
 
+    /** Papierkorb - Loeschen. */
     public static function iconTrash(): string
     {
         return self::aktionIconSvg(
@@ -846,6 +1419,7 @@ final class Layout
         );
     }
 
+    /** Stift - Umbenennen/Bearbeiten. */
     public static function iconEdit(): string
     {
         return self::aktionIconSvg(
@@ -854,6 +1428,7 @@ final class Layout
         );
     }
 
+    /** Zwei ueberlappende Blaetter - Als Kopie speichern. */
     public static function iconCopy(): string
     {
         return self::aktionIconSvg(
@@ -862,6 +1437,13 @@ final class Layout
         );
     }
 
+    /**
+     * Diskette - "Programm herunterladen" im Projekt-Reiter (Nutzerwunsch
+     * 2026-09-13: das Download-Symbol dort war identisch zum Auschecken-
+     * Pfeil der eigenen Projektdateien direkt darunter). iconDownload()
+     * bleibt fuer Auschecken und die Backup-Downloads unveraendert - nur
+     * dieser eine Aufrufer wechselt.
+     */
     public static function iconSave(): string
     {
         return self::aktionIconSvg(
@@ -871,6 +1453,7 @@ final class Layout
         );
     }
 
+    /** Auge - etwas sichtbar machen (Kennwort anzeigen). */
     public static function iconEye(): string
     {
         return self::aktionIconSvg(
@@ -879,11 +1462,18 @@ final class Layout
         );
     }
 
+    /**
+     * Pfeil nach unten - oeffnet eine Auswahlliste (Schriftgroesse im
+     * Systemschema). Eigenes Symbol statt des Pfeils, den ein <select>
+     * mitbringt: Hier steht ein Eingabefeld daneben, in das man auch
+     * tippen kann, und der Pfeil gehoert zum Knopf, nicht zum Feld.
+     */
     public static function iconChevronUnten(): string
     {
         return self::aktionIconSvg('<path d="M6 9l6 6 6-6"/>');
     }
 
+    /** Winkel nach links/rechts - Blaettern in der Miniserver-Leiste (FM\Ui\MsTabs). */
     public static function iconChevronLinks(): string
     {
         return self::aktionIconSvg('<path d="M15 6l-6 6 6 6"/>');
@@ -894,11 +1484,19 @@ final class Layout
         return self::aktionIconSvg('<path d="M9 6l6 6-6 6"/>');
     }
 
+    /** Pluszeichen - etwas hinzufuegen (Knopf "Kachel hinzufuegen"). */
     public static function iconPlus(): string
     {
         return self::aktionIconSvg('<path d="M12 5v14"/><path d="M5 12h14"/>');
     }
 
+    /**
+     * Bild - der Knopf "Hintergrundbild" in der Vollansicht eines
+     * Systemschemas. Rahmen, Sonne und ein angedeuteter Berg: dasselbe
+     * Zeichenvokabular wie die uebrigen Symbole (nur Striche, kein
+     * Flaechenfueller), damit es neben Stift und Teilen nicht aus der Reihe
+     * faellt.
+     */
     public static function iconBild(): string
     {
         return self::aktionIconSvg(
@@ -908,12 +1506,33 @@ final class Layout
         );
     }
 
+    /**
+     * Die Kopfzeile einer reinen ANZEIGESEITE: Marke links, rechts der Name
+     * dessen, was gezeigt wird, und die Werkzeuge dazu.
+     *
+     * Eine Stelle fuer beide Seiten, die es gibt - die oeffentliche Freigabe
+     * (share.php, Chart und Dashboard) und die Dashboard-Vollansicht. Sie
+     * sollen zeichengleich aussehen, damit ein Dashboard auf einem Monitor
+     * dieselbe Flaeche hat, egal ueber welchen der beiden Wege es dort
+     * hinkam (Nutzerwunsch 2026-09-24). Zwei Fassungen desselben Kopfes
+     * liefen beim naechsten Umbau auseinander.
+     *
+     * $titel und $unter stehen in EINER Zeile, durch "·" getrennt, rechts -
+     * nicht untereinander: Jede Zeile Kopf ist eine Zeile weniger Diagramm.
+     *
+     * $werkzeug ist fertiges, bereits maskiertes Markup (die Icon-Knoepfe der
+     * Vollansicht); leer auf der Freigabe-Seite, die nichts zu bedienen hat.
+     */
     public static function shareKopf(
         string $partnerName, string $titel, string $unter, string $werkzeug = '', string $mitte = ''
     ): string {
         $html = '<header class="fm-share-kopf">' . "\n";
         $html .= '<div class="fm-share-marke">' . self::iconSvg(28) . '<span>SmartFleet</span></div>' . "\n";
-
+        // Fertiges, bereits maskiertes Markup fuer die MITTE des Kopfes -
+        // bisher nur der Warnhinweis "noch nicht gespeichert" der
+        // Dashboard-Vollansicht. Absolut positioniert (fm.css), damit er
+        // wirklich mittig steht und nicht zwischen Marke und Werkzeugen
+        // eingeklemmt wird.
         if ($mitte !== '') {
             $html .= $mitte;
         }
@@ -935,11 +1554,20 @@ final class Layout
         return $html;
     }
 
+    /**
+     * Kreuz - Meldung schliessen. Steht als <template id="fm-icon-x"> auf
+     * JEDER Seite (siehe head()), damit die Skripte es nehmen koennen:
+     * fm.js, charts-auswahl.js und dashboard.js bauen ihr Schliessen-Kreuz
+     * erst zur Laufzeit und hatten dort bis 2026-09-24 ein Schriftzeichen
+     * (&times;) - genau das, was die Projektregel "Symbole sind gezeichnet"
+     * ausschliesst.
+     */
     public static function iconX(): string
     {
         return self::aktionIconSvg('<path d="M6 6l12 12"/><path d="M18 6L6 18"/>');
     }
 
+    /** Stift - Bearbeitungsmodus ein- und ausschalten (Dashboard-Vollansicht). */
     public static function iconStift(): string
     {
         return self::aktionIconSvg(
@@ -948,6 +1576,7 @@ final class Layout
         );
     }
 
+    /** Offenes Schloss - Entsperren (nur Rolle Inhaber). */
     public static function iconUnlock(): string
     {
         return self::aktionIconSvg(
@@ -956,11 +1585,13 @@ final class Layout
         );
     }
 
+    /** Mond - in den dunklen Modus wechseln (Kopfzeile, Hell/Dunkel-Button). */
     public static function iconMond(): string
     {
         return self::aktionIconSvg('<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/>');
     }
 
+    /** Sonne - in den hellen Modus wechseln (Kopfzeile, Hell/Dunkel-Button). */
     public static function iconSonne(): string
     {
         return self::aktionIconSvg(
@@ -970,11 +1601,13 @@ final class Layout
         );
     }
 
+    /** Haken - "ja" (z. B. Passwort Tresor: automatisch uebermittelt). */
     public static function iconCheck(): string
     {
         return self::aktionIconSvg('<path d="M20 6 9 17l-5-5"/>');
     }
 
+    /** Geschlossenes Schloss - ein Tresor ist eingerichtet (Standortliste, Reiter "Standort Management"). */
     public static function iconLock(): string
     {
         return self::aktionIconSvg(
@@ -983,11 +1616,13 @@ final class Layout
         );
     }
 
+    /** Raute/Hash - Pruefsummen-Download. Ein einziger Ort statt einer Kopie je Seite. */
     public static function iconHash(): string
     {
         return self::aktionIconSvg('<path d="M9 3 7 21"/><path d="M17 3l-2 18"/><path d="M4 9h16"/><path d="M3 15h16"/>');
     }
 
+    /** Zahnrad (Konfigurations-Knopf) - 24x24, dasselbe Muster wie iconSanduhr(). */
     public static function iconZahnrad(): string
     {
         return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
@@ -999,11 +1634,18 @@ final class Layout
             . '</svg>';
     }
 
+    /**
+     * Baut die obere Navigation. self::$navItems traegt Uebersetzungs-
+     * schluessel, keine fertigen Texte mehr (siehe Lang) - trotzdem ueber
+     * esc(), damit diese Stelle nicht die eine Ausnahme von der Regel ist.
+     */
     private static function nav(string $aktiv, array $user): string
     {
         $out = '';
         foreach (self::$navItems as $key => $eintrag) {
-
+            // Nutzerwunsch: "Systemadministration" existiert fuer eine Rolle
+            // unterhalb der geforderten Mindestrolle nicht einmal sichtbar -
+            // kein ausgegrauter oder gesperrter Punkt, er fehlt komplett.
             if ($eintrag['mindestrolle'] !== null && !Rollen::darf($user, $eintrag['mindestrolle'])) {
                 continue;
             }

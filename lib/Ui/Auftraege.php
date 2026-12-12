@@ -1,17 +1,26 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
 namespace FM\Ui;
 
 use FM\Lang;
 
+/**
+ * Reiter "Auftraege" der Standortseite (Fassung B aus dem Artefakt "Reiter
+ * Auftraege", 2026-09-30): das Protokoll aller Auftraege an den LoxBerry.
+ * Ausgeloest werden sie dort, wo man ihr Ergebnis sieht - Backup im Reiter
+ * Backups, Fernwartung im Seitenkopf, Projektdatei unter Systemwerte,
+ * Passwoerter im Tresor. Hier steht nur "Lebenszeichen anfordern", weil es
+ * zu keinem anderen Reiter gehoert.
+ *
+ * Auftragsnamen, Zustaende und die bekannten Rueckmeldungen des Agenten
+ * kommen uebersetzt aus lang/*.ini. Der Agent meldet deutsch ohne Umlaute
+ * (agent/bin/fm_sync.pl, %HANDLER); eine unbekannte Rueckmeldung erscheint
+ * unveraendert, damit nichts verschwindet, was ein neueres Plugin meldet.
+ */
 final class Auftraege
 {
-
+    /** Zustand => Badge-Klasse (fm.css, dieselben wie im Systemstatus). */
     const ZUSTAENDE = array(
         'queued'    => 'fm-badge-off',
         'delivered' => 'fm-badge-info',
@@ -19,6 +28,7 @@ final class Auftraege
         'failed'    => 'fm-badge-error',
     );
 
+    /** Wortlaut des Agenten => Sprachschluessel (auftrag.rueck_*). */
     const RUECKMELDUNGEN = array(
         'pong' => 'pong',
         'Backup erzeugt' => 'backup_erzeugt',
@@ -35,10 +45,16 @@ final class Auftraege
         'Tunnel beendet' => 'tunnel_beendet',
         'Tunnel nicht beendet' => 'tunnel_nicht_beendet',
         'unbekannter Auftragstyp' => 'unbekannt',
-
+        // Store::queuedJobs() - der Server selbst, nicht der Agent.
         'nicht quittiert nach 3 Auslieferungsversuchen' => 'nicht_quittiert',
     );
 
+    /**
+     * Wortlaut vor den Meldungscodes (Plugin bis 1.2.3, Firmware bis 1.0.1)
+     * => Code aus FM\Meldungstext. Die Updates der Geraete kamen erst kurz
+     * davor und standen nie in der Tabelle oben; ihre Auftraege bleiben im
+     * Protokoll stehen.
+     */
     const ALTE_CODES = array(
         'Plugin-Daten nicht lesbar' => 'job_plugin_daten',
         'keine release.cfg' => 'job_update_keine_releasecfg',
@@ -49,6 +65,7 @@ final class Auftraege
         'angenommen' => 'job_fw_angenommen',
     );
 
+    /** Uebersetzter Name eines Auftragstyps, unbekannte roh. */
     public static function typText(string $typ): string
     {
         $k = 'auftrag.typ_' . $typ;
@@ -66,9 +83,11 @@ final class Auftraege
         return isset(self::ZUSTAENDE[$zustand]) ? self::ZUSTAENDE[$zustand] : 'fm-badge-off';
     }
 
+    /** Uebersetzte Rueckmeldung; eine unbekannte kommt unveraendert zurueck. */
     public static function rueckText(string $roh, ?string $code = null, $args = null): string
     {
-
+        // Neuere Gateways senden einen Code (FM\Meldungstext); die Tabelle
+        // oben bleibt fuer aeltere.
         if ($code !== null && $code !== '') {
             require_once __DIR__ . '/../Meldungstext.php';
             $t = \FM\Meldungstext::text($code, $args, '');
@@ -100,6 +119,12 @@ final class Auftraege
         return $roh;
     }
 
+    /**
+     * Ziel eines Auftrags aus der Nutzlast, fuer die zweite Zeile der
+     * Auftragsspalte. Nur die Geraetenummer und der Schalter "dauerhaft" -
+     * sonst nichts aus payload: bei tunnel_open steht dort die
+     * Challenge-Antwort.
+     */
     public static function zielText(string $typ, array $payload, array $geraeteNamen): string
     {
         if ($typ === 'backup_now' || $typ === 'projekt_neu') {
@@ -116,6 +141,13 @@ final class Auftraege
         return '';
     }
 
+    /**
+     * Banner nach einer Aktion aus diesem Umfeld (action.php) - gemeinsam
+     * fuer site.php und miniserver.php (Backup aus dem Reiter Backup einer
+     * Miniserver-Seite). Leerer Text = nicht von hier.
+     *
+     * @return array{klasse:string, text:string}
+     */
     public static function banner(string $code): array
     {
         switch ($code) {
@@ -131,6 +163,10 @@ final class Auftraege
         return array('klasse' => '', 'text' => '');
     }
 
+    /**
+     * Inhalt des Reiters. $auftraege aus Site::auftraege(), $tage die
+     * Aufbewahrung (Events::keepDaysFor()), $darfAusloesen ab Administrator.
+     */
     public static function rendern(array $auftraege, array $geraeteNamen, string $siteId, string $csrf, bool $darfAusloesen, int $tage): string
     {
         $t = function (string $k): string { return Layout::esc(Lang::t($k)); };
@@ -153,6 +189,10 @@ final class Auftraege
             return $h . '<p class="fm-charts-hinweis">' . $t('auftrag.keine') . '</p>' . "\n";
         }
 
+        // Filter: Auftragsarten aus den vorhandenen Zeilen, Zustaende fest.
+        // Eigene Filternamen (auftragtyp/-zustand): fm.js stellt Filter nach
+        // dem Neuladen ueber ihren NAMEN seitenweit wieder her - "zustand"
+        // gibt es schon im Alarmmanagement und in den Einstellungen.
         $typen = array();
         foreach ($auftraege as $j) {
             $typen[(string)$j['type']] = self::typText((string)$j['type']);
@@ -196,13 +236,16 @@ final class Auftraege
             $roh = $j['result'] !== null ? (string)$j['result'] : '';
             $rueck = self::rueckText($roh, isset($j['result_code']) ? (string)$j['result_code'] : null,
                 isset($j['result_args']) ? $j['result_args'] : null);
-
+            // Kein Gateway fuehrt den Miniserver (Spec 2026-10-06-mehrere-
+            // geraete, 5.4): der Auftrag wartet, bis eines ihn uebernimmt.
             if ($zustand === 'queued' && array_key_exists('device_id', $j) && $j['device_id'] === null && $rueck === '') {
                 $rueck = Lang::t('auftrag.ohne_gateway');
             }
             $von = isset($j['von_name']) && $j['von_name'] !== null && $j['von_name'] !== '' ? (string)$j['von_name'] : '';
             $fehler = $zustand === 'failed';
 
+            // data-*: Filterwerte roh (initFilter()), dazu alles fuers
+            // Detail-Popup (initAuftragModal() in fm.js).
             $h .= '<tr data-auftragtyp="' . Layout::esc($typ) . '" data-auftragzustand="' . Layout::esc($zustand) . '"'
                 . ' data-titel="' . Layout::esc(self::typText($typ)) . '"'
                 . ' data-ziel="' . Layout::esc($ziel) . '"'
@@ -217,7 +260,8 @@ final class Auftraege
                 . ' data-rueck-roh="' . Layout::esc($rueck !== $roh ? $roh : '') . '">';
             $h .= '<td class="fm-col-zeitpunkt">' . Layout::zeit((int)$j['created_at']) . '</td>';
             $badge = '<span class="fm-badge ' . self::zustandKlasse($zustand) . '">' . Layout::esc(self::zustandText($zustand)) . '</span>';
-
+            // Auf dem Handy faellt die Spalte Zustand weg, das Abzeichen
+            // steht dann unter dem Auftrag (fm.css, fm-auftrag-zustand-mobil).
             $h .= '<td>' . Layout::esc(self::typText($typ))
                 . ($ziel !== '' ? '<span class="fm-auftrag-ziel">' . Layout::esc($ziel) . '</span>' : '')
                 . '<span class="fm-auftrag-zustand-mobil">' . $badge . '</span></td>';
@@ -232,6 +276,7 @@ final class Auftraege
         return $h . self::detailPopup();
     }
 
+    /** Detail zu einem Auftrag, befuellt von initAuftragModal() (fm.js). */
     private static function detailPopup(): string
     {
         $L = function (string $k): string { return Lang::t($k); };
@@ -259,22 +304,33 @@ final class Auftraege
         ));
     }
 
+    /** Pulslinie - Button "Lebenszeichen anfordern". */
     public static function iconPuls(): string
     {
         return Layout::aktionIconSvg('<path d="M3 12h4l2.5-6 4 12L16 12h5"/>');
     }
 
+    /** Datenbank-Stapel - Button "Backup erstellen". */
     public static function iconBackup(): string
     {
         return Layout::aktionIconSvg('<ellipse cx="12" cy="6" rx="7" ry="2.6"/><path d="M5 6v6c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6"/>'
             . '<path d="M5 12v6c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6v-6"/>');
     }
 
+    /** Durchgestrichene Glocke - Button "Stummschalten". */
     public static function iconStumm(): string
     {
         return Layout::aktionIconSvg('<path d="M6 16V11a6 6 0 0 1 9.5-4.9M18 10.5V16l1.5 2H6.5"/><path d="M10 20.5a2 2 0 0 0 4 0"/><path d="M3.5 3.5l17 17"/>');
     }
 
+    /**
+     * Button und Popup "Backup erstellen" (Vorlage C) fuer den Reiter
+     * Backups. $optionen: msno => Beschriftung; mit $festMsno (Miniserver-
+     * Seite) steht statt der Auswahl nur der Name, und der Rueckweg fuehrt
+     * dorthin zurueck.
+     *
+     * @return array{knopf:string, popup:string}
+     */
     public static function backupErstellen(string $siteId, string $csrf, array $optionen, ?int $festMsno = null): array
     {
         $esc = function (string $s): string { return Layout::esc($s); };

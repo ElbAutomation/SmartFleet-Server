@@ -1,9 +1,9 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Sitzungsauthentifizierte Uebertragung eines Stuecks - siehe
+// projekt-custom-init.php fuer die Begruendung der Sitzungspruefung ohne
+// FM\Ui\Layout::requireSession(). Kein Audit-Eintrag je Stueck (siehe dort:
+// der eine Eintrag beim Start reicht) - Sitzung/CSRF/Rolle werden trotzdem
+// bei JEDER Anfrage neu geprueft.
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';

@@ -1,9 +1,9 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Chart-Katalog aus der gespeicherten Projektdatei: Bau (nur bei geaenderter
+// Datei oder geaendertem Elementkatalog), Suche mit Filtern, Sortierung und
+// Blaettern. Schluessel eines Werts: (Standort, Miniserver, Baustein-UUID,
+// Live-Name des Ausgangs) - Baustein-UUIDs koennen sich bei kopierten Projekten
+// oder mehreren Standorten doppeln, der Standort steht deshalb immer dabei.
 declare(strict_types=1);
 
 namespace FM;
@@ -19,34 +19,80 @@ require_once __DIR__ . '/ProjektAblage.php';
 
 final class ChartKatalog
 {
-
+    /**
+     * Lesart der Projektdatei; bei Aenderung erhoehen, damit ein mit der
+     * alten Lesart gebauter Katalog neu entsteht (2: UTF-8-Reparatur, vorher
+     * brach der Katalog an einem ungueltigen Byte ab; 3: doppelte Attribute,
+     * vorher brach er an "Attribute ... redefined" ab).
+     */
     const LESER = 3;
 
+    /** Stand, an dem ein gebauter Katalog haengt: Elementkatalog und Lesart. */
     public static function baustand(): string
     {
         return substr(hash('sha256', Elementkatalog::stand() . '|' . self::LESER), 0, 16);
     }
 
     const BATCH = 200;
-
+    /** Beispielbausteine je nicht analysiertem Typ (fuer die Analyse, Task 3). */
     const UNBEKANNT_BEISPIELE = 2;
-
+    /**
+     * Deckel der gemeldeten Typen. Der Speicher waechst mit der Zahl der
+     * TYPEN, nicht der Bausteine - aber auch die ist in einer fremden Datei
+     * nicht zugesichert. 500 unbekannte Typen sind bereits das Zehnfache
+     * dessen, was eine echte Anlage kennt.
+     */
     const UNBEKANNT_TYPEN_MAX = 500;
-
+    /** @var array<string, string[]> Typ => Baustein-UUIDs des letzten Baus in diesem Prozess */
     private static $unbekannte = array();
-
+    /**
+     * Harte Obergrenze je Miniserver. Gemessen: 55 600 Zeilen als PHP-Arrays
+     * sind 45 MB - bei 128 MB memory_limit (kleinster gemeinsamer Nenner,
+     * siehe CLAUDE.md) waere das Sammeln im Speicher der sichere Weg ins
+     * Aus. Gebaut wird deshalb streamend, und jenseits dieser Grenze bricht
+     * der Bau ab, statt die Datenbank vollzuschreiben.
+     */
     const MAX_ZEILEN = 60000;
-
+    /** @var int|null Test-Haken: gesenkte Grenze statt MAX_ZEILEN; null = Konstante. */
     private static $maxZeilen = null;
 
+    /** Nur fuer Tests: senkt die Zeilengrenze; null stellt MAX_ZEILEN wieder her. */
     public static function setzeMaxZeilen(?int $n): void
     {
         self::$maxZeilen = $n;
     }
-
+    /**
+     * Grenzen der Suchparameter. Beide kommen aus dem Browser und sind damit
+     * frei waehlbar.
+     *
+     * SUCHE_MAX 190: Die durchsuchten Spalten sind selbst hoechstens so lang
+     * (Indexgrenze bei utf8mb4, siehe CLAUDE.md). Ein laengerer Suchtext kann
+     * also ohnehin nichts treffen, kostet aber sechs LIKE-Vergleiche je Zeile
+     * mit einem beliebig langen Muster.
+     *
+     * OFFSET_MAX: Ein Katalog hat hoechstens MAX_ZEILEN Zeilen; ein Offset
+     * jenseits davon liefert nie etwas. MySQL liest bei "LIMIT x OFFSET n"
+     * trotzdem n Zeilen und wirft sie weg - ohne Deckel waere
+     * offset=999999999 ein Aufruf, der den Server minutenlang beschaeftigt.
+     */
     const SUCHE_MAX  = 190;
     const OFFSET_MAX = 1000000;
-
+    /**
+     * "ausgang" und "wert" sind seit der Baumansicht (Nutzerwunsch
+     * 2026-09-22) keine Sortierschluessel mehr: Sie sind Kindspalten (siehe
+     * ChartsAuswahl::SPALTEN) und ein Baustein kann mehrere Ausgaenge mit
+     * unterschiedlichem Wert tragen - "nach Wert sortieren" haette keine
+     * eindeutige Bedeutung mehr auf der Bausteinzeile.
+     *
+     * "aktiv" sortiert NICHT mehr nach der Auswahl DIESER Zeile
+     * (s.block_uuid war vorher der Ausgang selbst), sondern danach, ob
+     * IRGENDEIN Ausgang des Bausteins gewaehlt ist - dieselbe Bedeutung wie
+     * der abgeleitete Haken auf der Bausteinzeile. Ohne diese Aenderung
+     * wuerden bei aktivierter Sortierung nach "Aktiv" die Ausgaenge
+     * DESSELBEN Bausteins auseinandergerissen (aktive zuerst, inaktive
+     * zuletzt) - genau das, was suchen()s Sortierung fuer alle anderen
+     * Spalten verhindert (siehe dort, ORDER BY-Reihenfolge).
+     */
     const SORT = array(
         'msno' => 'k.msno',
         'bezeichnung' => 'k.block_name', 'beschreibung' => 'k.beschr', 'raum' => 'k.raum', 'kategorie' => 'k.kategorie',
@@ -69,7 +115,11 @@ final class ChartKatalog
         if ($row === null) {
             return null;
         }
-
+        // Lesbar ist eine Klartextdatei (Altbestand) oder eine verschluesselte
+        // mit offenem Schluessel (Auswertung laeuft) - dann ist 'pfad' eine
+        // fmenc-URI, die alle Leser wie eine Datei behandeln. Versiegelte oder
+        // nicht abgelegte Dateien liefern null wie eine fehlende; zustand()
+        // unterscheidet den Fall ueber projektZeile().
         $l = ProjektAblage::lesepfad(new BackupStore($cfg['storage_dir']), $siteId, $msno, $row);
         if ($l['pfad'] === '') {
             return null;
@@ -95,6 +145,13 @@ final class ChartKatalog
         return $r ? $r : null;
     }
 
+    /**
+     * Ein Marker mit misslungener Zuordnung gilt NICHT als aktuell: Weder die
+     * Projektdatei noch der Elementkatalog aendern sich, wenn der Partner die
+     * fehlende Seriennummer nachtraegt - ohne diese Bedingung bliebe der
+     * Katalog danach fuer immer leer. Ein erneuter Versuch kostet dabei nur
+     * den Stammdaten-Durchlauf, die Bausteine werden gar nicht erst gelesen.
+     */
     public static function zustand(PDO $pdo, array $cfg, string $siteId, int $msno): string
     {
         Elementkatalog::konfiguriere($cfg);
@@ -110,6 +167,14 @@ final class ChartKatalog
         return 'aktuell';
     }
 
+    /**
+     * Projektdatei bekannt, aber fuer den Server nicht mehr lesbar
+     * (versiegelt fuer den Tresor oder ohne Tresor nicht abgelegt, Spec
+     * 2026-10-20, 6.5): Der gebaute Katalog bleibt gueltig, solange er zu
+     * genau dieser Datei gehoert - ein neuerer Baustand allein macht ihn
+     * nicht unbrauchbar. Fuer den Neubau fordert der Server die Datei beim
+     * Gateway neu an (gebremst, siehe ProjektAblage::neuAnfordern).
+     */
     private static function zustandOhneDatei(PDO $pdo, array $cfg, string $siteId, int $msno): string
     {
         $row = self::projektZeile($pdo, $siteId, $msno);
@@ -131,6 +196,7 @@ final class ChartKatalog
         return $s['zuordnung'] === 'ok' ? 'aktuell' : 'zuordnung';
     }
 
+    /** Schluessel "block_uuid|out_name" einer gueltigen Zeile, sonst null. */
     private static function schluessel($z): ?string
     {
         if (!is_array($z) || !isset($z['b'], $z['o']) || preg_match(Chart::UUID_MUSTER, (string)$z['b']) !== 1
@@ -140,6 +206,7 @@ final class ChartKatalog
         return (string)$z['b'] . '|' . (string)$z['o'];
     }
 
+    /** Schreibt einen Stapel bereits gepruefter Zeilen; leerer Stapel = nichts. */
     private static function einfuegen(PDO $pdo, string $siteId, int $msno, array $stapel): void
     {
         if (count($stapel) === 0) {
@@ -159,6 +226,14 @@ final class ChartKatalog
             ->execute($arg);
     }
 
+    /**
+     * Ersetzt den Katalog eines Miniservers; ungueltige Zeilen werden
+     * verworfen, Doppelte fallen weg (der ERSTE Eintrag eines Schluessels
+     * gewinnt). Laeuft schon eine Transaktion, wird sie mitbenutzt statt
+     * eine zweite zu versuchen - PDO kennt keine verschachtelten.
+     *
+     * @return int Zahl der gespeicherten Zeilen
+     */
     public static function zeilenErsetzen(PDO $pdo, string $siteId, int $msno, array $zeilen): int
     {
         $eigene = !$pdo->inTransaction();
@@ -196,6 +271,15 @@ final class ChartKatalog
         return $n;
     }
 
+    /**
+     * Name der Sperre des Katalogbaus. Sie haengt an der DATENBANK, nicht nur
+     * am Standort: MySQL-Sperren gelten serverweit, zwei Installationen in
+     * derselben Instanz (Shared Hosting, Tabellen-Prefix) wuerden sich sonst
+     * gegenseitig blockieren. Gleiches Muster und derselbe Verbindungs-Cache
+     * wie FM\Metrics::bgLockName(). Oeffentlich, damit der Test die Sperre
+     * von einer zweiten Verbindung aus belegen kann, ohne die Formel zu
+     * verdoppeln.
+     */
     public static function sperrName(PDO $pdo, string $siteId, int $msno): string
     {
         static $cache = array();
@@ -217,6 +301,32 @@ final class ChartKatalog
         return (bool)$st->fetchColumn();
     }
 
+    /**
+     * Baut den Katalog, wenn Projektdatei oder Elementkatalog sich geaendert
+     * haben.
+     *
+     * Die Zeilen werden NICHT erst gesammelt: der Sink schreibt sie in
+     * Stapeln von BATCH Stueck direkt in die laufende Transaktion. Im
+     * Speicher bleibt je Miniserver nur die Schluesselmenge (b|o) fuer die
+     * Doppelten-Erkennung - bei 55 600 Ausgaengen rund 5 MB statt 45 MB.
+     *
+     * ZEILENREGEL (Elementdatei-Modell): Zeilen entstehen nur fuer Bausteine
+     * eines Typs mit art = baustein. Ein fester Ausgang (ohne %d) ergibt eine
+     * Zeile je Block, auch wenn die Projektdatei keinen Konnektor dafuer
+     * nennt - ein nicht verbundener Ausgang ist trotzdem lesbar. Ein
+     * Vorlagenausgang (AQ%d) ergibt eine Zeile je Konnektor des Blocks, dessen
+     * Live-Name passt. FOLGE: Die Zeilenzahl steigt gegenueber der frueheren
+     * Regel (nur Ausgaenge mit Konnektor); der Schutz davor ist MAX_ZEILEN
+     * (Abbruch statt vollgeschriebener Datenbank).
+     *
+     * Bricht der Leser mitten in einer kaputten Datei ab, steht am Ende ein
+     * HALBER Katalog (ChartProjekt::lesen liefert, was bis zum Fehler kam).
+     * Das ist bewusst hingenommen: Die Datei ist beim Upload gegen ihren
+     * sha256 geprueft worden, ein Abbruch ist also kein Uebertragungsfehler,
+     * sondern eine Datei, die dieser Parser nicht ganz versteht - und ein
+     * halber Katalog ist brauchbarer als gar keiner. Kommt kein einziger
+     * Baustein an, wird der Bau verworfen (Status "parse", kein Marker).
+     */
     public static function bauen(PDO $pdo, array $cfg, string $siteId, int $msno, int $now): array
     {
         self::$unbekannte = array();
@@ -233,13 +343,24 @@ final class ChartKatalog
         return $r;
     }
 
+    /**
+     * Merkt einen Beispielbaustein eines nicht analysierten Typs.
+     *
+     * Nur Knoten mit mindestens einem Konnektor: ChartProjekt::lesen liefert
+     * auch Strukturknoten (Document, LoxLIVE, Program, Page, Place ...) -
+     * die sind keine Bausteine. Je Typ hoechstens UNBEKANNT_BEISPIELE
+     * UUIDs, und hoechstens UNBEKANNT_TYPEN_MAX Typen insgesamt.
+     *
+     * @param array<string,string> $idx Grossschreibung => zuerst gesehene Schreibweise
+     */
     private static function merkeUnbekannt(array &$idx, array &$unb, array $b): void
     {
         if (count($b['co']) === 0) {
             return;
         }
         $typ = $b['typ'];
-
+        // analysiert() deckt 'baustein' UND 'ignorieren' ab - ein ignorierter
+        // Typ ist eine Entscheidung, keine offene Frage.
         if (Elementkatalog::analysiert($typ)) {
             return;
         }
@@ -257,6 +378,14 @@ final class ChartKatalog
         }
     }
 
+    /**
+     * Zuordnung Baustein -> Miniserver (Begruendung im Kommentar von
+     * bauen()): genau ein LoxLIVE im Projekt = alle Bausteine darunter
+     * (und die ohne Miniserverbezug); sonst entscheidet die Seriennummer.
+     *
+     * @return array{0:?string,1:bool} erlaubte LoxLIVE-UUID (null = nicht
+     *   zuzuordnen), und ob es nur einen Miniserver im Projekt gibt
+     */
     private static function zuordnung(PDO $pdo, array $meta, string $siteId, int $msno): array
     {
         $ms = $meta['miniserver'];
@@ -275,6 +404,21 @@ final class ChartKatalog
         return array($erlaubt, false);
     }
 
+    /**
+     * Liest die gespeicherte Projektdatei NUR nach nicht analysierten Typen
+     * durch - kein Katalogbau, keine Datenbankzeile, keine Sperre, kein
+     * Marker. Ergebnisform wie bei bauen(): [typ => [block_uuid, ...]].
+     *
+     * Dafuer gibt es diesen zweiten Leseweg: bauen() meldet seine
+     * unbekannten Typen nur direkt nach einem echten Bau. Wer sie spaeter
+     * braucht (der Poll, siehe ElementAnalyse::pruefenAnstossen), haette
+     * sonst keine Moeglichkeit, sie noch einmal zu erfahren, ohne den
+     * Katalog kuenstlich fuer veraltet zu erklaeren.
+     *
+     * @return array|null null, wenn nichts gelesen werden konnte (keine
+     *   Projektdatei, unlesbare Datei, Miniserver nicht zuzuordnen) - das
+     *   ist etwas anderes als "gelesen, nichts Unbekanntes gefunden".
+     */
     public static function unbekannteScan(PDO $pdo, array $cfg, string $siteId, int $msno): ?array
     {
         Elementkatalog::konfiguriere($cfg);
@@ -325,11 +469,22 @@ final class ChartKatalog
         try {
             $p    = self::projektDatei($pdo, $cfg, $siteId, $msno);
             $meta = ChartProjekt::stammdaten($p['pfad']);
-
+            // Kein einziger LoxLIVE-Knoten: entweder unlesbar (XMLReader
+            // bricht bei kaputtem XML ab und liefert, was er bis dahin hat)
+            // oder keine Projektdatei im erwarteten Format. Beides ist
+            // "parse" - und es wird KEIN Marker geschrieben, damit der
+            // naechste Versuch es erneut probiert.
             if ($meta === null || count($meta['miniserver']) === 0) {
                 return array('ok' => false, 'status' => 'parse', 'anzahl' => 0);
             }
-
+            // Zuordnung Baustein -> Miniserver: genau ein LoxLIVE im Projekt = alle
+            // Bausteine darunter (auch die UNTER KEINEM Knoten mit
+            // Miniserverbezug - der Normalfall, die Bausteine einer echten
+            // Datei haengen unter Program/Page, und nicht jedes Program traegt
+            // ein Ref auf einen LoxLIVE-Knoten, siehe
+            // tests/fixtures/projekt-programm.loxone). Sonst entscheidet die
+            // Seriennummer. Lieber leer als der Katalog eines fremden
+            // Miniservers.
             list($erlaubt, $einzeln) = self::zuordnung($pdo, $meta, $siteId, $msno);
             $zuordnung = $erlaubt === null ? 'mehrdeutig' : 'ok';
             $eigene = !$pdo->inTransaction();
@@ -350,19 +505,25 @@ final class ChartKatalog
                         $p['pfad'],
                         function (array $b) use ($pdo, $siteId, $msno, &$gesehen, &$puffer, &$n, &$bausteine, &$unbIndex, &$unb, $erlaubt, $einzeln, $meta) {
                             $bausteine++;
-
+                            // Bei mehreren Miniservern bleibt es streng: ein
+                            // Baustein ohne Zuordnung koennte zu jedem gehoeren,
+                            // und der Katalog eines fremden Miniservers waere
+                            // schlimmer als keiner.
                             $meiner = $b['ms'] === $erlaubt || ($einzeln && $b['ms'] === '');
                             if (!$meiner) {
                                 return;
                             }
                             $typ = $b['typ'];
                             if (Elementkatalog::art($typ) !== 'baustein') {
-
+                                // Nicht analysierte Typen (weder baustein noch
+                                // ignorieren) merken: je Typ hoechstens zwei
+                                // Beispielbausteine, damit der Speicher mit der
+                                // Zahl der TYPEN waechst, nicht der Bausteine.
                                 self::merkeUnbekannt($unbIndex, $unb, $b);
                                 return;
                             }
                             $ausg = Elementkatalog::ausgaenge($typ);
-
+                            // Live-Name -> [K, out-UUID] der Konnektoren dieses Bausteins.
                             $verb = array();
                             $festLive = array();
                             $vorlage = false;
@@ -402,7 +563,8 @@ final class ChartKatalog
                                     continue;
                                 }
                                 if ($n >= (self::$maxZeilen ?? self::MAX_ZEILEN)) {
-
+                                    // Der Sink darf werfen: ChartProjekt::lesen faengt
+                                    // ausdruecklich nur die Fehler des Lesers ab.
                                     throw new \OverflowException('Katalog ueber MAX_ZEILEN');
                                 }
                                 $gesehen[$k] = true;
@@ -417,7 +579,11 @@ final class ChartKatalog
                         $meta
                     );
                     self::einfuegen($pdo, $siteId, $msno, $puffer);
-
+                    // Erst NACH dem vollstaendigen Lauf uebernehmen: Bricht
+                    // der Leser ab (OverflowException), wird der Bau ohnehin
+                    // verworfen - eine halbe Typenliste waere dann eine
+                    // Liste, die sich der Aufrufer merkt, ohne dass ein
+                    // Katalog dazu entstanden ist.
                     self::$unbekannte = $unb;
                     if ($bausteine === 0) {
                         $abbruch = 'leer';
@@ -440,11 +606,25 @@ final class ChartKatalog
             if ($eigene) {
                 $pdo->commit();
             }
-
+            // Bausteine gelesen, aber keine einzige Zeile daraus: Das ist kein
+            // Erfolg. Ein Katalog, der leer ist und trotzdem "aktuell" heisst,
+            // bleibt es fuer immer - weder Projektdatei noch Elementkatalog
+            // aendern sich davon, und der Partner sieht eine leere Tabelle
+            // ohne Grund. Deshalb ein eigener Zustand: Der Marker wird
+            // geschrieben (zustand() meldet dadurch weiter "bauen"), die
+            // Bau-Drossel verhindert, dass die Datei alle paar Sekunden
+            // erneut durchlaufen wird, und die Oberflaeche sagt, was los ist.
+            // PREIS: Bleibt ein Projekt dauerhaft ohne auswertbaren Ausgang
+            // (alle Bausteintypen unbekannt), wird es beim Oeffnen des
+            // Reiters hoechstens alle BAU_PAUSE Sekunden erneut gelesen.
+            // Bewusst so: Stillschweigend "aktuell" zu melden, waere der
+            // teurere Fehler - er faellt nie auf.
             if ($zuordnung === 'ok' && $bausteine > 0 && $n === 0) {
                 $zuordnung = 'leer';
             }
-
+            // Der Marker erst NACH dem Commit: waere er Teil derselben
+            // Transaktion und diese schluege fehl, stuende ein "aktuell" ueber
+            // einem Katalog, den es nicht gibt.
             $pdo->prepare(
                 'INSERT INTO fm_chart_katalog_stand (site_id,msno,quelle_sha256,elemente_sha,quelle_ts,gebaut_at,anzahl,zuordnung) VALUES (?,?,?,?,?,?,?,?) '
                 . 'ON DUPLICATE KEY UPDATE quelle_sha256 = VALUES(quelle_sha256), elemente_sha = VALUES(elemente_sha), quelle_ts = VALUES(quelle_ts), '
@@ -457,13 +637,30 @@ final class ChartKatalog
         }
     }
 
+    /** Mindestabstand zwischen zwei gescheiterten Bauversuchen (Sekunden). */
     const BAU_PAUSE = 300;
 
+    /** Schluessel der Bau-Drossel in fm_meta; public, damit Store beim Loeschen dieselbe Formel benutzt. */
     public static function bremseKey(string $siteId, int $msno): string
     {
         return 'chart_bau_' . sha1($siteId . '|' . $msno);
     }
 
+    /**
+     * Drosselt wiederholte Bauversuche nach einem Fehlschlag (parse,
+     * zuordnung): bauen() schreibt dort keinen brauchbaren Marker, zustand()
+     * meldete also bei jedem Aufruf "bauen" und die Suche haette die
+     * Projektdatei jedes Mal neu durchlaufen. Gemerkt werden Zeit, Quell-sha256,
+     * Elementkatalog-Stand und Status des letzten Fehlschlags in fm_meta
+     * (eine Zeile je Standort und Miniserver, keine Schemaaenderung).
+     * Aendert sich die Quelle oder der Elementkatalog, wird sofort neu
+     * gebaut. Eine neu eingetragene Seriennummer (Zuordnung) fliesst NICHT
+     * in den Vergleich ein: dort gilt die Wartezeit von BAU_PAUSE Sekunden
+     * (oder "Aktualisieren", das die Drossel aufhebt).
+     *
+     * @return string|null der zuletzt bekannte Status ('parse'/'zuordnung'/'abbruch'),
+     *                     wenn gedrosselt wird, sonst null
+     */
     public static function bauGedrosselt(PDO $pdo, array $cfg, string $siteId, int $msno, int $now): ?string
     {
         $v = Meta::get($pdo, self::bremseKey($siteId, $msno));
@@ -482,8 +679,21 @@ final class ChartKatalog
         return $m['s'];
     }
 
+    /**
+     * Status, die eine Drossel begruenden. 'abbruch' ist der VORSORGLICHE
+     * Vermerk, den der Aufrufer VOR dem Bau schreibt (siehe
+     * Ui\ChartsApi): Wird der Prozess mitten im Bau abgeraeumt -
+     * max_execution_time, OOM, abgebrochene Verbindung -, kommt bauen()
+     * nie zurueck und kann seinen Fehlschlag deshalb auch nicht vermerken.
+     * Ohne den Vorabvermerk gaebe es dann gar keinen Riegel, und JEDER
+     * weitere Aufruf von "suche" - auch der jedes anderen Betrachters -
+     * liefe die Projektdatei erneut vollstaendig durch, bis wieder die
+     * Zeit abliefe. Bei einer grossen Datei ist das genau die Schleife,
+     * die einen Shared Host in die Knie zwingt.
+     */
     const DROSSEL_STATUS = array('parse', 'zuordnung', 'abbruch', 'leer');
 
+    /** Merkt einen gescheiterten (oder begonnenen) Versuch in einer Anweisung, oder loescht die Drossel. */
     public static function bauVermerken(PDO $pdo, array $cfg, string $siteId, int $msno, string $status, int $now): void
     {
         $key = self::bremseKey($siteId, $msno);
@@ -495,6 +705,23 @@ final class ChartKatalog
         Meta::set($pdo, $key, (string)json_encode(array('t' => $now, 'q' => $p['sha256'], 'e' => self::baustand(), 's' => $status)));
     }
 
+    /**
+     * Baut FROM/JOIN/WHERE fuer einen Filtersatz - der gemeinsame Kern von
+     * suchen() und Chart::auswahlSichtbareEntfernen() ("Alle deaktivieren"
+     * wirkt nur auf das, was der aktuelle Filter zeigt, siehe dort). EINE
+     * Fassung der Filterlogik statt zweier, die sonst auseinanderlaufen
+     * koennten - dann deaktivierte der Knopf etwas anderes, als die Tabelle
+     * gerade anzeigt.
+     *
+     * @param array $f q, raum, kat, typ, aktiv, visu, wert, sort, dir, msno
+     * @param ?int $msno null = ALLE Miniserver des Standorts (Reiter
+     *   "Systemwerte" auf site.php, Nutzerwunsch 2026-09-22) statt eines
+     *   einzelnen (miniserver.php). Der WHERE-Teil laesst dann k.msno
+     *   offen; $f['msno'] (der MS-No.-Filter der Seite) engt trotzdem auf
+     *   EINEN Miniserver ein, wenn gesetzt - beides zusammen deckt "alle"
+     *   und "genau diesen" ab, ohne zwei Funktionen zu brauchen.
+     * @return array{0:string,1:array} [$von (FROM ... WHERE ...), $arg]
+     */
     public static function klausel(string $siteId, ?int $msno, array $f, int $now): array
     {
         $von = 'FROM fm_chart_katalog k '
@@ -511,7 +738,8 @@ final class ChartKatalog
             $arg[] = (int)$f['msno'];
         }
         if (isset($f['q']) && is_string($f['q']) && trim($f['q']) !== '') {
-
+            // Erst kuerzen, dann escapen: Ein Schnitt NACH addcslashes koennte
+            // einen eingefuegten Backslash von seinem Zeichen trennen.
             $like = '%' . addcslashes(self::kuerzen(trim($f['q']), self::SUCHE_MAX), '\\%_') . '%';
             $von .= ' AND (k.block_name LIKE ? OR k.beschr LIKE ? OR k.raum LIKE ? OR k.kategorie LIKE ? OR k.typ LIKE ? OR k.out_name LIKE ?)';
             array_push($arg, $like, $like, $like, $like, $like, $like);
@@ -528,13 +756,17 @@ final class ChartKatalog
         if (isset($f['visu']) && ($f['visu'] === 'ja' || $f['visu'] === 'nein')) {
             $von .= ' AND k.visu = ' . ($f['visu'] === 'ja' ? '1' : '0');
         }
-
+        // "Wert vorhanden": w.wert ist der zuletzt bekannte Wert (Erfassung
+        // oder Einzelanforderung), unabhaengig von "aktiv" - auch ein nicht
+        // gewaehlter Ausgang kann einen Wert tragen, wenn er einmal
+        // angefordert wurde.
         if (isset($f['wert']) && ($f['wert'] === 'ja' || $f['wert'] === 'nein')) {
             $von .= $f['wert'] === 'ja' ? ' AND w.wert IS NOT NULL' : ' AND w.wert IS NULL';
         }
         return array($von, $arg);
     }
 
+    /** @param array $f q, raum, kat, typ, aktiv, visu, wert, sort, dir, msno */
     public static function suchen(PDO $pdo, string $siteId, ?int $msno, array $f, int $offset, int $limit, ?int $now = null): array
     {
         $now = $now === null ? time() : $now;
@@ -549,13 +781,31 @@ final class ChartKatalog
         $dir     = (isset($f['dir']) && $f['dir'] === 'desc') ? 'DESC' : 'ASC';
         $spalte  = self::SORT[$sortKey];
         if ($sortKey === 'aktiv') {
-
+            // aktive zuerst bei "asc" ist unnatuerlich: aktiv = gewaehlt sortiert wie ein Haken, absteigend zuerst.
             $dir = ($dir === 'ASC') ? 'DESC' : 'ASC';
         }
         $sql = 'SELECT k.msno, k.block_uuid, k.out_name, k.block_name, k.beschr, k.raum, k.kategorie, k.typ, k.visu, '
             . 'k.einheit AS einheit_kat, w.einheit AS einheit_agent, s.einheit AS einheit_sel, '
             . '(s.block_uuid IS NOT NULL) AS gewaehlt, w.wert, w.ts AS wert_ts, w.status AS wert_status, (a.block_uuid IS NOT NULL) AS angefordert '
-
+            // k.msno, dann k.block_uuid VOR out_name als Tiebreak (seit der
+            // Baumansicht, Nutzerwunsch 2026-09-22): (msno, block_uuid,
+            // out_name) ist der Primaerschluessel der Zeile, macht die
+            // Reihenfolge weiterhin eindeutig - und wichtiger noch,
+            // garantiert dass alle Ausgaenge DESSELBEN Bausteins in der
+            // Ergebnisliste zusammenhaengend stehen. Bei einem Tiebreak ueber
+            // block_name zuerst wuerden zwei VERSCHIEDENE Bausteine mit
+            // gleichem Namen ihre Ausgaenge alphabetisch nach out_name
+            // vermischen (block_name gleich, dann Ct/Mr/Pf ueber beide
+            // Bausteine hinweg sortiert) - der Client baut den Baum aus dem
+            // flachen Strom rein sequenziell (charts-auswahl.js,
+            // baustainZeileErzeugen()) und braucht diese Zusammenhaengigkeit,
+            // auch ueber "Mehr laden" hinweg. k.msno an erster Stelle gilt
+            // seit dem Reiter "Systemwerte" auf site.php (alle Miniserver
+            // eines Standorts in einer Suche, Nutzerwunsch 2026-09-22): ohne
+            // sie koennten zwei Bausteine VERSCHIEDENER Miniserver mit
+            // gleichem block_uuid (theoretisch moeglich, auch wenn in der
+            // Praxis nicht beobachtet) ineinander verschraenkt werden - bei
+            // einem festen $msno ist sie ein wirkungsloser Gleichstand.
             . $von . ' ORDER BY ' . $spalte . ' ' . $dir . ', k.msno ASC, k.block_uuid ASC, k.out_name ASC '
             . 'LIMIT ' . $limit . ' OFFSET ' . $offset;
         $st = $pdo->prepare($sql);
@@ -568,7 +818,8 @@ final class ChartKatalog
                 'typ' => (string)$r['typ'], 'visu' => (int)$r['visu'], 'gewaehlt' => (bool)(int)$r['gewaehlt'],
                 'wert' => $r['wert'] === null ? null : (float)$r['wert'], 'wert_ts' => $r['wert_ts'] === null ? 0 : (int)$r['wert_ts'],
                 'wert_status' => $r['wert_status'] === null ? -1 : (int)$r['wert_status'], 'angefordert' => (bool)(int)$r['angefordert'],
-
+                // Bereits aufgeloest: der Reiter zeigt die Einheit hinter dem
+                // Wert und hat keinen Grund, die drei Quellen zu kennen.
                 'einheit' => Chart::einheitWirksam(
                     $r['einheit_sel'] === null ? null : (string)$r['einheit_sel'],
                     $r['einheit_agent'] === null ? '' : (string)$r['einheit_agent'],
@@ -579,6 +830,13 @@ final class ChartKatalog
         return array('gesamt' => $gesamt, 'zeilen' => $zeilen);
     }
 
+    /**
+     * $msno null = ALLE Miniserver des Standorts (Reiter "Systemwerte" auf
+     * site.php) - liefert dann zusaetzlich 'msno': die Liste der
+     * Miniserver-Nummern, die ueberhaupt einen Katalog haben (fuer den
+     * MS-No.-Filter der Seite). Mit festem $msno bleibt das Feld weg wie
+     * bisher - miniserver.php kennt seinen Miniserver schon.
+     */
     public static function optionen(PDO $pdo, string $siteId, ?int $msno): array
     {
         $aus = array();
@@ -598,6 +856,7 @@ final class ChartKatalog
         return $aus;
     }
 
+    /** @param string[] $schluessel "block_uuid|out_name" @return array<string,true> */
     public static function vorhanden(PDO $pdo, string $siteId, int $msno, array $schluessel): array
     {
         $aus = array();

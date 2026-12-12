@@ -1,9 +1,9 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// POST /api/gwpaket.php - Stueck eines Firmwarepakets fuer ein
+// SmartFleet-Gateway (Spec 2026-10-11-esp32-p4b-fernwartung, 16.3).
+//
+// Pruefung wie api/rpc.php (Absender, Zeitfenster, Nonce, Signatur, erst
+// danach parsen). Rumpf {"id": "<32 hex>", "ab": <Byte>}.
 declare(strict_types=1);
 
 namespace FM\Api;
@@ -19,7 +19,7 @@ use PDO;
 
 final class GwPaket
 {
-
+    /** @return array ['status'=>int,'data'=>array] */
     public static function handle(array $req, array $cfg, PDO $pdo): array
     {
         if ($req['method'] !== 'POST') {

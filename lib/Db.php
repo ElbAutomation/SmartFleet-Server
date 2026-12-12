@@ -1,9 +1,9 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Datenbankzugang und Schemawanderung.
+//
+// Kurze Verbindungen, keine persistenten: der kleinste gemeinsame Nenner sind
+// zehn gleichzeitige Verbindungen, und eine persistente wuerde davon eine
+// dauerhaft belegen.
 declare(strict_types=1);
 
 namespace FM;
@@ -15,7 +15,20 @@ require_once __DIR__ . '/PrefixedPdo.php';
 
 final class Db
 {
-
+    /**
+     * Verbindet und wendet dabei ELEGANT den Tabellen-Prefix an: statt an
+     * jeder der rund 175 Stellen im Server, die "fm_xyz" in SQL schreiben,
+     * etwas zu aendern, ersetzt PrefixedPdo den Text "fm_" durch den
+     * konfigurierten Prefix, BEVOR er an die Datenbank geht - einmalig, in
+     * genau dieser einen Klasse. Jede andere Datei im Projekt schreibt
+     * weiter "fm_site" etc., unveraendert.
+     *
+     * cfg['table_prefix'] fehlt bei jeder Installation vor dieser Aenderung
+     * (altes config.php, Testdatenbanken, der E2E-Durchstich) - dort bleibt
+     * es beim bisherigen "fm_", keine Migration noetig. Nur eine ueber
+     * setup.php NEU eingerichtete Installation traegt einen anderen Wert,
+     * typischerweise "smartfleet_" (Voreinstellung dort).
+     */
     public static function connect(array $cfg): PDO
     {
         $prefix = (isset($cfg['table_prefix']) && $cfg['table_prefix'] !== '')
@@ -26,16 +39,41 @@ final class Db
             PDO::ATTR_EMULATE_PREPARES   => false,
             PDO::ATTR_PERSISTENT         => false,
         ), $prefix);
-
+        // Zeit immer UTC, unabhaengig davon, wie der Hoster den Server stellt.
         $pdo->exec("SET time_zone = '+00:00'");
         return $pdo;
     }
 
+    /**
+     * Zerlegt eine SQL-Datei in einzelne Anweisungen.
+     *
+     * Kein vollstaendiger SQL-Tokenizer: Kommentare werden entfernt, bevor an
+     * Semikolons zerlegt wird, damit weder ein Zeilenkommentar noch ein
+     * mehrzeiliger Blockkommentar beeinflusst, wo eine Anweisung endet oder
+     * anfaengt. "--"-Kommentare werden nur erkannt, wenn "--" (nach optionalem
+     * Whitespace) am Zeilenanfang steht - ein "--" mitten in einem
+     * String-Literal bleibt so unangetastet.
+     *
+     * Verbleibende Einschraenkung: ein Semikolon INNERHALB eines
+     * String-Literals wuerde die Anweisung trotzdem an der falschen Stelle
+     * zerreissen. Schemadateien duerfen deshalb keine Semikolons in
+     * String-Literalen enthalten - fuer DDL (CREATE TABLE etc.) ist das keine
+     * praktische Einschraenkung, sollte aber bei kuenftigen Migrationen mit
+     * DML-Anweisungen im Kopf behalten werden.
+     *
+     * Die gleiche Einschraenkung gilt fuer Blockkommentare: einer INNERHALB
+     * eines String-Literals wird ebenso kommentarlos entfernt, und das faellt
+     * nicht wie beim Semikolon durch einen Fehler auf, sondern verfaelscht
+     * den Stringinhalt still (z.B. wird VALUES('a KOMMENTAR c') zu
+     * VALUES('a  c'), wobei KOMMENTAR fuer einen Block-Kommentar steht).
+     *
+     * @return array Liste nicht-leerer Anweisungen, ohne Kommentare/Whitespace
+     */
     public static function splitStatements(string $sql): array
     {
-
+        // "--"-Kommentarzeilen entfernen (nur wenn "--" am Zeilenanfang steht).
         $sql = preg_replace('/^[ \t]*--.*$/m', '', $sql);
-
+        // "/* ... */"-Bloecke entfernen, auch ueber mehrere Zeilen hinweg.
         $sql = preg_replace('#/\*.*?\*/#s', '', $sql);
 
         $out = array();
@@ -48,6 +86,19 @@ final class Db
         return $out;
     }
 
+    /**
+     * Wendet alle noch nicht angewandten Dateien aus schema/ an - unter einer
+     * Datenbanksperre (Spec 2026-09-28-server-updates, Abschnitt 10): Ohne sie
+     * konnten zwei gleichzeitige Aufrufe dieselbe Datei anwenden, und das
+     * zweite "ALTER TABLE ... ADD" scheiterte. Wer die Sperre binnen $warten
+     * Sekunden nicht bekommt, wendet nichts an und liefert array() - ob noch
+     * etwas aussteht, sagt ausstehend().
+     *
+     * Die Buchfuehrung wird nach JEDER Datei geschrieben: Scheitert Datei 3,
+     * sind 1 und 2 vermerkt und werden beim naechsten Lauf nicht wiederholt.
+     *
+     * @return array Namen der angewandten Dateien
+     */
     public static function migrate(PDO $pdo, int $warten = 2, ?string $schemaDir = null): array
     {
         self::metaTabelle($pdo);
@@ -69,7 +120,8 @@ final class Db
                 if ($sql === false) {
                     throw new RuntimeException('Schemadatei nicht lesbar: ' . $datei);
                 }
-
+                // Einzelne Anweisungen: MySQL kann ueber PDO nicht zuverlaessig
+                // mehrere auf einmal, wenn Emulation aus ist.
                 foreach (self::splitStatements($sql) as $stmt) {
                     $pdo->exec($stmt);
                 }
@@ -85,6 +137,15 @@ final class Db
         }
     }
 
+    /**
+     * migrate() nur, wenn eine Schemadatei aussteht (Serveroptimierung M18):
+     * settings.php rief migrate() bei jedem Aufruf - CREATE TABLE IF NOT
+     * EXISTS, SELECT DATABASE(), GET_LOCK bis 2 s, RELEASE_LOCK. Jetzt
+     * zuerst eine Abfrage gegen die Buchfuehrung; fehlt fm_meta noch (frische
+     * Installation), laeuft migrate() wie bisher.
+     *
+     * @return array Namen der angewandten Dateien
+     */
     public static function migrateWennNoetig(PDO $pdo, int $warten = 2, ?string $schemaDir = null): array
     {
         try {
@@ -100,6 +161,7 @@ final class Db
         return array();
     }
 
+    /** Noch nicht angewandte Schemadateien. */
     public static function ausstehend(PDO $pdo, ?string $schemaDir = null): array
     {
         self::metaTabelle($pdo);
@@ -113,6 +175,7 @@ final class Db
         return $out;
     }
 
+    /** Als gebundener Parameter - PrefixedPdo schreibt ihn nicht um. */
     public static function migrationsSperre(PDO $pdo): string
     {
         $db = $pdo->query('SELECT DATABASE()')->fetchColumn();

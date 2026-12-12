@@ -1,9 +1,9 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Charts (Spec 2026-09-20-charts-phase1-design.md): vom Partner gewaehlte
+// Bausteinausgaenge. Diese Klasse haelt Grenzen, Katalog, Auswahl, Aufnahme,
+// Historie, Verdichtung und Aufbewahrung - bewusst getrennt von FM\Metrics:
+// dort sind Fristen global je Stufe fest verdrahtet, hier haengen sie an
+// Lizenz und Standort.
 declare(strict_types=1);
 
 namespace FM;
@@ -23,12 +23,18 @@ final class Chart
 
     const STEP_DETAIL = 300;
 
+    /** Auswahl s mit Katalog k und letztem Wert w: die drei Quellen der Einheit (einheitWirksam). */
     const JOIN_KATALOG_WERT = 'LEFT JOIN fm_chart_katalog k ON k.site_id = s.site_id AND k.msno = s.msno AND k.block_uuid = s.block_uuid AND k.out_name = s.out_name '
         . 'LEFT JOIN fm_chart_wert w ON w.site_id = s.site_id AND w.msno = s.msno AND w.block_uuid = s.block_uuid AND w.out_name = s.out_name ';
     const STEP_STUNDE = 3600;
     const MAX_TAGE    = 3650;
     const MAX_WERTE_OBERGRENZE = 100000;
 
+    /**
+     * Vorgaben je Stufe; 0 = unbegrenzt (bei den Fristen: nie loeschen).
+     * Sie gelten, wenn die signierte Matrix keinen Block "limits" traegt.
+     * Enterprise: alles unbegrenzt, der Inhaber kann einschraenken.
+     */
     const STANDARD = array(
         'free'       => array('max_werte' => 15, 'detail_tage' => 30, 'stunden_tage' => 365),
         'silver'     => array('max_werte' => 15, 'detail_tage' => 30, 'stunden_tage' => 365),
@@ -36,11 +42,13 @@ final class Chart
         'enterprise' => array('max_werte' => 0,  'detail_tage' => 0, 'stunden_tage' => 0),
     );
 
+    /** Ist config.php[charts] gesetzt (auch als leeres array()), gewinnt es bedingungslos. */
     public static function locked(array $cfg): bool
     {
         return array_key_exists(self::CONFIG_KEY, $cfg) && is_array($cfg[self::CONFIG_KEY]);
     }
 
+    /** Alles-oder-nichts: bekannte Schluessel, ganze Zahlen im erlaubten Bereich. */
     public static function gueltig($a): bool
     {
         if (!is_array($a)) {
@@ -50,7 +58,8 @@ final class Chart
             if (!in_array($k, self::FELDER, true) || !is_int($v)) {
                 return false;
             }
-
+            // 0 heisst bei allen Feldern "unbegrenzt"; bei den Fristen also:
+            // nie loeschen (prune() ueberspringt sie).
             $max = ($k === 'max_werte') ? self::MAX_WERTE_OBERGRENZE : self::MAX_TAGE;
             if ($v < 0 || $v > $max) {
                 return false;
@@ -59,6 +68,12 @@ final class Chart
         return true;
     }
 
+    /**
+     * Zeitraum in Tagen, den eine Ansicht der Stundenwerte zeigt. Eine
+     * unbegrenzte Frist (0) zeigt den groessten Zeitraum, den eine Frist
+     * ueberhaupt haben kann - aeltere Daten kann es nicht geben, solange der
+     * Server juenger ist als MAX_TAGE.
+     */
     public static function anzeigeTage(int $tage): int
     {
         return $tage > 0 ? $tage : self::MAX_TAGE;
@@ -102,6 +117,7 @@ final class Chart
         return (is_array($a) && self::gueltig($a)) ? $a : array();
     }
 
+    /** Leeres Array hebt die Ueberschreibung des Standorts auf. */
     public static function standortSetzen(PDO $pdo, string $siteId, array $w, int $now): bool
     {
         if (!self::gueltig($w)) {
@@ -118,6 +134,14 @@ final class Chart
         return true;
     }
 
+    /**
+     * Wirksame Grenzen eines Standorts. Rangfolge: config.php (gesperrt) vor
+     * Standort vor Inhaber vor Stufenvorgabe. config.php kann Fristen und
+     * Anzahl nur einschraenken; "unbegrenzt" (0) gibt es nur in Enterprise.
+     * Eine ungueltige config.php-Angabe ergibt die Stufenvorgabe fuer alles.
+     *
+     * @return array max_werte (?int, null = unbegrenzt), detail_tage, stunden_tage, gesperrt
+     */
     public static function wirksam(
         PDO $pdo, string $tier, array $cfg, string $siteId,
         string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null
@@ -132,7 +156,9 @@ final class Chart
                     if ($tier === 'enterprise') {
                         $w[$k] = $v;
                     } elseif ($v > 0) {
-
+                        // 0 aus config.php macht unterhalb Enterprise nichts
+                        // unbegrenzt; eine unbegrenzte Stufe (0) schraenkt
+                        // der Wert dagegen ein.
                         $w[$k] = $basis[$k] > 0 ? min($basis[$k], $v) : $v;
                     }
                 }
@@ -153,7 +179,8 @@ final class Chart
     }
 
     const UUID_MUSTER  = '/\A[0-9A-Za-z-]{1,64}\z/';
-
+    // Ausgangsnamen tragen Unicode-Zeichen (z.B. das Theta der Temperaturausgaenge
+    // "theta t", "theta c", "Q" mit Pfeil): Buchstaben, Ziffern, Symbole und "_".
     const OUT_MUSTER   = '/\A[\p{L}\p{M}\p{N}\p{S}_]{1,32}\z/u';
     const AGENT_MAX    = 2000;
 
@@ -167,14 +194,28 @@ final class Chart
         return substr(hash('sha256', $blockUuid . '|' . $out), 0, 32);
     }
 
+    /** Hoechstlaenge einer Einheit in Zeichen (Spaltenbreite 32). */
     const EINHEIT_MAX = 32;
 
+    /**
+     * Prueft eine Einheit aus fremder Hand - vom Agent gemeldet oder vom
+     * Partner getippt. Rueckgabe: null = unbrauchbar (verwerfen), '' = leer,
+     * sonst die bereinigte Einheit.
+     *
+     * Zu lang heisst VERWERFEN, nicht kuerzen: eine gekappte Einheit ist
+     * falsch, eine fehlende nur unvollstaendig - und Falsches faellt an einer
+     * Achsenbeschriftung niemandem auf.
+     *
+     * @param mixed $roh
+     */
     public static function einheitPruefen($roh): ?string
     {
         if (!is_string($roh) || !mb_check_encoding($roh, 'UTF-8')) {
             return null;
         }
-
+        // \p{C}: Steuer-, Format- und Bidi-Zeichen. Dieselbe Strenge wie beim
+        // Elementimport - ein Bidi-Zeichen in einer Achsenbeschriftung dreht
+        // die Leserichtung der halben Zeile um.
         $s = preg_replace('/\p{C}/u', '', $roh);
         if ($s === null) {
             return null;
@@ -186,6 +227,14 @@ final class Chart
         return mb_strlen($s, 'UTF-8') > self::EINHEIT_MAX ? null : $s;
     }
 
+    /**
+     * Die wirksame Einheit eines Werts. EINE Stelle, weil sie an fuenf
+     * Ausgabeorten gebraucht wird - zwei Fassungen derselben Regel zeigten
+     * dieselbe Auswahl auf Kachel und Vollansicht verschieden, derselbe
+     * Fehler, den wert_modus schon einmal hatte.
+     *
+     * @param ?string $sel null = keine Ueberschreibung, '' = ausdruecklich keine
+     */
     public static function einheitWirksam(?string $sel, string $agent, string $katalog): string
     {
         if ($sel !== null) {
@@ -210,6 +259,15 @@ final class Chart
     const CHART_TYPEN = array('linie', 'balken');
     const WERT_MODI    = array('avg', 'max');
 
+    /**
+     * Wie auswahlLesen(), aber mit Reihenfolge und Diagrammkonfiguration -
+     * Grundlage des Reiters "Charts". Sortierung: eigene Reihenfolge
+     * (position) zuerst, sonst die Reihenfolge des Aktivierens
+     * (angelegt_at) - neue Werte ohne eigene position (Vorgabe 0) tragen
+     * sich damit automatisch ans Ende ein, ohne dass beim Anlegen ein
+     * Lese-dann-Schreib-Schritt fuer die naechste freie Position noetig
+     * waere.
+     */
     public static function layoutLesen(PDO $pdo, string $siteId, int $msno): array
     {
         $st = $pdo->prepare(
@@ -229,7 +287,11 @@ final class Chart
                 'skey' => (string)$r['skey'], 'label' => (string)$r['label'],
                 'position' => (int)$r['position'], 'chart_typ' => (string)$r['chart_typ'],
                 'wert_modus' => (string)$r['wert_modus'],
-
+                // 'einheit' ist die UEBERSCHREIBUNG dieses Charts, nie der
+                // wirksame Wert - dasselbe Muster wie die Grenzen-Box im
+                // Reiter "Lizenz". Stuende hier der wirksame Wert, machte ein
+                // Klick auf Speichern aus einer geerbten Einheit
+                // stillschweigend eine feste.
                 'einheit' => $sel,
                 'einheit_auto' => self::einheitWirksam(null, $agent, $kat),
                 'einheit_wirksam' => self::einheitWirksam($sel, $agent, $kat),
@@ -238,6 +300,17 @@ final class Chart
         return $aus;
     }
 
+    /**
+     * Schreibt die komplette Reihenfolge eines Miniservers auf einmal -
+     * dasselbe Muster wie beim Reihenfolge-Popup: position = Index in
+     * $reihenfolge. Ein Paar, das nicht (mehr) zu einer fm_chart_sel-Zeile
+     * dieses Miniservers passt, wird stillschweigend uebersprungen (der
+     * Wert wurde inzwischen deaktiviert) - kein Fehler, dieselbe
+     * Grosszuegigkeit wie bei auswahlSetzen() gegenueber einem fehlenden
+     * Katalogeintrag.
+     *
+     * @param array $reihenfolge Liste von ['b' => block_uuid, 'o' => out_name]
+     */
     public static function layoutSpeichern(PDO $pdo, string $siteId, int $msno, array $reihenfolge): void
     {
         $upd = $pdo->prepare(
@@ -251,6 +324,18 @@ final class Chart
         }
     }
 
+    /**
+     * Diagrammtyp, Wert-Modus und Einheit EINES Charts (Zahnrad-Popup).
+     * $wertModus wirkt nur auf die Stundenwerte-Stufe der Vollansicht - bei
+     * den Detailwerten hat ein Eimer praktisch immer nur eine Messung.
+     *
+     * $einheit: null = keine Ueberschreibung (die automatische gilt),
+     * '' = ausdruecklich KEINE Einheit, sonst die eigene. Eine unbrauchbare
+     * Einheit laesst den ganzen Aufruf scheitern, statt stillschweigend die
+     * beiden anderen Felder zu speichern - der Partner soll den Fehler sehen.
+     *
+     * @param mixed $einheit
+     */
     public static function konfigSpeichern(
         PDO $pdo, string $siteId, int $msno, string $blockUuid, string $outName, string $typ, string $wertModus, $einheit = null
     ): bool {
@@ -271,6 +356,14 @@ final class Chart
         return $st->rowCount() === 1;
     }
 
+    /**
+     * Ersetzt die komplette gespeicherte Standort-Reihenfolge auf einmal -
+     * dasselbe "immer die volle Liste" Muster wie layoutSpeichern(), nur in
+     * fm_chart_site_order statt fm_chart_sel. Leere $reihenfolge loescht
+     * die eigene Standort-Reihenfolge wieder (Rueckkehr zur Default-Regel).
+     *
+     * @param array $reihenfolge Liste von ['b'=>block_uuid,'o'=>out_name,'msno'=>int]
+     */
     public static function siteOrderSpeichern(PDO $pdo, string $siteId, array $reihenfolge, int $now): void
     {
         $pdo->beginTransaction();
@@ -295,6 +388,19 @@ final class Chart
         }
     }
 
+    /**
+     * Grundlage des Reiters "Charts": mit $msno die Karten EINES
+     * Miniservers (wie layoutLesen(), nur mit msno-Feld angereichert), ohne
+     * $msno die site-weite Liste - siehe Spec Abschnitt 4.2. Ohne eigene
+     * Standort-Reihenfolge: Miniserver in ihrer normalen Reihenfolge
+     * (msno ASC, wie Store::miniservers() sie ueberall liefert), darin
+     * jeweils dessen eigene layoutLesen()-Reihenfolge. Mit eigener
+     * Standort-Reihenfolge: deren position gewinnt fuer jede Karte, die
+     * dort eine Zeile hat; eine Karte ohne solche Zeile (neu aktivierter
+     * Wert) wird an genau der Stelle eingefuegt, an der sie in der
+     * Default-Liste steht, aber HINTER alle Karten mit eigener Position
+     * geschoben - sie verschwindet nicht, taucht aber am Ende auf.
+     */
     public static function darstellungListe(PDO $pdo, string $siteId, ?int $msno): array
     {
         if ($msno !== null) {
@@ -340,6 +446,13 @@ final class Chart
         return array_merge($aus, $ohnePosition);
     }
 
+    /**
+     * Ohne $msno die Auswahl des ganzen Standorts - das ist die Zahl, gegen
+     * die die Lizenzgrenze zaehlt. MIT $msno die eines einzelnen
+     * Miniservers, fuer die Rueckfrage "alle Werte DIESES Miniservers
+     * abwaehlen": die kann der Browser nicht selbst zaehlen, er sieht immer
+     * nur einen Ausschnitt der Liste.
+     */
     public static function auswahlAnzahl(PDO $pdo, string $siteId, ?int $msno = null): int
     {
         $sql = 'SELECT COUNT(*) FROM fm_chart_sel WHERE site_id = ?';
@@ -353,6 +466,19 @@ final class Chart
         return (int)$st->fetchColumn();
     }
 
+    /**
+     * Aktive Zeilen, die ein gegebener Filter zeigt - die Rueckfrage von
+     * "Alle deaktivieren" (Nutzerkorrektur 2026-09-22: der Knopf wirkt nur
+     * noch auf das Sichtbare, siehe auswahlSichtbareEntfernen()) nennt seit-
+     * dem diese Zahl statt der gesamten Auswahl des Miniservers. Erzwingt
+     * aktiv=ja, unabhaengig davon, was der Partner selbst dafuer eingestellt
+     * hat - filtert er gerade auf "nicht aktiv", gibt es folgerichtig nichts
+     * zu deaktivieren.
+     *
+     * @param array $filter q, raum, kat, typ, visu, wert - wie bei "suche"
+     * @param ?int $msno null = alle Miniserver des Standorts (Reiter
+     *   "Systemwerte" auf site.php)
+     */
     public static function auswahlAnzahlSichtbar(PDO $pdo, string $siteId, ?int $msno, array $filter, int $now): int
     {
         $f = $filter;
@@ -363,6 +489,17 @@ final class Chart
         return (int)$st->fetchColumn();
     }
 
+    /**
+     * Ersetzt die Auswahl EINES Miniservers. Die Grenze gilt je Standort
+     * ueber alle seine Miniserver. Ein bereits gewaehlter Ausgang, der im
+     * Katalog nicht mehr steht, darf gewaehlt bleiben (ein voruebergehend
+     * fehlender Ausgang loescht keine Auswahl); NEU gewaehlt werden kann nur,
+     * was im Katalog steht.
+     *
+     * Der Katalog kommt seit 2026-09-21 aus der Projektdatei (FM\ChartKatalog).
+     * Diese Datei laedt ihn bewusst NICHT per require_once - ChartKatalog.php
+     * laedt umgekehrt Chart.php; die Aufrufer laden beide.
+     */
     public static function auswahlSetzen(PDO $pdo, string $siteId, int $msno, array $wahl, ?int $maxWerte, array $wer, int $now): array
     {
         $fehl = function (string $c): array { return array('ok' => false, 'fehler' => $c); };
@@ -424,6 +561,13 @@ final class Chart
         return array('ok' => true, 'fehler' => '');
     }
 
+    /**
+     * Aendert die Auswahl eines Miniservers um ein Delta. Zaehlt der Endstand
+     * (nach Abwaehlen und Hinzufuegen) ueber der Grenze, wird nichts geaendert.
+     * Die Grenze wird in der Transaktion nach dem Schreiben erneut geprueft,
+     * damit zwei gleichzeitige Aufrufe sie nicht beide vor dem Schreiben
+     * unterschreiten.
+     */
     public static function auswahlAendern(PDO $pdo, string $siteId, int $msno, array $hinzu, array $weg, ?int $maxWerte, array $wer, int $now): array
     {
         $fehl = function (string $c): array { return array('ok' => false, 'fehler' => $c); };
@@ -506,6 +650,26 @@ final class Chart
         return array('ok' => true, 'fehler' => '');
     }
 
+    /**
+     * "Alle deaktivieren" (bis 2026-09-22 "Alle abwaehlen"): wirkt bewusst
+     * nur auf das, was der aktuelle Filter der Tabelle gerade zeigt, nicht
+     * auf die gesamte Auswahl des Miniservers (Nutzerkorrektur - ein
+     * Standort kann tausende gewaehlte Werte haben, von denen die Tabelle
+     * immer nur einen Ausschnitt laedt; "alles" haette Zeilen ausserhalb
+     * dieses Ausschnitts mit abgewaehlt, ohne dass der Partner sie je
+     * gesehen hat). Die Filterklausel kommt aus ChartKatalog::klausel() -
+     * derselbe Code wie bei der Suche, damit "sichtbar" hier und dort
+     * garantiert dasselbe bedeutet. Ein DELETE ... JOIN auf die gefilterte
+     * Menge statt eines Zwischenschritts durch PHP: Bei tausenden Treffern
+     * waere die Liste selbst der teure Teil gewesen, nicht das Loeschen.
+     *
+     * @param array $filter q, raum, kat, typ, aktiv, visu, wert - wie bei "suche"
+     * @param ?int $msno null = alle Miniserver des Standorts (Reiter
+     *   "Systemwerte" auf site.php) - der Join steht deshalb auf g.m =
+     *   s.msno statt einer festen WHERE-Bedingung: klausel() schraenkt
+     *   msno bereits selbst ein (fest oder ueber $filter['msno']), die
+     *   Trefferzeilen g tragen ihre EIGENE msno mit.
+     */
     public static function auswahlSichtbareEntfernen(PDO $pdo, string $siteId, ?int $msno, array $filter, array $wer, int $now): int
     {
         list($von, $arg) = ChartKatalog::klausel($siteId, $msno, $filter, $now);
@@ -518,6 +682,11 @@ final class Chart
         return $n;
     }
 
+    /**
+     * @param ?int $msno null = alle Miniserver des Standorts - traegt dann
+     *   je Zeile auch die msno mit (die Aufrufstelle weiss sonst nicht,
+     *   welchem Miniserver ein verschwundener Ausgang gehoerte).
+     */
     public static function nichtMehrDa(PDO $pdo, string $siteId, ?int $msno): array
     {
         $sql = 'SELECT s.msno, s.block_uuid, s.out_name, s.label FROM fm_chart_sel s '
@@ -553,11 +722,37 @@ final class Chart
 
     const ANFORDERUNG_MAX = 50;
     const ANFORDERUNG_TTL = 600;
-
+    /**
+     * Obergrenze der cr-Antworten ueber ALLE Datensaetze EINES Polls.
+     *
+     * ANFORDERUNG_MAX begrenzt nur einen einzelnen Datensatz. Ein Rumpf von
+     * 2 MB traegt aber tausende Datensaetze, und jede cr-Antwort kostet drei
+     * Abfragen (Katalogpruefung, Wert schreiben, Anforderung loeschen) - ohne
+     * eine Gesamtgrenze wuerde ein einziger Poll sechsstellig viele Abfragen
+     * ausloesen. Anders als bei 'ch' zaehlt Metrics::ingest die cr-Datensaetze
+     * nicht mit (sie tragen keine Messwerte), 'records' bremst hier also
+     * nichts.
+     *
+     * 500 = zehn Minuten Rueckstand bei ANFORDERUNG_MAX Antworten je Minute.
+     * Was darueber hinaus kaeme, waere ohnehin wertlos: Eine Anforderung
+     * verfaellt nach ANFORDERUNG_TTL (600 s), und danach fragt die
+     * Oberflaeche neu. Hier gilt deshalb NICHT "lieber doppelt als weg" wie
+     * bei Messwerten - ein verworfener Momentanwert ist einen Klick wert,
+     * ein zurueckgehaltenes 'records' dagegen liesse den Agenten dieselbe
+     * Telemetrie erneut senden.
+     */
     const ANFORDERUNG_INGEST_MAX = 500;
     const INGEST_MAX  = 5000;
     const HISTORIE_MAX = 5000;
 
+    /**
+     * Nimmt Chartwerte aus den Sync-Datensaetzen an. Verworfen wird, was zu
+     * keiner Auswahl gehoert oder nicht numerisch ist. Wie bei der Telemetrie
+     * gilt: lieber doppelt als weg - ein doppelt gesendeter Wert verschiebt
+     * den Mittelwert eines Eimers kaum, ein verlorener fehlt fuer immer.
+     *
+     * @return array werte, verworfen
+     */
     public static function ingest(PDO $pdo, string $siteId, array $samples, int $now): array
     {
         $erlaubt = array();
@@ -586,7 +781,9 @@ final class Chart
                 $ts = $now;
             }
             if ($hatCr && $crRest > 0) {
-
+                // Der Rest des Budgets wird VOR dem Aufruf abgezogen, nicht
+                // die Zahl der angenommenen Antworten danach: Bezahlt wird
+                // je angesehenem Eintrag, auch je verworfenem.
                 $nehmen = min(count($s['cr']), self::ANFORDERUNG_MAX, $crRest);
                 $crRest -= $nehmen;
                 try {
@@ -599,7 +796,10 @@ final class Chart
                 continue;
             }
             $bucket = $ts - ($ts % self::STEP_DETAIL);
-
+            // Die Werte eines Datensatzes in EINER Transaktion statt je Wert
+            // ein Commit (Serveroptimierung M5). Committet wird auch nach
+            // einem Fehler - wie bisher im Autocommit bleibt, was schon
+            // geschrieben ist ("lieber doppelt als weg", siehe oben).
             $eigeneTx = !$pdo->inTransaction();
             if ($eigeneTx) {
                 $pdo->beginTransaction();
@@ -620,12 +820,14 @@ final class Chart
         return array('werte' => $werte, 'verworfen' => $verworfen);
     }
 
+    /** Die ch-Eintraege eines Datensatzes von ingest(); Zaehler und $letzte per Referenz. */
     private static function chZeilen(array $liste, string $siteId, int $bucket, int $ts, array $erlaubt, \PDOStatement $up,
                                      int &$werte, int &$verworfen, array &$letzte): void
     {
         foreach ($liste as $c) {
             if ($werte >= self::INGEST_MAX) {
-
+                // Nur diese Reihe abbrechen: cr-Antworten spaeterer Datensaetze
+                // (klein, vor ch behandelt) gehen sonst verloren.
                 break;
             }
             if (!is_array($c) || !isset($c['msno'], $c['b'], $c['o'], $c['v']) || !is_numeric($c['msno'])
@@ -648,9 +850,11 @@ final class Chart
         }
     }
 
+    /** Zuletzt bekannter Wert je Ausgang aus ingest(). */
     private static function letzteSpeichern(PDO $pdo, string $siteId, int $now, array $letzte): void
     {
-
+        // Zuletzt bekannter Wert: nur der letzte je Ausgang, ein Fehler hier
+        // darf die Aufnahme der Reihen nicht abbrechen.
         if ($letzte) {
             try {
                 $speichern = self::wertStatement($pdo);
@@ -672,6 +876,11 @@ final class Chart
         }
     }
 
+    /**
+     * Fordert den aktuellen Wert eines Ausgangs an (Agent liest ihn beim naechsten
+     * Poll). Die Obergrenze wird unter einer Sperre der Standortzeile geprueft:
+     * zwei gleichzeitige Anforderungen duerfen sie nicht gemeinsam ueberschreiten.
+     */
     public static function wertAnfordern(PDO $pdo, string $siteId, int $msno, string $b, string $o, int $now): array
     {
         if (preg_match(self::UUID_MUSTER, $b) !== 1 || preg_match(self::OUT_MUSTER, $o) !== 1) {
@@ -705,6 +914,31 @@ final class Chart
         return array('ok' => true, 'fehler' => '');
     }
 
+    /**
+     * "Werte aktualisieren" (bis 2026-09-22 bedeutete der Knopf an dieser
+     * Stelle "Aktualisieren" = Auftrag projekt_neu, die Projektdatei neu
+     * vom Miniserver einlesen - siehe Klassenkommentar von
+     * ChartKatalog::bauen(); dieser schwerere Vorgang bleibt dem Knopf im
+     * leeren Zustand vorbehalten). Fordert fuer alle Zeilen, die der
+     * aktuelle Filter zeigt UND bereits einen Wert tragen, denselben
+     * Ausgang erneut an - fachlich dasselbe wie ein Klick auf "Wert
+     * anfordern" je Zeile, nur gebuendelt. Eine Zeile OHNE Wert hat den
+     * Anfordern-Knopf schon einzeln in der Spalte; "aktualisieren" gilt nur
+     * fuer das, was schon einmal gelesen wurde.
+     *
+     * Dieselbe Sperre und Obergrenze wie wertAnfordern() (ANFORDERUNG_MAX
+     * offene Anforderungen je Standort, ueber alle Miniserver): was nicht
+     * mehr hineinpasst, bleibt unangetastet und wird als "uebersprungen"
+     * gemeldet - der Partner sieht es beim naechsten Versuch, sobald
+     * aeltere Anforderungen verfallen sind (ANFORDERUNG_TTL).
+     *
+     * @param array $filter q, raum, kat, typ, aktiv, visu, wert - wie bei "suche"
+     * @param ?int $msno null = alle Miniserver des Standorts (Reiter
+     *   "Systemwerte" auf site.php) - k.msno steht deshalb mit im SELECT
+     *   und wird JE ZEILE fuer die Anforderung benutzt, nicht mehr der
+     *   Funktionsparameter (der bei "alle" gar nicht mehr feststeht).
+     * @return array{angefordert:int, uebersprungen:int}
+     */
     public static function werteAktualisieren(PDO $pdo, string $siteId, ?int $msno, array $filter, int $now): array
     {
         list($von, $arg) = ChartKatalog::klausel($siteId, $msno, $filter, $now);
@@ -748,6 +982,7 @@ final class Chart
         return array('angefordert' => $angefordert, 'uebersprungen' => $uebersprungen);
     }
 
+    /** Offene Anforderungen (hoechstens ANFORDERUNG_TTL alt, hoechstens ANFORDERUNG_MAX). */
     public static function anforderungenFuerAgent(PDO $pdo, string $siteId, int $now): array
     {
         $st = $pdo->prepare('SELECT msno, block_uuid, out_name FROM fm_chart_anforderung WHERE site_id = ? AND angefordert_at > ? '
@@ -760,6 +995,7 @@ final class Chart
         return $aus;
     }
 
+    /** Loescht abgelaufene Anforderungen aller Standorte. */
     public static function anfordernAufraeumen(PDO $pdo, int $now): int
     {
         $st = $pdo->prepare('DELETE FROM fm_chart_anforderung WHERE angefordert_at < ?');
@@ -772,16 +1008,33 @@ final class Chart
         return $pdo->prepare('INSERT INTO fm_chart_wert (site_id,msno,block_uuid,out_name,wert,ts,status,einheit) VALUES (?,?,?,?,?,?,?,?) '
             . 'ON DUPLICATE KEY UPDATE wert = IF(VALUES(ts) >= ts, VALUES(wert), wert), '
             . 'status = IF(VALUES(ts) >= ts, VALUES(status), status), '
-
+            // Eine LEERE Meldung ueberschreibt nie eine vorhandene Einheit -
+            // bei benannten Ausgaengen meldet der Agent bauartbedingt keine,
+            // das waere also der Normalfall und loeschte die Einheit aus der
+            // Projektdatei bei jedem Poll.
             . 'einheit = IF(VALUES(ts) >= ts AND VALUES(einheit) <> \'\', VALUES(einheit), einheit), '
             . 'ts = GREATEST(ts, VALUES(ts))');
     }
 
+    /**
+     * Speichert den zuletzt bekannten Wert (v = null: Ausgang nicht lesbar). Ein
+     * aelterer Zeitstempel ueberschreibt einen neueren nicht (die Zuweisungen
+     * werden in dieser Reihenfolge ausgewertet, ts kommt zuletzt). Der
+     * Zeitstempel ist immer Serverzeit oder hoechstens diese - nie eine Zukunft,
+     * die spaetere echte Werte sperrte.
+     */
     private static function wertSpeichern(\PDOStatement $st, string $siteId, int $msno, string $b, string $o, ?float $v, int $ts, string $einheit = ''): void
     {
         $st->execute(array($siteId, $msno, $b, $o, $v, $ts, $v === null ? 1 : 0, $einheit));
     }
 
+    /**
+     * Die Einheit eines Agentendatensatzes, zu '' entschaerft. Eine
+     * unbrauchbare Einheit kostet keinen Messwert - sie wird zu "nichts
+     * gemeldet", und die vorhandene bleibt stehen.
+     *
+     * @param array $c
+     */
     private static function einheitAusDatensatz(array $c): string
     {
         if (!isset($c['e'])) {
@@ -791,6 +1044,11 @@ final class Chart
         return $e === null ? '' : $e;
     }
 
+    /**
+     * Antworten des Agents auf Einzelanforderungen. Angenommen werden nur
+     * Ausgaenge aus dem Katalog (sonst wuchse die Tabelle mit beliebigen
+     * Schluesseln), hoechstens ANFORDERUNG_MAX je Aufruf.
+     */
     public static function wertAnnehmen(PDO $pdo, string $siteId, array $cr, int $now): int
     {
         $n = 0;
@@ -819,6 +1077,17 @@ final class Chart
         return $n;
     }
 
+    /**
+     * @param string[] $schluessel "b|o" (hoechstens 100) @return array<string,array>
+     * @param ?int $msno null = ueber alle Miniserver des Standorts nachsehen
+     *   (Reiter "Systemwerte" auf site.php) - dieselbe Abwaegung wie beim
+     *   Baum-Aufbau im Client (charts-auswahl.js): (block_uuid, out_name)
+     *   ist praktisch site-weit eindeutig, eine Kollision zwischen zwei
+     *   VERSCHIEDENEN Miniservern des Standorts ist nicht ausgeschlossen,
+     *   aber vernachlaessigbar - eine msno je angefragtem Schluessel
+     *   mitzuschicken haette die 10-Sekunden-Nachfrage (charts-auswahl.js,
+     *   nachfragen()) unverhaeltnismaessig verkompliziert.
+     */
     public static function werteAbfragen(PDO $pdo, string $siteId, ?int $msno, array $schluessel, ?int $now = null): array
     {
         $now = $now === null ? time() : $now;
@@ -846,9 +1115,16 @@ final class Chart
         return $aus;
     }
 
+    /**
+     * Punkte einer Reihe. Passen mehr als HISTORIE_MAX Eimer in das
+     * Fenster, fasst SQL je w Sekunden zusammen (Mittel aus vsum/n, Maximum,
+     * t = erster Eimer der Gruppe) - vorher schnitt LIMIT die NEUESTEN Punkte
+     * ab, die Grob-Ansicht ueber 365 Tage endete dann Monate vor heute.
+     */
     public static function historie(PDO $pdo, string $siteId, int $msno, string $skey, int $step, int $von, int $bis): array
     {
-
+        // Seit Stufe 4 liegen abgeschlossene Tage als Block in fm_chart_block,
+        // nur die letzten zwei als Zeilen - beides zusammen ergibt die Reihe.
         $p = ChartBlock::lesen($pdo, $siteId, $msno, array($skey), $step, $von, $bis);
         $p = isset($p[$skey]) ? $p[$skey] : array();
         $st = $pdo->prepare('SELECT bucket, vsum, vmax, n FROM fm_chart_data WHERE site_id = ? AND msno = ? AND skey = ? AND step = ? '
@@ -859,6 +1135,7 @@ final class Chart
         return self::punkte($p, $step, $von, $bis);
     }
 
+    /** Zeilen aus fm_chart_data in Punkte bucket => [vsum, vmax, n] einrechnen (spaete Werte zu einem gepackten Tag addieren sich). */
     private static function zeilenDazu(array &$p, array $zeilen): void
     {
         foreach ($zeilen as $r) {
@@ -870,6 +1147,14 @@ final class Chart
         }
     }
 
+    /**
+     * Punkte fuer die Anzeige. Passen mehr als HISTORIE_MAX Eimer in das
+     * Fenster, wird je w Sekunden zusammengefasst (Mittel aus vsum/n, Maximum,
+     * t = erster Eimer der Gruppe; Gruppen an festen Grenzen t DIV w) - vorher
+     * schnitt LIMIT die NEUESTEN Punkte ab (E1).
+     *
+     * @param array<int,array{0:float,1:float,2:int}> $p nach bucket sortiert
+     */
     private static function punkte(array $p, int $step, int $von, int $bis): array
     {
         $eimer = $step > 0 ? intdiv(max(0, $bis - $von), $step) + 1 : 0;
@@ -898,6 +1183,16 @@ final class Chart
 
     const HISTORIE_BATCH_LIMIT = 8000;
 
+    /**
+     * Verlauf mehrerer Reihen (EIN Miniserver, EINE Stufe) in einer
+     * Abfrage - Grundlage des Kartenblocks im Reiter "Charts": 25 Karten
+     * einzeln abzufragen waere 25 Round-Trips fuer denselben Zeitraum.
+     * HISTORIE_BATCH_LIMIT ist eine Gesamtobergrenze ueber ALLE Schluessel,
+     * nicht je Schluessel - bei 25 Karten und ~288 5-Minuten-Punkten je
+     * Karte (24 h) bleibt reichlich Reserve.
+     *
+     * @return array skey => Liste von ['t'=>bucket,'avg'=>float,'max'=>float,'n'=>int]
+     */
     public static function historieBatch(PDO $pdo, string $siteId, int $msno, array $skeys, int $step, int $von, int $bis): array
     {
         $skeys = array_values(array_unique(array_filter($skeys, 'is_string')));
@@ -911,7 +1206,7 @@ final class Chart
             . 'ORDER BY skey ASC, bucket ASC LIMIT ' . self::HISTORIE_BATCH_LIMIT
         );
         $st->execute(array_merge(array($siteId, $msno, $step, $von, $bis), $skeys));
-
+        // Zeilen und Bloecke (Stufe 4) zusammen, wie historie().
         $je = ChartBlock::lesen($pdo, $siteId, $msno, $skeys, $step, $von, $bis);
         $zeilenJe = array();
         foreach ($st->fetchAll() as $r) {
@@ -936,14 +1231,31 @@ final class Chart
     const PRUNE_BATCH  = 5000;
     const META_LAST_RUN = 'chart_last_run';
 
+    /**
+     * Hoechstens ein Hintergrundlauf je 60 s ueber alle Standorte, in EINER
+     * Anweisung entschieden (dasselbe Muster wie beim Alarmlauf): die
+     * WHERE-Bedingung und rowCount() zusammen sind die Pruefung.
+     */
     public static function laufErlaubt(PDO $pdo, int $now): bool
     {
         return Meta::riegel($pdo, self::META_LAST_RUN, $now, 60);
     }
 
+    /**
+     * Verdichtet vollstaendig vergangene Stunden: 5-Minuten-Zeilen gehen mit
+     * Summe, Maximum und Anzahl in die Stundenzeile ein und werden als
+     * verdichtet markiert (geloescht wird erst nach der Detailfrist, in
+     * prune()). Die laufende Stunde bleibt unberuehrt.
+     */
     public static function rollup(PDO $pdo, int $now, float $deadline): array
     {
-
+        // Mengenweise je Stunde (Serveroptimierung M25): bis 1.6.3 vier
+        // Anweisungen und ein Commit je 5-Minuten-Zeile (6,5 ms), also hoechstens
+        // ~300 Zeilen je Minute fuer den ganzen Server. Jetzt die aelteste offene
+        // Stunde fuer ALLE Reihen in einer Transaktion: INSERT ... SELECT ...
+        // GROUP BY sperrt die gelesenen Zeilen und Luecken bis zum Commit, ein
+        // spaeter Wert fuer dieselbe Stunde wartet also und faellt nicht
+        // zwischen Summe und Markierung.
         $rolled = 0;
         $grenze = $now - ($now % self::STEP_STUNDE);
         $aelteste = $pdo->prepare(
@@ -982,6 +1294,10 @@ final class Chart
         return array('rolled' => $rolled, 'done' => false);
     }
 
+    /**
+     * Loescht je Standort Detailwerte nach der Detailfrist und Stundenwerte
+     * nach der Stundenfrist (wirksame Grenzen des Standorts).
+     */
     public static function prune(
         PDO $pdo, int $now, float $deadline, array $cfg, string $tier,
         string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null
@@ -993,7 +1309,7 @@ final class Chart
             $g = self::wirksam($pdo, $tier, $cfg, $site, $pfad, $signer);
             foreach (array(self::STEP_DETAIL => $g['detail_tage'], self::STEP_STUNDE => $g['stunden_tage']) as $step => $tage) {
                 if ($tage <= 0) {
-                    continue;
+                    continue;   // unbegrenzt: nichts loeschen
                 }
                 $grenze = $now - $tage * 86400;
                 $del = $pdo->prepare(
@@ -1007,7 +1323,7 @@ final class Chart
                     $n = $del->rowCount();
                     $geloescht += $n;
                 } while ($n >= self::PRUNE_BATCH);
-
+                // Bloecke ganz vor der Frist (Stufe 4).
                 do {
                     if (microtime(true) >= $deadline) {
                         return array('geloescht' => $geloescht, 'done' => false);
@@ -1033,6 +1349,7 @@ final class Chart
         return self::auswahlFuerAgent($pdo, $siteId);
     }
 
+    /** $ende: Gesamtfrist des Syncs (M10), kein Schritt laeuft darueber hinaus. */
     public static function hintergrund(
         PDO $pdo, int $now, array $cfg, string $tier,
         string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null, ?float $ende = null
@@ -1045,7 +1362,8 @@ final class Chart
         };
         self::rollup($pdo, $now, $frist(2.0));
         self::prune($pdo, $now, $frist(1.0), $cfg, $tier, $pfad, $signer);
-
+        // Abgeschlossene Tage packen (Stufe 4); bestehende Zeilen ziehen so
+        // nach und nach um, aelteste zuerst.
         ChartBlock::archivieren($pdo, $now, $frist(1.0));
         self::anfordernAufraeumen($pdo, $now);
     }

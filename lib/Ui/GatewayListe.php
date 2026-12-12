@@ -1,8 +1,4 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -12,16 +8,26 @@ require_once __DIR__ . '/Miniservers.php';
 
 use PDO;
 
+/**
+ * Hauptreiter "Gateways" (Nutzerwunsch 2026-10-07): alle Gateways aller
+ * Standorte, analog zum Reiter "Miniserver" (FM\Ui\Miniservers::rows()).
+ * Je Zeile dieselben Werte wie in der Tabelle "Gateways" der Standortseite
+ * (Gateways::zeilen()), dazu Standortkennung und -name.
+ */
 final class GatewayListe
 {
     const SORT_SPALTEN = array('zustand', 'name', 'site_name', 'typ', 'serial', 'version', 'miniserver', 'last_seen');
 
     private static $zustandsRang = array('error' => 0, 'warn' => 1, 'info' => 2, 'ok' => 3);
 
+    /**
+     * @param array|null $standorte site_id => rolle der Standorte, die der
+     *   Nutzer sehen darf (Rollen::standorteVon()); null = alle
+     */
     public static function rows(PDO $pdo, int $now, ?array $standorte): array
     {
         $aus = array();
-
+        // Wie die Flottenuebersicht: nur aktive Standorte.
         $sites = array();
         foreach ($pdo->query("SELECT * FROM fm_site WHERE state = 'active' ORDER BY name, id")->fetchAll() as $s) {
             if ($standorte === null || array_key_exists((string)$s['id'], $standorte)) {
@@ -45,6 +51,7 @@ final class GatewayListe
         return Miniservers::filtern($rows, $zustand);
     }
 
+    /** Unbekannte Spalte: nach Zustand (schlechtester zuerst). */
     public static function sortieren(array $rows, string $spalte, string $richtung): array
     {
         if (!in_array($spalte, self::SORT_SPALTEN, true)) {

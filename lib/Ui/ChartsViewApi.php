@@ -1,9 +1,7 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Entscheidungslogik des Reiters "Charts": Rechte-, Lizenz- und
+// Audit-Pruefung, dieselbe Struktur wie FM\Ui\ChartsApi (Auswahl in
+// "Systemwerte"). ui/charts-view.php ist nur die duenne HTTP-Verkabelung.
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -25,13 +23,13 @@ final class ChartsViewApi
         'karten' => 'betrachter', 'verlauf' => 'betrachter', 'reihenfolge_lesen' => 'betrachter',
         'konfig_speichern' => 'administrator', 'reihenfolge_speichern' => 'administrator',
     );
-
+    /** Wie ChartsApi::MSNO_OPTIONAL: diese Aktionen kennen auch die site-weite Ansicht (msno=null). */
     const MSNO_OPTIONAL = array('karten', 'reihenfolge_lesen', 'reihenfolge_speichern');
-
+    /** Kartenblock-Groesse (Nutzerwunsch: 25er Bloecke). */
     const SEITE = 25;
-
+    /** Hoechstzahl Schluessel je "verlauf"-Aufruf - ein Kartenblock. */
     const VERLAUF_MAX = self::SEITE;
-
+    /** Hoechstzahl Zeilen je "reihenfolge_speichern"-Aufruf (= Chart::AGENT_MAX). */
     const REIHENFOLGE_MAX = 2000;
 
     public static function entscheiden(
@@ -67,7 +65,9 @@ final class ChartsViewApi
 
         switch ($aktion) {
             case 'karten':
-
+                // Selber Aufraeum-Zeitpunkt wie share.php (kein Cron
+                // verfuegbar) - der Reiter "Charts" wird oft genug geoeffnet,
+                // um abgelaufene Freigaben zeitnah verschwinden zu lassen.
                 ChartFreigabe::abgelaufeneLoeschen($pdo, $now);
                 $alle = Chart::darstellungListe($pdo, $siteId, $msno);
                 $aktiv = ChartFreigabe::aktiveZiele($pdo, $siteId, $msno, 'wert');
@@ -79,10 +79,16 @@ final class ChartsViewApi
                 $seite = array_slice($alle, $offset, self::SEITE);
                 $antwort = array(
                     'zeilen' => $seite, 'gesamt' => count($alle), 'offset' => $offset,
-
+                    // Derselbe Bereich, den "Alle Freigaben loeschen" hier
+                    // loescht: nur Chart-Freigaben (Nutzervorgabe 2026-11-04).
                     'hat_aktive_freigaben' => ChartFreigabe::gibtEsFreigaben($pdo, $siteId, $msno, 'charts'),
                 );
-
+                // Belegte und freie Plaetze des Standorts fuer den Satz ueber
+                // dem Raster (Nutzerwunsch 2026-10-01) - nur mit dem ersten
+                // Block, "Mehr laden" aendert daran nichts. Gezaehlt werden
+                // die aktivierten Werte des ganzen Standorts, an denen die
+                // Lizenzgrenze haengt (wie 'anzahl' in ChartsApi); max null
+                // heisst unbegrenzt.
                 if ($offset === 0) {
                     $antwort['anzahl'] = Chart::auswahlAnzahl($pdo, $siteId);
                     $antwort['max'] = Chart::wirksam($pdo, $tier, $cfg, $siteId, $pfad, $signerPub32)['max_werte'];
@@ -140,7 +146,10 @@ final class ChartsViewApi
                     || !is_string($daten['typ']) || !is_string($daten['wert_modus'])) {
                     return $fehl('ungueltig');
                 }
-
+                // Fehlendes Feld heisst "automatisch" (null), eine leere
+                // Zeichenkette dagegen "ausdruecklich keine Einheit". Ein
+                // aelterer Browser-Stand, der das Feld nicht schickt, aendert
+                // die Einheit also nicht.
                 $einheit = null;
                 if (array_key_exists('einheit', $daten) && $daten['einheit'] !== null) {
                     if (!is_string($daten['einheit'])) {

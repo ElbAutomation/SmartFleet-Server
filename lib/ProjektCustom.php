@@ -1,22 +1,26 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Upload/Checkin-Mechanik fuer eigene Projektdateien - strukturgleich zu
+// FM\Projekt, aber sitzungs- statt signaturauthentifiziert (der Aufrufer,
+// ein ui/*.php-Endpunkt, hat Sitzung/CSRF/Rolle schon geprueft). Siehe
+// docs/superpowers/specs/2026-09-12-projekt-custom-dateien-design.md
+// Abschnitt 4.
 declare(strict_types=1);
 
 namespace FM;
 
 use PDO;
 
+// Seit Migration 073 nur noch mit eingerichtetem Tresor (Spec 2026-10-20-
+// projektdatei-verschluesselung-design.md, Abschnitt 7): jedes Stueck liegt
+// verschluesselt in der Zwischendatei (wie FM\Projekt), beim Abschluss wird
+// der Dateischluessel fuer den Tresor versiegelt und nicht offen aufgehoben.
 require_once __DIR__ . '/Projekt.php';
 require_once __DIR__ . '/ProjektAblage.php';
 
 final class ProjektCustom
 {
     const CHUNK    = 1048576;
-    const MAX_SIZE = 67108864;
+    const MAX_SIZE = 67108864; // wie FM\Projekt::MAX_SIZE
     const STALE    = 86400;
 
     private static function feld(array $in, string $k, string $muster): string
@@ -27,6 +31,7 @@ final class ProjektCustom
         return preg_match($muster, $in[$k]) === 1 ? $in[$k] : '';
     }
 
+    /** anzeigename: Steuerzeichen raus, Laenge kappen - wie Projekt::freitext(), aber PFLICHTFELD hier. */
     private static function anzeigename(array $in): string
     {
         if (!isset($in['anzeigename']) || !is_string($in['anzeigename']) || $in['anzeigename'] === '') {
@@ -133,6 +138,9 @@ final class ProjektCustom
             return array('status' => 422, 'data' => array('error' => 'checksum', 'message' => 'Pruefsumme oder Groesse stimmt nicht.'));
         }
 
+        // Kopf-Pruefung an der FERTIGEN Datei - ein einzelnes Stueck traegt
+        // den Dateikopf nicht zuverlaessig, nur das erste (Spec Abschnitt 4).
+        // Gelesen ueber fmenc://, die Datei ist ja schon verschluesselt.
         $uri = ChiffratStrom::uri($p, $k);
         $meta = LoxoneDatei::metadaten($uri);
         ChiffratStrom::entfernen($uri);
@@ -142,6 +150,9 @@ final class ProjektCustom
             return array('status' => 422, 'data' => array('error' => 'kein_loxone_kopf', 'message' => 'Kein gueltiger .Loxone-Dateikopf.'));
         }
 
+        // Versiegeln, bevor die Datei ihren endgueltigen Platz bekommt: Ist der
+        // Tresor zwischen init und complete verschwunden, kaeme sie sonst
+        // unlesbar in die Liste.
         $siegel = ProjektAblage::versiegeln($pdo, $siteId, $k);
         if ($siegel === null) {
             @unlink($p);
@@ -158,6 +169,13 @@ final class ProjektCustom
             return array('status' => 500, 'data' => array('error' => 'store', 'message' => 'Ablage nicht nutzbar.'));
         }
 
+        // aktualisiert_at traegt das Datum der DATEI (aus DateS im .Loxone-
+        // Kopf, siehe LoxoneDatei::metadaten()), nicht den Upload-/Checkin-
+        // Zeitpunkt (Nutzerwunsch 2026-09-13, dasselbe Prinzip wie bei der
+        // automatischen Projektdatei, FM\Projekt::complete()). Anders als
+        // dort gibt es hier kein quelle_ts als Zwischenstufe - der einzige
+        // Rueckfall ist der Upload-/Checkin-Zeitpunkt selbst, falls der Kopf
+        // kein DateS trug.
         $anzeigeZeit = ($meta['config_ts'] !== null && $meta['config_ts'] > 0) ? (int)$meta['config_ts'] : $now;
 
         if ($checkinFuer !== '') {

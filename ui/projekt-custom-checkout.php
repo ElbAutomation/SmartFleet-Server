@@ -1,9 +1,6 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Auschecken: sperrt eine eigene Projektdatei UND liefert sie im selben
+// Response aus (Spec Abschnitt 6) - POST, kein Seiteneffekt ueber GET.
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
@@ -18,6 +15,7 @@ foreach (array('Config', 'Db', 'Auth', 'Session', 'Audit', 'Rollen', 'BackupStor
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
 
+/** Dieselbe Bereinigung wie projekt-download.php's Helfer - eigene Kopie aus demselben Grund (siehe dortiger Kommentar). */
 function projekt_custom_checkout_dateiname_ascii(string $name): string
 {
     $ersatz = array('ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'Ä' => 'Ae', 'Ö' => 'Oe', 'Ü' => 'Ue', 'ß' => 'ss');
@@ -28,6 +26,12 @@ function projekt_custom_checkout_dateiname_ascii(string $name): string
     return $t === '' ? 'projektdatei' : $t;
 }
 
+/**
+ * Reine Entscheidungsfunktion wie projekt_download_entscheiden() -
+ * $relativ ist der Wert aus fm_ms_projekt_custom.dateiname (Segmentform,
+ * die BackupStore::path()/stream() erwarten), $pfad der volle Dateisystempfad
+ * nur fuer filesize().
+ */
 function projekt_custom_checkout_entscheiden(
     PDO $pdo, FM\BackupStore $bs, array $chk, string $csrfSoll, string $csrfIst, array $wer, string $siteId, string $id, int $now,
     ?string $k = null
@@ -55,6 +59,9 @@ function projekt_custom_checkout_entscheiden(
     $pfad = $bs->path($relativ);
     if ($pfad === '' || !is_file($pfad)) { $leer['code'] = 'unbekannt'; return $leer; }
 
+    // Versiegelt (Spec 2026-10-20, Abschnitt 7): erst den freigegebenen
+    // Schluessel pruefen, DANN sperren - ein falsches Masterpasswort darf
+    // keine Sperre hinterlassen.
     $verschluesselt = isset($zeile['schluessel_tresor']) && $zeile['schluessel_tresor'] !== null && $zeile['schluessel_tresor'] !== '';
     if ($verschluesselt) {
         if ($k === null) { $leer['code'] = 'schluessel'; return $leer; }
@@ -88,7 +95,12 @@ if (!defined('FM_PROJEKT_CUSTOM_CHECKOUT_TESTMODUS')) {
 
     $now = time();
     $sid = FM\Ui\Layout::sid();
-
+    // Kein FM\Ui\Layout::requireSession(): das leitet per header('Location: ...')
+    // um - seit dieser Knopf per fetch() aufgerufen wird (sofortige
+    // Aktualisierung der Zeile statt eines Seiten-Neuladens, Nutzerwunsch
+    // 2026-09-13), muss ein Fehlschlag JSON liefern, kein Redirect-Ziel, dem
+    // fetch() sonst einfach folgt und dessen HTML als vermeintlichen Erfolg
+    // ansaehe.
     $chk = FM\Session::check($pdo, $sid, $now);
     $siteId = isset($_POST['site']) ? (string)$_POST['site'] : '';
     $msno   = isset($_POST['msno']) && is_numeric($_POST['msno']) ? (int)$_POST['msno'] : 0;

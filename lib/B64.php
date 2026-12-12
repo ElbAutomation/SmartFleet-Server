@@ -1,9 +1,6 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// base64url ohne Fuellzeichen (RFC 4648 §5). Muss byteweise dasselbe tun
+// wie FM::B64 auf der Agent-Seite; die Interop-Fixtures in Task 3 pruefen das.
 declare(strict_types=1);
 
 namespace FM;

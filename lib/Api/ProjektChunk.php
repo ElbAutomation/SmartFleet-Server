@@ -1,9 +1,6 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// POST /api/projekt/chunk.php - ein Stueck des Programmstands annehmen.
+// Strukturgleich zu Api\BackupChunk.
 declare(strict_types=1);
 
 namespace FM\Api;

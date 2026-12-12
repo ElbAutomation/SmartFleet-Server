@@ -1,3 +1,6 @@
+// Reiter "Dashboards" (Standort und Geraet): was diese Liste vom gemeinsamen
+// Kern in fm-liste.js unterscheidet. fm.js ruft window.FMDashboards.init()
+// nach jedem Austausch von <main> (siehe Kopfkommentar dort).
 (function (global) {
     'use strict';
 

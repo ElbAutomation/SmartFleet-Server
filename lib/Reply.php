@@ -1,9 +1,9 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Einheitliche JSON-Antworten.
+//
+// Antworten an einen Agent werden signiert, damit der Agent den Server nicht
+// nur ueber TLS erkennt, sondern kryptografisch - ein uebernommener
+// TLS-Endpunkt allein reicht dann nicht, um Jobs zu erfinden.
 declare(strict_types=1);
 
 namespace FM;

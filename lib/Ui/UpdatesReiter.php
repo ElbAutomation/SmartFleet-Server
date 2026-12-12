@@ -1,9 +1,7 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// HTML des Reiters "Updates" (Spec 2026-09-28-server-updates, Abschnitt 7).
+// Reine Ausgabe aus UpdatePlaner::uebersicht(); das Verhalten steckt in
+// assets/updates.js, die Texte fuer das Skript liegen in data-texte.
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -41,6 +39,7 @@ final class UpdatesReiter
             . Layout::esc((string)json_encode($texte, JSON_UNESCAPED_UNICODE)) . '">' . "\n";
         $h .= '<div id="fm-update-meldung" aria-live="polite"></div>' . "\n";
 
+        // Stand
         $h .= '<h3>' . $t('update.stand_titel') . '</h3>' . "\n";
         $h .= '<table class="fm-table fm-update-stand"><tbody>' . "\n";
         $h .= '<tr><td>' . $t('update.installiert') . '</td><td>SmartFleet ' . Layout::esc($d['installiert']) . '</td></tr>' . "\n";
@@ -54,7 +53,8 @@ final class UpdatesReiter
         $zuletzt = isset($d['letztes_update']) ? (int)$d['letztes_update'] : 0;
         $h .= '<tr><td>' . $t('update.letztes_update') . '</td><td>'
             . ($zuletzt > 0 ? Layout::zeit($zuletzt) : $t('update.nie')) . '</td></tr>' . "\n";
-
+        // Protokoll des letzten Laufs, fuer eine Supportanfrage - auch nach
+        // einem automatischen Update, dessen Popup niemand gesehen hat.
         $mitLog = is_array($d['zustand']) && !empty($d['zustand']['log']) && !$d['laeuft'];
         $h .= '<tr id="fm-update-protokoll"' . ($mitLog ? '' : ' hidden') . '><td>' . $t('update.log_letztes') . '</td><td>'
             . '<a class="fm-btn-icon" href="update-api.php?log=1" download aria-label="' . $t('update.log_download')
@@ -64,6 +64,7 @@ final class UpdatesReiter
             $h .= '<p class="fm-form-help">' . $t('update.pruefen_aus') . '</p>' . "\n";
         }
 
+        // Fortschritt eines Laufs (vom Skript gefuellt)
         $h .= '<div id="fm-update-lauf" hidden>' . "\n"
             . '<p id="fm-update-lauf-text"></p>' . "\n"
             . '<div class="fm-fortschritt"><div class="fm-fortschritt-balken" id="fm-update-balken"></div></div>' . "\n"
@@ -72,6 +73,13 @@ final class UpdatesReiter
             . '<button type="button" class="fm-btn fm-btn-sekundaer" id="fm-update-zurueck" hidden>' . $t('update.zurueckspielen') . '</button>'
             . '</p>' . "\n" . '</div>' . "\n";
 
+        // Popup fuer den Lauf (Nutzerwunsch 2026-09-28): Fortschritt und
+        // ausfuehrliches Protokoll; schliesst nur ueber OK nach dem Ende -
+        // data-modal-gesperrt nimmt es aus der Escape-Behandlung in fm.js.
+        // Popup-Redesign (Variante Schrittliste): Balken mit Prozent und
+        // aktuellem Schritt, darunter die acht Schritte mit Haken,
+        // Drehkreis und Kreuz (updates.js, schrittStand()); das Protokoll
+        // eingeklappt samt Download. OK erst nach dem Ende, kein Kreuz.
         $liste = '';
         foreach (array('laden', 'pruefen', 'entpacken', 'sichern', 'wartung', 'kopieren', 'migrieren', 'abschluss') as $s) {
             $liste .= '<li data-schritt="' . $s . '"><span class="fm-schritt-punkt" aria-hidden="true">'
@@ -95,6 +103,9 @@ final class UpdatesReiter
                 'meldung' => '<div class="fm-update-modal-meldung" id="fm-update-modal-meldung" aria-live="polite"></div>',
             ));
 
+
+        // Verfuegbare Versionen - eigener Block: nach "Jetzt pruefen" ersetzt
+        // updates.js nur ihn, statt die Seite neu zu laden.
         $h .= '<div id="fm-update-verfuegbar">' . "\n" . '<hr>' . "\n" . '<h3>' . $t('update.verfuegbar_titel') . '</h3>' . "\n";
         if (count($d['verfuegbar']) === 0) {
             $h .= '<p>' . $t('update.keine_neuere') . '</p>' . "\n";
@@ -118,12 +129,14 @@ final class UpdatesReiter
         }
         $h .= '</div>' . "\n";
 
+        // Voraussetzungen
         $h .= '<hr>' . "\n" . '<h3>' . $t('update.voraussetzungen') . '</h3>' . "\n" . '<ul class="fm-update-vor">' . "\n";
         $alle = true;
         foreach (array('entpacken', 'netz', 'daten') as $k) {
             $ok = !empty($d['voraussetzungen'][$k]);
             $alle = $alle && ($ok || $k === 'netz');
-
+            // Statuspunkt wie in Nutzer- und Standortliste (.fm-status-punkt):
+            // gruen mit Haken bzw. rot mit Kreuz; das Wort bleibt Beschriftung.
             $wort = $t($ok ? 'update.vor.ja' : 'update.vor.nein');
             $h .= '<li><span class="fm-status-punkt" data-status="' . ($ok ? 'aktiv' : 'inaktiv') . '" role="img"'
                 . ' aria-label="' . $wort . '" title="' . $wort . '"></span> ' . $t('update.vor.' . $k) . '</li>' . "\n";
@@ -133,6 +146,7 @@ final class UpdatesReiter
             $h .= '<p class="fm-form-help">' . $t('update.vor.ftp') . '</p>' . "\n";
         }
 
+        // Automatisch
         $h .= '<hr>' . "\n" . '<h3>' . $t('update.auto_titel') . '</h3>' . "\n";
         if (!$d['maintenance']) {
             $h .= '<div class="fm-banner fm-banner-info fm-banner-fest">' . $t('update.auto_lizenz') . '</div>' . "\n";
@@ -159,7 +173,11 @@ final class UpdatesReiter
                 . ($d['auto_gesperrt'] ? ' (' . $t('update.gesperrt_config') . ')' : '') . '</span><span class="fm-form-control">'
                 . '<label class="fm-switch"><input type="checkbox" id="fm-update-auto-an"' . ($d['auto'] ? ' checked' : '') . $gesperrtA . '>'
                 . '<span class="fm-switch-track"></span></label></span></label></div>' . "\n";
-
+            // Vier feste Sechs-Stunden-Fenster in Ortszeit (Nutzerwunsch
+            // 2026-09-28); updates.js waehlt das gespeicherte (UTC) aus und
+            // rechnet beim Speichern zurueck. Ein Fenster ausserhalb der vier
+            // (config.php, aelterer Stand) haengt das Skript als eigene
+            // Option an.
             $h .= '<div class="fm-form-row" data-fenster-utc="' . Layout::esc($d['fenster']) . '">'
                 . '<label class="fm-form-label" for="fm-update-fenster"><span class="fm-form-label-text">' . $t('update.fenster')
                 . ($d['fenster_gesperrt'] ? ' (' . $t('update.gesperrt_config') . ')' : '') . '</span><span class="fm-form-control">'
@@ -168,7 +186,7 @@ final class UpdatesReiter
                 $h .= '<option value="' . $von . '">' . $t('update.fenster_option', $von, $von + 6) . '</option>';
             }
             $h .= '</select></span></label></div>' . "\n";
-
+            // Immer im Markup: updates.js setzt die Zeile nach dem Speichern.
             $termin = ($d['naechster_termin'] > 0 && $d['auto']) ? (int)$d['naechster_termin'] : 0;
             $h .= '<p id="fm-update-termin"' . ($termin > 0 ? '' : ' hidden') . '>' . $t('update.naechster_termin') . ': '
                 . Layout::zeit($termin) . '</p>' . "\n";
@@ -178,6 +196,9 @@ final class UpdatesReiter
             $h .= '</form>' . "\n";
         }
 
+        // Updates der Geraete (Spec 2026-10-06-geraete-updates, 2.1): Gateways und
+        // LoxBerry-Plugins dieser Installation; vier Fenster wie oben (UTC
+        // gespeichert, updates.js rechnet in Ortszeit um).
         if (isset($d['geraete']) && is_array($d['geraete'])) {
             $g = $d['geraete'];
             $sperrA = !empty($g['gesperrt_auto']) ? ' disabled' : '';
@@ -186,7 +207,7 @@ final class UpdatesReiter
             $h .= '<p>' . $t('geraeteupdate.hinweis') . '</p>' . "\n";
         }
         if (isset($d['geraete']) && is_array($d['geraete']) && empty($d['geraete']['lizenz'])) {
-
+            // Ohne "maintenance" wie beim Server: Hinweis statt Formular.
             $h .= '<div class="fm-banner fm-banner-info fm-banner-fest">' . $t('update.auto_lizenz') . '</div>' . "\n";
         } elseif (isset($d['geraete']) && is_array($d['geraete'])) {
             $h .= '<form class="fm-update-auto" id="fm-geraete-update">' . "\n";
@@ -208,6 +229,8 @@ final class UpdatesReiter
             $h .= '</form>' . "\n";
         }
 
+        // Installationsstatistik (Spec 2026-10-30): Schalter, letzte Meldung
+        // und die Werte, die die naechste Meldung enthaelt.
         if (isset($d['statistik']) && is_array($d['statistik'])) {
             $s = $d['statistik'];
             $sperr = !empty($s['gesperrt']) ? ' disabled' : '';
@@ -234,15 +257,20 @@ final class UpdatesReiter
             $h .= '</form>' . "\n";
         }
 
+        // Manuell
+        // Legt config.php Updates fest, bleibt der Abschnitt sichtbar, Upload
+        // und Installieren sind gesperrt (Variante C, Nutzerwahl 2026-10-01).
         $manuellGesperrt = !empty($d['manuell_gesperrt']);
         $hochladen = $alle && !$manuellGesperrt;
         $h .= '<hr>' . "\n" . '<h3>' . $t('update.manuell_titel')
             . ($manuellGesperrt ? ' (' . $t('update.manuell_gesperrt') . ')' : '') . '</h3>' . "\n";
-
+        // {link}: nach dem Escapen ein echter Link auf die Download-Seite.
         $h .= '<p class="fm-form-help">' . str_replace('{link}',
             '<a href="https://smartfleetmanager.de/download/" target="_blank" rel="noopener">smartfleetmanager.de/download</a>',
             $t('update.manuell_hilfe')) . '</p>' . "\n";
-
+        // Nach erfolgreicher Pruefung ersetzt ein Kasten mit Dateiname und
+        // Haken die Upload-Flaeche (Nutzerwunsch 2026-09-28) - auch nach
+        // einem Neuladen der Seite, solange das Paket bereitliegt.
         $bereit = (isset($d['upload']) && is_array($d['upload'])) ? $d['upload'] : null;
         $h .= '<div class="fm-dropzone" id="fm-update-dropzone" tabindex="0"' . ($bereit !== null ? ' hidden' : '') . '>' . "\n"
             . '<input type="file" id="fm-update-datei" accept=".zip" hidden' . ($hochladen ? '' : ' disabled') . '>' . "\n"

@@ -1,9 +1,7 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Welche Version darf eingespielt werden, welche soll automatisch kommen
+// (Spec 2026-09-28-server-updates, Abschnitt 9.3). Reine Entscheidung,
+// kein Dateisystem, keine Datenbank.
 declare(strict_types=1);
 
 namespace FM\Update;
@@ -12,7 +10,10 @@ use FM\Version;
 
 final class Wahl
 {
-
+    /**
+     * Manuell: neuer als installiert, PHP reicht, KEINE Pflichtstufe
+     * dazwischen. $m braucht v, php_min, stufen.
+     */
     public static function manuell(string $installiert, array $m, string $php): array
     {
         if (Version::vergleiche($m['v'], $installiert) <= 0) {
@@ -31,6 +32,13 @@ final class Wahl
         return array('ok' => true, 'code' => '', 'stufe' => '');
     }
 
+    /**
+     * Automatisch: hoechste Version mit datum <= upd und passender PHP-Version;
+     * davor jede Pflichtstufe. Eine Pflichtstufe, die selbst nicht in Frage
+     * kommt, begrenzt das Ziel auf die Versionen vor ihr.
+     *
+     * @return array Eintraege der Versionsliste in Einspielreihenfolge
+     */
     public static function auto(string $installiert, array $versionen, ?int $upd, bool $maintenance, string $php): array
     {
         if (!$maintenance || $upd === null) {
@@ -74,6 +82,7 @@ final class Wahl
         return $weg;
     }
 
+    /** Alle Eintraege neuer als $installiert, aufsteigend. */
     public static function neuere(string $installiert, array $versionen): array
     {
         $out = array();

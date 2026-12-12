@@ -1,8 +1,4 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
 namespace FM;
@@ -12,10 +8,23 @@ use PDO;
 require_once __DIR__ . '/Version.php';
 require_once __DIR__ . '/Lizenz.php';
 
+/**
+ * Installationsstatistik (Spec 2026-10-30-installationsstatistik): einmal am
+ * Tag eine anonyme Meldung an smartfleetmanager.de. Gesendet werden genau die
+ * sieben Felder aus daten(), nichts sonst - die Liste steht so auch im
+ * Hinweistext der Einrichtung und im Reiter Updates.
+ *
+ * Zustand in fm_meta: statistik_an ('1'/'0', fehlt = aus), statistik_id,
+ * statistik_termin, statistik_zuletzt. Die Migration 080 schaltet bestehende
+ * Installationen einmalig ein (INSERT IGNORE - ein spaeteres Ausschalten
+ * ueberlebt jedes weitere Update); die Einrichtung ueberschreibt den Wert
+ * danach mit dem Haken.
+ */
 final class Statistik
 {
     const URL = 'https://www.smartfleetmanager.de/statistik/melden.php';
 
+    /** @return array{an: bool, gesperrt: bool, id: string, zuletzt: int} */
     public static function einstellungen(PDO $pdo, array $cfg): array
     {
         $gesperrt = array_key_exists('statistik', $cfg) && is_bool($cfg['statistik']);
@@ -27,6 +36,7 @@ final class Statistik
         );
     }
 
+    /** @return array{ok: bool, code: string} */
     public static function speichern(PDO $pdo, array $cfg, bool $an): array
     {
         if (self::einstellungen($pdo, $cfg)['gesperrt']) {
@@ -36,11 +46,16 @@ final class Statistik
         return array('ok' => true, 'code' => '');
     }
 
+    /** Ohne Sperrpruefung - fuer die Einrichtung, die config.php erst schreibt. */
     public static function setzen(PDO $pdo, bool $an): void
     {
         self::metaSetzen($pdo, 'statistik_an', $an ? '1' : '0');
     }
 
+    /**
+     * Die sieben gemeldeten Werte. Gezaehlt wird nur, was in Betrieb ist:
+     * aktive Standorte, aktive Geraete und Miniserver an aktiven Standorten.
+     */
     public static function daten(PDO $pdo): array
     {
         $id = self::meta($pdo, 'statistik_id', '');
@@ -64,12 +79,22 @@ final class Statistik
         );
     }
 
+    /**
+     * Aus dem Poll (Api\Sync). Faellig ist die Meldung, sobald der Termin
+     * erreicht ist; der naechste liegt zufaellig im Folgetag (Muster
+     * update_pruefung_termin) und wird VOR dem Senden gesetzt, damit eine
+     * nicht erreichbare Website nicht jeden Poll erneut fuenf Sekunden kostet.
+     *
+     * @param callable|null $senden function (string $url, string $json): int (HTTP-Status, 0 bei Fehler)
+     */
     public static function imPoll(PDO $pdo, array $cfg, int $now, ?callable $senden = null): void
     {
         if (!self::einstellungen($pdo, $cfg)['an']) {
             return;
         }
-
+        // Der Poll laeuft im Betrieb immer ueber den Webserver. Auf der
+        // Kommandozeile laufen nur die Tests (Sync::handle() in t_11 u. a.) -
+        // die sollen nie echte Meldungen an smartfleetmanager.de schicken.
         if ($senden === null && PHP_SAPI === 'cli') {
             return;
         }
@@ -85,6 +110,7 @@ final class Statistik
         }
     }
 
+    /** POST mit JSON, 5 s, TLS geprueft. Liefert den HTTP-Status, 0 bei Fehler. */
     public static function post(string $url, string $json): int
     {
         if (function_exists('curl_init')) {

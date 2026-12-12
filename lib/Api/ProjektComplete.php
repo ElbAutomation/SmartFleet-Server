@@ -1,9 +1,6 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// POST /api/projekt/complete.php - eine Uebertragung abschliessen.
+// Strukturgleich zu Api\BackupComplete.
 declare(strict_types=1);
 
 namespace FM\Api;

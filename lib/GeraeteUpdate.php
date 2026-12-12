@@ -1,9 +1,7 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Updates der Geraete (Spec 2026-10-06-geraete-updates): Einstellung,
+// Sollzustand, Versionsliste der Gateway-Firmware. Der Server laedt KEIN
+// Image - er erlaubt, haelt zurueck oder stoesst an (Spec 1).
 declare(strict_types=1);
 
 namespace FM;
@@ -16,11 +14,15 @@ require_once __DIR__ . '/ReleaseKey.php';
 require_once __DIR__ . '/UpdatePlaner.php';
 require_once __DIR__ . '/Lizenz.php';
 
+// Umschlag und Update\\* werden NIE direkt eingebunden (t_180): Waehrend eines
+// Server-Updates muss dieselbe Fassung geladen sein wie im Ablauf - deshalb
+// ueber UpdatePlaner::laden($cfg), das Lader::laden() mit der Laufkopie ruft.
+// liste() ist rein und setzt voraus, dass der Aufrufer geladen hat.
 final class GeraeteUpdate
 {
     const INDEX = 'https://smartfleetmanager.de/downloads/gateway/index.txt';
-    const MAX_IMAGE = 6291456;
-
+    const MAX_IMAGE = 6291456;   // OTA-Partition des Gateways: 6 MB seit P4a (zxcvbn im Image)
+    /** Erstes der vier Fenster der Oberflaeche (0-6 Uhr Sommerzeit), wie bei den Server-Updates. */
     const VORGABE_FENSTER = '22:00-04:00';
 
     public static function liste(string $text, ?string $pub32): ?array
@@ -84,6 +86,12 @@ final class GeraeteUpdate
         return array('auto' => $auto, 'fenster' => $f, 'gesperrt_auto' => $gesperrtAuto, 'gesperrt_fenster' => $gesperrtF);
     }
 
+    /** Speichert die Einstellung; von config.php gesperrte Werte bleiben unberuehrt. */
+    /**
+     * Automatische Updates der Geraete gehoeren wie die des Servers zur
+     * Lizenzfunktion "maintenance" (Nutzerentscheidung 2026-10-13). Ohne sie
+     * bleibt nur "Jetzt aktualisieren" je Geraet.
+     */
     public static function lizenz(PDO $pdo): bool
     {
         return Lizenz::hat(Lizenz::stufeDesPartners($pdo), 'maintenance');
@@ -111,6 +119,7 @@ final class GeraeteUpdate
         return array('ok' => true, 'code' => '');
     }
 
+    /** Fuer den Reiter: Fenster als Text "HH:MM-HH:MM" (UTC). */
     public static function anzeige(PDO $pdo, array $cfg): array
     {
         $e = self::einstellungen($pdo, $cfg);
@@ -122,7 +131,8 @@ final class GeraeteUpdate
     public static function desiredBlock(PDO $pdo, array $cfg): array
     {
         $e = self::einstellungen($pdo, $cfg);
-
+        // Ohne Lizenz nie "automatisch": das Plugin stellt sich dann auf
+        // "nur benachrichtigen", das Gateway installiert nichts von selbst.
         return array('auto' => $e['auto'] && self::lizenz($pdo), 'fenster_utc' => array($e['fenster']['von'], $e['fenster']['bis']));
     }
 
@@ -148,7 +158,8 @@ final class GeraeteUpdate
 
     public static function verfuegbarFuerSite(PDO $pdo, array $site): ?string
     {
-
+        // Gateway: lb_version IST die Firmware-Version. LoxBerry: lb_version ist die
+        // des LoxBerry - verglichen wird mit der gemeldeten Plugin-Version.
         $laufend = isset($site['loxberry_version']) ? (string)$site['loxberry_version'] : '';
         if (!isset($site['agent_typ']) || $site['agent_typ'] !== 'esp32') {
             $laufend = isset($site['agent_version']) ? (string)$site['agent_version'] : '';

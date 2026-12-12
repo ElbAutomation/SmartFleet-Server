@@ -1,3 +1,15 @@
+// Reiter "Alarmmanagement" (Standort, Miniserver, LoxBerry) und der Block
+// "Alarmmanagement" in den Standort-Einstellungen. Das Geruest rendert
+// FM\Ui\AlarmReiter; hier entstehen Tabellenzeilen, die Dropdowns des
+// Regel-Popups und die Empfaengerliste. Alle Aenderungen laufen ueber
+// ui/alarm-api.php (FM\Ui\AlarmApi).
+//
+// Wiederanlauf nach Auto-Reload: fm.js ruft window.FMAlarme.init() aus
+// initInhalt() auf (Vorbild window.FMDashboards) - Skripte in einem
+// ausgetauschten <main> laufen nicht erneut.
+//
+// Jeder Wert aus der Datenbank geht ueber textContent; innerHTML nur fuer die
+// serverseitig gerenderten <template>-Symbole.
 (function (global) {
     'use strict';
 
@@ -32,6 +44,7 @@
         return FMApi.post('alarm-api.php', { site: site, aktion: aktion, daten: daten || {} }, csrf);
     }
 
+    /** Meldung oben mit Schliessen-Kreuz (Muster bannerSetzen() in schema.js). */
     function bannerSetzen(banner, text, istFehler, T) {
         if (!banner) { return; }
         banner.innerHTML = '';
@@ -62,6 +75,7 @@
         return o;
     }
 
+    /** Titel einer Kopie - hoechstens 190 Zeichen samt Zusatz, sonst lehnte der Server ab. */
     function kopieTitel(titel, zusatz) {
         var max = 190 - Array.from(zusatz).length;
         return Array.from(titel).slice(0, Math.max(0, max)).join('') + zusatz;
@@ -87,14 +101,14 @@
         var T = texteLesen(wurzel);
         var site = wurzel.getAttribute('data-site');
         var msnoRoh = wurzel.getAttribute('data-msno');
-
+        // Leer = Standort-Ebene, "0" = LoxBerry - keine Wahrheitspruefung.
         var msno = (msnoRoh === null || msnoRoh === '') ? null : parseInt(msnoRoh, 10);
         var csrf = wurzel.getAttribute('data-csrf');
         var darfAendern = wurzel.getAttribute('data-edit') === '1';
 
         var q = function (sel) { return wurzel.querySelector(sel); };
         var tbody = q('[data-al="tbody"]');
-
+        // Meldung ueber der Reiterleiste (FMMeldungOben, Layout::head()).
         var meldung = (window.FMMeldungOben ? window.FMMeldungOben(q('[data-al="meldung"]') || document.querySelector('#fm-meldung-oben [data-al="meldung"]')) : q('[data-al="meldung"]'));
         var neuKnopf = q('[data-al="neu"]');
         var grenzeHinweis = q('[data-al="grenze"]');
@@ -119,7 +133,9 @@
             var art = z.aktiv ? s.art : 'aus';
             td.setAttribute('data-sort', String(s.ts || 0));
             var span = doc.createElement('span');
-
+            // Ausgeschaltet zeigt keinen Laufzustand: sonst stand bei einer
+            // inaktiven Regel "in Ordnung", der Filter fuehrte sie aber unter
+            // "Ausgeschaltet".
             if (art === 'aus') {
                 span.className = 'fm-alarm-zustand-ok';
                 span.textContent = T.filter_aus;
@@ -238,7 +254,9 @@
         }
 
         function filterAnwenden() {
-
+            // initFilter() in fm.js haengt an input/change der Filterfelder
+            // und liest die Zeilen erst beim Anwenden - ein kuenstliches
+            // Ereignis wendet den aktiven Filter auf die neuen Zeilen an.
             var feld = wurzel.querySelector('[data-filter="suche"]');
             if (feld) { feld.dispatchEvent(new Event('input')); }
         }
@@ -276,9 +294,13 @@
             });
         }
 
+        // ---------------- Popups ----------------
         var modal = doc.getElementById('fm-alarm-regel-modal');
         var delModal = doc.getElementById('fm-alarm-loeschen-modal');
+        // Kreuz, Abbrechen und Hintergrund schliesst popup.js fuer jede
+        // fm-pop-Karte (Serveroptimierung M34).
 
+        // Loeschabfrage
         var delZiel = null;
         function loeschenOeffnen(z) {
             delZiel = z;
@@ -317,8 +339,8 @@
             popupTitel: q('[data-al="popup-titel"]'), popupMeldung: q('[data-al="popup-meldung"]'),
             speichern: q('[data-al="speichern"]'), erholung: q('#fm-al-erholung'), ruhe: q('#fm-al-ruhe')
         };
-        var opt = null;
-        var st = null;
+        var opt = null;       // Antwort von 'optionen'
+        var st = null;        // Zustand der Regel im Popup
         var bereich = 'quelle';
 
         function geraetSchluessel(g, n) { return g === 'ms' ? 'ms:' + n : g; }
@@ -449,6 +471,8 @@
             el.ruhe.value = st.ruhe_s === null || st.ruhe_s === undefined ? '' : String(st.ruhe_s);
         }
 
+        // Die Ruhezeit gilt nur ohne Erholungsmail - mit Erholungsmail meldet
+        // ein neues Auftreten immer sofort, das Feld waere wirkungslos.
         function ruheZeigen() {
             q('[data-al-zeile="ruhe"]').hidden = el.erholung.checked;
         }
@@ -457,6 +481,7 @@
             el.sevPunkt.className = 'fm-alarm-punkt fm-alarm-punkt-' + st.schweregrad;
         }
 
+        // ---- Empfaenger ----
         function empfName(e) {
             if (e.art === 'rolle') {
                 for (var i = 0; i < opt.rollen.length; i++) { if (opt.rollen[i].key === e.wert) { return opt.rollen[i].label; } }
@@ -577,13 +602,15 @@
                     empfHinzu({ art: 'mail', wert: el.suche.value.trim().toLowerCase() });
                 }
             } else if (ev.key === 'Escape' && !el.vorschlaege.hidden) {
-
+                // Nur die Vorschlagsliste schliessen, nicht das ganze Popup
+                // (fm.js schliesst bei Escape jedes offene Popup).
                 ev.preventDefault();
                 ev.stopPropagation();
                 vorschlaegeZu();
             }
         });
 
+        // ---- Kette ----
         function vollstaendig() {
             return {
                 quelle: !!st.geraet && !!st.quelle && (st.quelle !== 'wert' || !!st.quelle_key),
@@ -672,7 +699,7 @@
         el.schweregrad.addEventListener('change', function () { st.schweregrad = el.schweregrad.value; sevPunkt(); kettenText(); });
 
         function neuerZustand() {
-
+            // Am Geraet ist das Geraet vorbelegt, am Standort der Standort.
             var g = 'standort';
             var n = null;
             if (msno === 0) { g = 'lb'; } else if (msno !== null) { g = 'ms'; n = msno; }
@@ -744,6 +771,8 @@
             schweregrad: 'alarm', empfaenger: 'alarm', adresse: 'alarm', ruhe: 'alarm'
         };
 
+        // Fehler vom letzten Speichern verschwindet mit der naechsten
+        // Aenderung - er blieb sonst stehen, obwohl der Titel laengst da war.
         ['input', 'change'].forEach(function (typ) {
             modal.addEventListener(typ, function () {
                 if (el.popupMeldung && !el.popupMeldung.hidden) { el.popupMeldung.hidden = true; }
@@ -770,7 +799,7 @@
                     bannerSetzen(el.popupMeldung, fehlerText(T, code), true, T);
                     return;
                 }
-
+                // Nach Erfolg schliesst das Popup von selbst (Popup-Regeln).
                 modal.hidden = true;
                 meldungZeigen(T.gespeichert, false);
                 listeLaden();
@@ -780,6 +809,11 @@
         wennSichtbar(wurzel, listeLaden);
     }
 
+    // Erst laden, wenn der Reiter sichtbar ist (Serveroptimierung M14):
+    // fm.js tauscht beim Auto-Reload alle 15 s das ganze <main>, und jede
+    // Komponente in einem VERBORGENEN Reiter holte ihre Daten sonst jedes Mal
+    // neu. Muster wie charts-auswahl.js; ohne Reiter oder MutationObserver
+    // sofort.
     function wennSichtbar(wurzel, fn) {
         var panel = wurzel.closest ? wurzel.closest('.fm-tabpanel') : null;
         if (!panel || panel.classList.contains('fm-tabpanel-active') || typeof MutationObserver === 'undefined') {
@@ -795,12 +829,13 @@
         beobachter.observe(panel, { attributes: true, attributeFilter: ['class'] });
     }
 
+    /** Block "Alarmmanagement" in den Standort-Einstellungen. */
     function initVorgaben(box) {
         if (box.getAttribute('data-gestartet') === '1') { return; }
         box.setAttribute('data-gestartet', '1');
         var T = texteLesen(box);
         var knopf = box.querySelector('[data-al="vg-speichern"]');
-
+        // Meldung ueber der Reiterleiste (FMMeldungOben, Layout::head()).
         var meldung = (window.FMMeldungOben ? window.FMMeldungOben(box.querySelector('[data-al="vg-meldung"]') || document.querySelector('#fm-meldung-oben [data-al="vg-meldung"]')) : box.querySelector('[data-al="vg-meldung"]'));
         if (!knopf) { return; }
         knopf.addEventListener('click', function () {

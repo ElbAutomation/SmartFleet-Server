@@ -1,9 +1,9 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// POST /api/backup/chunk.php - ein Stueck eines Backups annehmen.
+// Nicht /api/v1/backup/chunk - Grund siehe Klassenkommentar von Hello.php.
+//
+// Ruling S2: der Standort wird genau wie in Sync.php ermittelt, ueber den
+// Header X-FM-Site.
 declare(strict_types=1);
 
 namespace FM\Api;

@@ -1,9 +1,17 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Die Zustandsmaschine eines Server-Updates (Spec 2026-09-28-server-updates,
+// Abschnitt 9). Jeder Aufruf von schritt() arbeitet hoechstens $budget
+// Sekunden, mindestens aber einen Teilschritt; der Zustand liegt in
+// <data_dir>/update/zustand.json, damit der naechste Aufruf - ein Poll oder
+// der offene Reiter - an derselben Stelle weitermacht.
+//
+// Schritte: laden (nur automatisch) -> pruefen -> entpacken -> sichern ->
+// wartung -> kopieren -> migrieren -> abschluss -> fertig. Bis einschliesslich
+// "wartung" ist an der Installation nichts veraendert; ab "kopieren" fuehrt
+// ein Fehler zum Zurueckspielen der Sicherung. Die Datenbank wird nie
+// zurueckgesetzt - normale Versionen erweitern das Schema nur (Abschnitt 10).
+//
+// Diese Datei wird waehrend eines Laufs aus update/lauf/ geladen (Lader).
 declare(strict_types=1);
 
 namespace FM\Update;
@@ -20,27 +28,34 @@ final class Ablauf
     const ENDE = array('fertig', 'fehler', 'zurueckgespielt');
     const NACH_AENDERUNG = array('kopieren', 'migrieren', 'abschluss');
     const MIGRATION_VERSUCHE = 30;
-
+    /** Aussetzer beim Download, bevor der Lauf aufgibt (je Aufruf ein Versuch). */
     const LADE_VERSUCHE = 5;
-
+    /**
+     * Ausfuehrliches Protokoll des letzten Laufs (Nutzerwunsch 2026-09-28):
+     * was geschieht, welche Datei wohin. Englisch und technisch wie ein
+     * Server-Log - es ist fuer den Support gedacht und wird im Popup
+     * angezeigt und zum Herunterladen angeboten. Bleibt bis zum naechsten
+     * Lauf liegen.
+     */
     const LOG = 'update.log';
-
+    /** Anteil jedes Schritts am Fortschrittsbalken einer Stufe: [von, bis]. */
     const ANTEILE = array(
         'laden' => array(0.0, 0.10), 'pruefen' => array(0.10, 0.12), 'entpacken' => array(0.12, 0.40),
         'sichern' => array(0.40, 0.60), 'wartung' => array(0.60, 0.62), 'kopieren' => array(0.62, 0.90),
         'migrieren' => array(0.90, 0.95), 'abschluss' => array(0.95, 1.0),
     );
 
+    /** @var string */
     private $root;
-
+    /** @var string */
     private $dir;
-
+    /** @var string|null */
     private $pub;
-
+    /** @var callable */
     private $migrieren;
-
+    /** @var callable */
     private $holen;
-
+    /** @var string */
     private $flag;
 
     public function __construct(string $root, string $dataDir, ?string $pub32, callable $migrieren, callable $holen, ?string $flag = null)
@@ -53,6 +68,7 @@ final class Ablauf
         $this->flag = $flag !== null ? $flag : $this->root . '/lib/wartung.flag';
     }
 
+    /** Fuer die laufende Installation: Migration mit dem (dann neuen) Db, Abruf ueber Quelle. */
     public static function fuerInstallation(string $root, array $cfg, PDO $pdo, ?callable $holen = null): self
     {
         $data = (isset($cfg['data_dir']) && is_string($cfg['data_dir'])) ? $cfg['data_dir'] : '';
@@ -82,6 +98,11 @@ final class Ablauf
         @file_put_contents($this->logPfad(), '[' . gmdate('Y-m-d H:i:s') . ' UTC] ' . $zeile . "\n", FILE_APPEND);
     }
 
+    /**
+     * Fortschritt 0..1 ueber alle Stufen eines Laufs - fuer den Balken im
+     * Popup. Innerhalb eines Schritts nach erledigten Dateien bzw. geladenen
+     * Bytes; ein beendeter Lauf steht auf 1.
+     */
     public function fortschritt(): float
     {
         $z = $this->zustand();
@@ -124,6 +145,12 @@ final class Ablauf
         return $z !== null && !in_array($z['schritt'], self::ENDE, true);
     }
 
+    /**
+     * Ist nach dem Kopieren etwas schiefgegangen und der Rueckfall selbst
+     * gescheitert, liegt in alt-<von>/ die einzige gute Sicherung. Ein neuer
+     * Lauf wuerde sie in "sichern" loeschen und den gemischten Stand sichern -
+     * deshalb erst "Alten Stand wiederherstellen".
+     */
     public function rueckfallOffen(): bool
     {
         $z = $this->zustand();
@@ -131,6 +158,7 @@ final class Ablauf
             && in_array((string)($z['fehler_schritt'] ?? ''), self::NACH_AENDERUNG, true);
     }
 
+    /** Laeuft ein Update oder wartet ein Rueckfall - dann startet kein neues. */
     public function gesperrt(): bool
     {
         return $this->laeuft() || $this->rueckfallOffen();
@@ -171,6 +199,7 @@ final class Ablauf
         return array('ok' => true, 'code' => '');
     }
 
+    /** @param array $ziele Eintraege der Versionsliste in Einspielreihenfolge (Wahl::auto) */
     public function starteAuto(array $ziele, string $basis, string $installiert, int $now): array
     {
         if ($this->gesperrt()) {
@@ -210,7 +239,8 @@ final class Ablauf
             }
             $z['aktualisiert'] = $now;
             $this->speichern($z);
-
+            // Nach dem Kopieren und vor dem naechsten Paket: neuer Code gehoert
+            // in einen neuen Aufruf. Eine belegte Migrationssperre ebenso.
             if (($vorher === 'kopieren' && $z['schritt'] === 'migrieren')
                 || ($vorher === 'abschluss' && $z['schritt'] === 'laden')
                 || ($vorher === 'migrieren' && $z['schritt'] === 'migrieren')) {
@@ -220,6 +250,7 @@ final class Ablauf
         return $z;
     }
 
+    /** Vom Reiter: einen nach dem Kopieren liegengebliebenen Lauf zuruecknehmen. */
     public function zurueckspielen(int $now): array
     {
         $z = $this->zustand();
@@ -249,6 +280,8 @@ final class Ablauf
         $this->speichern($z);
         return array('ok' => true, 'code' => '');
     }
+
+    // ------------------------------------------------------------------
 
     private function einSchritt(array $z, int $now, float $bis): array
     {
@@ -290,7 +323,10 @@ final class Ablauf
             } elseif ($r['status'] === 200 && $ist === 0 && strlen($r['body']) === $ziel['groesse']) {
                 $ok = @file_put_contents($pfad, $r['body']);
             } else {
-
+                // Ein Aussetzer (Zeitueberschreitung, kurzer Netzfehler) ist
+                // kein Grund, den Lauf zu beenden: Der naechste Aufruf
+                // versucht es erneut, erst nach LADE_VERSUCHE am Stueck ist
+                // Schluss - noch vor jeder Aenderung an der Installation.
                 $z['versuche']++;
                 $this->log('Download ' . $url . ' bytes ' . $ist . '-' . $ende . ' failed (HTTP ' . $r['status']
                     . '), attempt ' . $z['versuche'] . '/' . self::LADE_VERSUCHE);
@@ -375,7 +411,10 @@ final class Ablauf
             Dateien::schreiben($this->dir . '/neu/' . $p, $inhalt);
             $this->log('Unpack ' . $p . ' (' . strlen($inhalt) . ' bytes, sha256 ok) -> ' . $this->dir . '/neu/' . $p);
         }
-
+        // Das Manifest steht nicht in seiner eigenen Dateiliste (es kann sich
+        // nicht selbst hashen) - ohne diese Zeile bliebe in der Installation
+        // das ALTE liegen, und das naechste Update bestimmte verwaiste Dateien
+        // gegen die falsche Liste. Geprueft wurde es in pruefen().
         $text = $leser->lesen(self::PRAEFIX . Manifest::PFAD);
         if ($text === null) {
             throw new RuntimeException('fehlt_im_paket:' . Manifest::PFAD);
@@ -414,7 +453,9 @@ final class Ablauf
 
     private function wartungAn(array $z, int $now): array
     {
-
+        // Eingefroren wird der Code, der GERADE laeuft - das Verzeichnis, aus
+        // dem diese Datei geladen wurde (lib/ der Installation), nicht ein
+        // aus $this->root abgeleiteter Pfad.
         Lader::einfrieren(dirname(__DIR__), $this->dir . '/lauf');
         $this->log('Updater frozen: ' . dirname(__DIR__) . ' -> ' . $this->dir . '/lauf');
         if (@file_put_contents($this->flag, (string)$now) === false) {
@@ -445,7 +486,8 @@ final class Ablauf
                     $this->log('Delete orphan ' . $root . '/' . $p);
                 });
         }
-
+        // Zuletzt das Manifest: Erst wenn alle Dateien liegen, beschreibt es
+        // die Installation.
         Dateien::kopieren($this->dir . '/neu', $this->root, array(Manifest::PFAD), 0, 0.0, $protokoll);
         if (function_exists('opcache_reset')) {
             @opcache_reset();
@@ -523,7 +565,8 @@ final class Ablauf
             try {
                 $this->zurueck($z);
             } catch (Throwable $e) {
-
+                // Das Flag bleibt stehen und verfaellt nach 30 Minuten; der
+                // Reiter bietet "Alten Stand wiederherstellen" an.
                 $z['fehler'] .= ' / rueckfall: ' . $e->getMessage();
                 $z['schritt'] = 'fehler';
                 $this->log('ROLLBACK FAILED: ' . $e->getMessage() . ' - maintenance mode stays on');
@@ -559,7 +602,8 @@ final class Ablauf
             Dateien::loeschen($this->root, array_values(array_diff(
                 array_map('strval', array_keys($z['manifest_neu']['dateien'])), $z['gesichert'])), $geloescht);
         }
-
+        // Gab es vorher kein Manifest, darf auch keines zurueckbleiben - es
+        // beschriebe Dateien, die nach dem Rueckfall nicht mehr da sind.
         if (!in_array(Manifest::PFAD, $z['gesichert'], true)) {
             Dateien::loeschen($this->root, array(Manifest::PFAD), $geloescht);
         }
@@ -567,6 +611,8 @@ final class Ablauf
             @opcache_reset();
         }
     }
+
+    // ------------------------------------------------------------------
 
     private function neu(string $lauf, string $von, ?array $ziel, array $weitere, string $schritt, int $now): array
     {
@@ -584,6 +630,7 @@ final class Ablauf
         Dateien::schreiben($this->dir . '/zustand.json', (string)json_encode($z, JSON_UNESCAPED_SLASHES));
     }
 
+    /** Vor einem neuen Lauf: Reste eines frueheren weg, Sicherungen bleiben. */
     private function vorbereiten(): void
     {
         if (!is_dir($this->dir) && !@mkdir($this->dir, 0755, true) && !is_dir($this->dir)) {
@@ -591,7 +638,7 @@ final class Ablauf
         }
         $this->aufraeumen();
         @unlink($this->dir . '/zustand.json');
-        @unlink($this->logPfad());
+        @unlink($this->logPfad());   // das Protokoll gilt je Lauf
     }
 
     private function aufraeumen(): void
@@ -643,6 +690,7 @@ final class Ablauf
         }
     }
 
+    /** Alles, was das Kopieren oder Loeschen trifft und heute existiert. */
     private function zuSichern(array $z): array
     {
         $kand = array_map('strval', array_keys($z['manifest_neu']['dateien']));
@@ -659,6 +707,7 @@ final class Ablauf
         return $out;
     }
 
+    /** Paketdateien, die von Hand geaendert wurden, und fremde Dateien, die das neue Paket ueberschreibt. */
     private function geaendert(array $z): array
     {
         if ($z['manifest_alt'] === null) {

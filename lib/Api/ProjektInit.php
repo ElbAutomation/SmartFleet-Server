@@ -1,9 +1,7 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// POST /api/projekt/init.php - einen neuen Programmstand ankuendigen oder
+// wiederaufnehmen. Strukturgleich zu Api\BackupInit, siehe dort fuer die
+// Begruendung von Ruling S2 (Standort ueber den Header X-FM-Site).
 declare(strict_types=1);
 
 namespace FM\Api;
@@ -47,7 +45,8 @@ final class ProjektInit
         if (!is_array($in)) {
             return array('status' => 400, 'data' => array('error' => 'bad_json'));
         }
-
+        // Lokale Nummer -> standortweite msno; ein Miniserver, den ein anderes
+        // Geraet uebertraegt, wird abgewiesen (Spec 2026-10-06-mehrere-geraete, 5.3).
         if (isset($in['msno']) && is_numeric($in['msno']) && (int)$in['msno'] >= 0) {
             $x = Uebersetzung::msnoEingang($pdo, $geraet, (int)$in['msno'], $now);
             if ($x === null) {

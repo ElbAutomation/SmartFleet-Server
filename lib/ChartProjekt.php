@@ -1,21 +1,27 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Streaming-Parser der Loxone-Projektdatei (.loxone) fuer den Chart-Katalog.
+// Zwei Durchlaeufe: erst Raeume, Kategorien, Miniserver und Datum (koennen
+// hinter den Bausteinen stehen), dann die Bausteine mit ihren Konnektoren.
+// XMLReader statt DOM: die Datei kann 64 MB gross sein, PHP hat 128 MB
+// (gemessen: 17 MB/s, 2,9 MB Datei in 0,17 s bei 14 MB Spitzenspeicher).
 declare(strict_types=1);
 
 namespace FM;
 
 use XMLReader;
 
+// Kein Autoloader - Chart::einheitPruefen() wird hier gebraucht.
 require_once __DIR__ . '/Chart.php';
 require_once __DIR__ . '/XmlQuelle.php';
 
 final class ChartProjekt
 {
-
+    /**
+     * Der Loxone-Anzeigestring eines Bausteins ("<v.1> °C") wird zur reinen
+     * Einheit ("°C"). Was bleibt, wenn man die Platzhalter entfernt, IST die
+     * Einheit - rund die Haelfte der Angaben einer echten Projektdatei ist
+     * reine Formatierung ("<v.1>", "<v.pr>") und ergibt zu Recht nichts.
+     */
     public static function einheitAusAnzeige(string $roh): string
     {
         if (!mb_check_encoding($roh, 'UTF-8')) {
@@ -41,6 +47,10 @@ final class ChartProjekt
         return $r;
     }
 
+    // Ein read() mit Fehlerbehandlung: PHP 7.4 meldet defektes XML als false,
+    // neuere Versionen (Produktivhost 8.5) koennen werfen. Beides beendet den
+    // Lauf; bis dahin Gelesenes bleibt erhalten. Der Sink wird bewusst NICHT
+    // hierdurch aufgerufen, damit dessen Ausnahmen nicht verschluckt werden.
     private static function weiter(XMLReader $r): bool
     {
         try {
@@ -57,7 +67,10 @@ final class ChartProjekt
             return null;
         }
         $meta = array('raeume' => array(), 'kategorien' => array(), 'miniserver' => array(), 'datum' => '');
-
+        // Fehler der echten Dateien (z.B. doppelte Attribute, die Stats4Lox
+        // eigens repariert) brechen den Leser nicht sofort ab; ob etwas
+        // Brauchbares dabei herauskam, entscheidet der Aufrufer an der Zahl
+        // der Bausteine.
         $prev = libxml_use_internal_errors(true);
         try {
         while (self::weiter($r)) {
@@ -84,6 +97,13 @@ final class ChartProjekt
         return $meta;
     }
 
+    /**
+     * @param callable $sink wird je Baustein mit array(u,typ,title,desc,pr,cr,visu,ms,co) aufgerufen
+     * @return array|null Stammdaten; null nur, wenn die Datei fehlt oder sich nicht oeffnen laesst
+     *   (eine kaputte Datei liefert, was bis zum Fehler gelesen wurde - der Aufrufer zaehlt die Bausteine).
+     *   Bausteine werden beim schliessenden Tag ausgegeben; bei einem Abbruch mitten in der Datei
+     *   bleiben noch offene (ungeschlossene) Bausteine samt ihrer Eltern daher UNAUSGEGEBEN.
+     */
     public static function lesen(string $pfad, callable $sink, ?array $meta = null): ?array
     {
         if ($meta === null) {
@@ -110,7 +130,9 @@ final class ChartProjekt
                     if ($typ === 'LoxLIVE' && $u !== null) {
                         $ms = $u;
                     } elseif ($typ === 'Program') {
-
+                        // Die Bausteine einer echten Projektdatei liegen unter
+                        // Program/Page, nicht unter LoxLIVE; das Programm
+                        // verweist ueber Ref auf den ausfuehrenden Miniserver.
                         $ref = $r->getAttribute('Ref');
                         if ($ref !== null && isset($meta['miniserver'][$ref])) {
                             $ms = $ref;
@@ -143,7 +165,15 @@ final class ChartProjekt
                         }
                     }
                 } elseif ($n === 'Display' && count($stack) > 0) {
-
+                    // Die Einheit haengt am Baustein, nicht am einzelnen
+                    // Ausgang: gemessen traegt KEIN Baustein einer echten
+                    // Projektdatei mehr als eine (1127 mit genau einer,
+                    // keiner mit mehreren). Die erste gewinnt - dieselbe
+                    // Regel wie bei doppelten Katalogschluesseln.
+                    //
+                    // <Display> liegt je nach Baustein unter IoData, PSD oder
+                    // Co; der Stack zeigt dabei immer auf den innersten
+                    // offenen <C>, also landet sie beim richtigen Baustein.
                     $i = count($stack) - 1;
                     $unit = $r->getAttribute('Unit');
                     if ($stack[$i]['block'] !== null && $unit !== null && $stack[$i]['block']['unit'] === '') {

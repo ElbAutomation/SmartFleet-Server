@@ -1,9 +1,8 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Servereinstellung der Chart-Grenzen (Enterprise, nur Inhaber): die
+// Vorgabe fuer alle Standorte. Eine Ueberschreibung je Standort setzt
+// ChartsApi::entscheiden() mit der Aktion "grenzen". Ist config.php[charts]
+// gesetzt, ist beides gesperrt.
 declare(strict_types=1);
 
 namespace FM\Ui;

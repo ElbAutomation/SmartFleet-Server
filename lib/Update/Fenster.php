@@ -1,9 +1,7 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Zeitfenster fuer automatische Updates (Spec 2026-09-28-server-updates,
+// Abschnitte 7 und 8). Minuten seit Mitternacht UTC; ein Fenster darf ueber
+// Mitternacht reichen und muss mindestens drei Stunden lang sein.
 declare(strict_types=1);
 
 namespace FM\Update;
@@ -11,9 +9,13 @@ namespace FM\Update;
 final class Fenster
 {
     const MIN_MINUTEN = 180;
-
+    /**
+     * 0-6 Uhr deutscher Sommerzeit (Winterzeit 23-5 Uhr) - eines der vier
+     * Fenster, die der Reiter zur Auswahl stellt (updates.js erkennt ein
+     * Fenster noch bei einer Stunde Versatz).
+     */
     const VORGABE = '22:00-04:00';
-
+    /** Der Start liegt spaetestens so viele Minuten vor Fensterende. */
     const PUFFER_MIN = 30;
 
     public static function parsen(string $s): ?array
@@ -36,6 +38,7 @@ final class Fenster
         return sprintf('%02d:%02d-%02d:%02d', intdiv($f['von'], 60), $f['von'] % 60, intdiv($f['bis'], 60), $f['bis'] % 60);
     }
 
+    /** [Beginn, Ende) des Fensters, das $ts enthaelt oder als naechstes kommt. */
     public static function naechstes(array $f, int $ts): array
     {
         $tag = $ts - ($ts % 86400);
@@ -55,6 +58,11 @@ final class Fenster
         return $ts >= self::naechstes($f, $ts)[0];
     }
 
+    /**
+     * Zufaelliger Startpunkt im naechsten nutzbaren Fenster ab $ab:
+     * [max(Beginn, $ab), Ende - PUFFER_MIN]. $zufall(int $von, int $bis): int -
+     * in Betrieb random_int, im Test fest.
+     */
     public static function termin(array $f, int $ab, callable $zufall): int
     {
         list($beginn, $ende) = self::naechstes($f, $ab);
@@ -68,6 +76,7 @@ final class Fenster
         return (int)call_user_func($zufall, $von, $bis);
     }
 
+    /** config.php (update.fenster_utc) vor Oberflaeche vor Vorgabe. */
     public static function effektiv(array $cfg, string $uiWert): array
     {
         $fehler = '';

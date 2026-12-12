@@ -1,9 +1,14 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Das Hintergrundbild eines Systemschemas - ausliefern (GET) und annehmen
+// (POST). Beides in EINER Datei, weil es dieselbe Ressource ist; ein
+// zweiter Endpunkt fuer dasselbe Bild waere eine Datei mehr mit denselben
+// Rechtepruefungen.
+//
+// Die Entscheidung, WER das Bild sehen darf, steht in
+// schema_bild_entscheiden() - einer reinen Funktion ohne $_SERVER und ohne
+// header(), damit sie ohne HTTP-Kontext testbar ist. Dasselbe Muster wie
+// chart_wert_daten_lesen() in ui/chart.php und share_zeile_finden() in
+// share.php.
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
@@ -22,6 +27,29 @@ foreach (array('Config', 'Db', 'B64', 'Ed', 'Auth', 'Session', 'Store', 'Rollen'
 require_once __DIR__ . '/../lib/Ui/Layout.php';
 require_once __DIR__ . '/../lib/Ui/SchemaApi.php';
 
+/**
+ * Darf dieser Aufrufer dieses Bild sehen?
+ *
+ * Zwei Wege hinein, sonst keiner:
+ *  - eine gueltige Sitzung mit mindestens der Rolle "betrachter" am
+ *    Standort des Schemas,
+ *  - ODER das Token einer gueltigen, nicht abgelaufenen Freigabe GENAU
+ *    dieses Schemas.
+ *
+ * Der zweite Weg ist noetig, weil eine oeffentliche Freigabe sonst eine
+ * leere Flaeche zeigte - das Bild IST die Freigabe. Er ist eng gefasst:
+ * Das Token eines anderen Schemas oeffnet dieses nicht.
+ *
+ * Bewusst KEINE Lizenzpruefung: Fehlt "schema", kommt niemand mehr auf eine
+ * Seite, die dieses Bild einbindet - weder share.php noch ui/schema.php.
+ * Eine zweite Sperre an der Bilddatei brauchte eine zweite Stelle, an der
+ * sie richtig sein muss.
+ *
+ * $chk darf null sein (kein Sitzungsversuch unternommen).
+ *
+ * @return array{status:string,datei:string,typ:string,site_id:string}
+ *         status: 'gefunden' | 'kein_bild' | 'verweigert'
+ */
 function schema_bild_entscheiden(
     PDO $pdo, ?array $chk, array $wer, string $schemaId, string $token, int $now
 ): array {
@@ -29,7 +57,8 @@ function schema_bild_entscheiden(
 
     $schema = FM\Schema::lesen($pdo, $schemaId);
     if ($schema === null) {
-
+        // Dieselbe generische Antwort wie bei fehlender Berechtigung - wer
+        // kein Recht hat, soll nicht erfahren, welche ids es gibt.
         return $nein;
     }
     $store = new FM\Store($pdo);
@@ -62,7 +91,8 @@ function schema_bild_entscheiden(
     return array(
         'status'  => 'gefunden',
         'datei'   => (string)$schema['bild_datei'],
-
+        // Der Content-Type kommt aus der ZEILE, die beim Upload aus
+        // getimagesize() entstanden ist - nie aus dem Dateinamen.
         'typ'     => (string)$schema['bild_typ'],
         'site_id' => (string)$schema['site_id'],
     );
@@ -93,6 +123,7 @@ if (!defined('FM_UI_TESTMODUS')) {
     $schemaId = isset($_GET['id']) ? (string)$_GET['id'] : '';
     $token    = isset($_GET['t']) ? (string)$_GET['t'] : '';
 
+    // --- POST: ein neues Bild annehmen -----------------------------------
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-store');
@@ -105,6 +136,9 @@ if (!defined('FM_UI_TESTMODUS')) {
             exit;
         };
 
+        // CSRF wie bei den JSON-Endpunkten. Ein Upload ist eine aendernde
+        // Aktion und braucht denselben Schutz, auch wenn er nicht durch
+        // ui/schema-api.php laeuft.
         if (FM\Ui\Layout::sessionOk($chk)) {
             $ist = isset($_SERVER['HTTP_X_CSRF_TOKEN']) ? (string)$_SERVER['HTTP_X_CSRF_TOKEN'] : '';
             if (!FM\Ui\Layout::csrfGleich(FM\Ui\Layout::csrfToken($sid), $ist)) {
@@ -153,6 +187,7 @@ if (!defined('FM_UI_TESTMODUS')) {
         $senden($status, $erg);
     }
 
+    // --- GET: das Bild ausliefern ----------------------------------------
     $erg = schema_bild_entscheiden($pdo, $chk, $wer, $schemaId, $token, $now);
     if ($erg['status'] !== 'gefunden') {
         http_response_code($erg['status'] === 'kein_bild' ? 404 : 403);
@@ -175,12 +210,15 @@ if (!defined('FM_UI_TESTMODUS')) {
     }
 
     header('Content-Type: ' . FM\SchemaBild::MIME[$erg['typ']]);
-
+    // Ohne nosniff koennte ein Browser eine hochgeladene Datei als etwas
+    // anderes deuten, als der Content-Type sagt.
     header('X-Content-Type-Options: nosniff');
     header('Content-Length: ' . (string)filesize($voll));
-
+    // private: Das Bild haengt an einer Sitzung oder einem Token, ein
+    // gemeinsamer Zwischenspeicher darf es nicht weitergeben. Die Adresse
+    // traegt ein v=<updated_at>, ein Wechsel ergibt also eine neue URL.
     header('Cache-Control: private, max-age=86400');
-
+    // Kein Content-Disposition: Das Bild ist Seiteninhalt, kein Download.
     readfile($voll);
     exit;
 }

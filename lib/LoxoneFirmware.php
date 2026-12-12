@@ -1,8 +1,4 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
 namespace FM;
@@ -11,19 +7,41 @@ use PDO;
 
 require_once __DIR__ . '/Lang.php';
 
+/**
+ * Hinweis auf neue Loxone-Firmware (Spec 2026-10-30-loxone-firmware-hinweis).
+ *
+ * Einmal am Tag holt der Server Loxones eigene Update-Liste und merkt sich
+ * daraus nur zwei Eintraege der Wurzel: den allgemeinen <Release> (Loxone
+ * Config, gilt fuer alle Miniserver-Typen - Entscheidung 2026-10-30) und
+ * <RemoteConnect> (Mindestversion und Frist). Beta, Test und die Eintraege je
+ * Hardware werden ignoriert.
+ *
+ * Gelesen wird mit regulaeren Ausdruecken, nicht mit SimpleXML: das gehoert
+ * nicht zu den zwingenden Erweiterungen (CLAUDE.md, kleinster gemeinsamer
+ * Nenner). Den allgemeinen Release erkennt der Ausdruck am Pfad zum
+ * Config-Setup - <Release> kommt in der Datei auch in jedem <update>-Eintrag
+ * der Apps und Geraete vor.
+ */
 final class LoxoneFirmware
 {
     const URL          = 'https://update.loxone.com/updatecheck.xml';
     const KNOWN_ISSUES = 'https://www.loxone.com/enen/support/changelog-config/';
     const SRC          = 'alarm_firmware';
 
+    /** @var array|null|false je Anfrage gemerkt; false = noch nicht gelesen */
     private static $stand = false;
 
+    /** Abschaltbar ueber config.php ('loxone_firmware' => false). */
     public static function aus(array $cfg): bool
     {
         return array_key_exists('loxone_firmware', $cfg) && $cfg['loxone_firmware'] === false;
     }
 
+    /**
+     * Liest die beiden Eintraege aus der Update-Liste.
+     *
+     * @return array|null version, download, rc_min, rc_frist ('' wenn ohne Remote-Connect-Eintrag)
+     */
     public static function lesen(string $xml): ?array
     {
         if (strpos($xml, '<Miniserversoftware') === false) {
@@ -53,6 +71,10 @@ final class LoxoneFirmware
         return array('version' => $rel['Version'], 'download' => (string)$download, 'rc_min' => $rcMin, 'rc_frist' => $rcFrist);
     }
 
+    /**
+     * Stufe eines Miniservers: '' (nichts), 'info', 'warn' oder 'error'.
+     * Die Frist gilt ab 00:00 UTC des genannten Tages.
+     */
     public static function stufe(string $installiert, ?array $stand, int $now): string
     {
         $ist = self::teile($installiert);
@@ -71,6 +93,7 @@ final class LoxoneFirmware
         return $minFehlt ? 'warn' : 'info';
     }
 
+    /** Frist als Unix-Zeit (00:00 UTC), PHP_INT_MAX ohne Frist. */
     public static function fristTs(array $stand): int
     {
         if (($stand['rc_frist'] ?? '') === '') {
@@ -80,17 +103,20 @@ final class LoxoneFirmware
         return $t === false ? PHP_INT_MAX : $t;
     }
 
+    /** Frist fuer Texte: 01.12.2026. */
     public static function fristText(array $stand): string
     {
         $t = self::fristTs($stand);
         return $t === PHP_INT_MAX ? '' : gmdate('d.m.Y', $t);
     }
 
+    /** Loxone-Downloadseite in der Sprache der Oberflaeche. */
     public static function downloadSeite(): string
     {
         return 'https://www.loxone.com/' . (Lang::aktuell() === 'de' ? 'dede' : 'enen') . '/support/downloads/';
     }
 
+    /** Gemerkter Stand fuer die Anzeige; null, wenn abgeschaltet oder noch nie geholt. */
     public static function stand(PDO $pdo, array $cfg): ?array
     {
         if (self::aus($cfg)) {
@@ -105,17 +131,26 @@ final class LoxoneFirmware
         return self::$stand;
     }
 
+    /** Fuer Tests: gemerkten Stand vergessen. */
     public static function vergessen(): void
     {
         self::$stand = false;
     }
 
+    /**
+     * Aus dem Poll (Api\Sync): einmal am Tag, Termin zufaellig im Folgetag
+     * (Muster update_pruefung_termin). Der Termin wird vor dem Abruf gesetzt;
+     * ein Fehlschlag laesst den letzten Stand stehen.
+     *
+     * @param callable|null $holen function (string $url): array{status:int, body:string}
+     */
     public static function imPoll(PDO $pdo, array $cfg, int $now, ?callable $holen = null): void
     {
         if (self::aus($cfg)) {
             return;
         }
-
+        // Wie FM\Statistik: auf der Kommandozeile laufen nur die Tests
+        // (Sync::handle() in t_11 u. a.) - die sollen Loxone nicht abfragen.
         if ($holen === null && PHP_SAPI === 'cli') {
             return;
         }
@@ -127,7 +162,8 @@ final class LoxoneFirmware
         $tag = $now - ($now % 86400);
         self::metaSetzen($pdo, 'loxone_fw_termin', (string)random_int($tag + 86400, $tag + 2 * 86400 - 1));
         if ($holen === null) {
-
+            // Update-Klassen nur ueber den Lader (waehrend eines Laufs aus der
+            // Laufkopie), wie GeraeteUpdate - t_180 prueft das.
             require_once __DIR__ . '/UpdatePlaner.php';
             UpdatePlaner::laden($cfg);
         }
@@ -144,6 +180,12 @@ final class LoxoneFirmware
         self::$stand = false;
     }
 
+    /**
+     * Code und Argumente der Systemstatus-Meldung einer Stufe
+     * (Meldungstext: meldung.loxone_fw_<stufe>).
+     *
+     * @return array{0:string,1:array}
+     */
     public static function meldung(string $stufe, array $stand): array
     {
         return array('loxone_fw_' . $stufe, array(
@@ -152,6 +194,7 @@ final class LoxoneFirmware
         ));
     }
 
+    /** "17.1.7.3" -> [17,1,7,3]; null, wenn nicht vier Zahlen. */
     private static function teile(string $v): ?array
     {
         if (!preg_match('/^(\d{1,4})\.(\d{1,4})\.(\d{1,4})\.(\d{1,4})$/', trim($v), $m)) {
@@ -160,6 +203,7 @@ final class LoxoneFirmware
         return array((int)$m[1], (int)$m[2], (int)$m[3], (int)$m[4]);
     }
 
+    /** @return array<string,string> */
     private static function attribute(string $tag): array
     {
         preg_match_all('/([A-Za-z]+)="([^"]*)"/', $tag, $m, PREG_SET_ORDER);

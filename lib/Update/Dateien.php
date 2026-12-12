@@ -1,9 +1,8 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Dateisystem-Arbeit des Updaters (Spec 2026-09-28-server-updates,
+// Abschnitt 9). Jede Datei wird ueber eine Zwischendatei + rename
+// geschrieben: Ein paralleler Aufruf liest dann entweder die alte oder die
+// neue Fassung, nie eine halbe.
 declare(strict_types=1);
 
 namespace FM\Update;
@@ -41,6 +40,11 @@ final class Dateien
         }
     }
 
+    /**
+     * Kopiert ab $pos, bis $bis erreicht ist - mindestens eine Datei. Liefert
+     * die naechste Position. $jeDatei(string $pfad, int $bytes) meldet jede
+     * geschriebene Datei (Update-Protokoll).
+     */
     public static function kopieren(string $von, string $nach, array $pfade, int $pos, float $bis, ?callable $jeDatei = null): int
     {
         $n = count($pfade);
@@ -76,6 +80,11 @@ final class Dateien
         }
     }
 
+    /**
+     * Pfade, deren naechstes vorhandenes Verzeichnis nicht beschreibbar ist.
+     * Geprueft wird das VERZEICHNIS, nicht die Datei: schreiben() legt dort
+     * eine Zwischendatei an und benennt sie um.
+     */
     public static function schreibbar(string $root, array $pfade): array
     {
         $nicht = array();
@@ -91,6 +100,7 @@ final class Dateien
         return $nicht;
     }
 
+    /** Pfade, deren Inhalt nicht zum erwarteten Hash passt (oder die fehlen). */
     public static function abweichend(string $root, array $dateien): array
     {
         $out = array();

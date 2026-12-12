@@ -1,8 +1,4 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
 namespace FM;
@@ -31,7 +27,8 @@ final class Config
                 throw new RuntimeException('config.php: Schluessel fehlt oder ist leer: ' . $k);
             }
         }
-
+        // db.pass darf leer sein - eine Datenbank ohne Passwort ist
+        // ungewoehnlich, aber nicht verboten. dsn und user muessen gesetzt sein.
         foreach (array('dsn', 'user') as $k) {
             if (!isset($cfg['db'][$k]) || $cfg['db'][$k] === '') {
                 throw new RuntimeException('config.php: Schluessel fehlt oder ist leer: db.' . $k);

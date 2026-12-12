@@ -1,8 +1,4 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
 namespace FM;
@@ -11,12 +7,24 @@ require_once __DIR__ . '/Store.php';
 
 use PDO;
 
+/**
+ * Standortweite Nummern fuer Geraete und Miniserver - Spec
+ * 2026-10-06-mehrere-geraete, Abschnitte 3.2, 5.2, 5.3. Die einzige Stelle, die
+ * lokale Nummern der Geraete kennt; hinter der API-Grenze (FM\Uebersetzung)
+ * gibt es nur noch standortweite msno.
+ *
+ * Besitz: Daten zu einem Miniserver nimmt der Server nur vom Besitzer
+ * (fm_nummer.device_id) an. Ein anderes Geraet uebernimmt ihn, wenn der
+ * Besitzer ihn in seiner letzten gemeldeten Liste nicht mehr fuehrt
+ * (Umzug) oder entfernt wurde - sonst ist es ein Konflikt.
+ */
 final class Nummern
 {
     const ART_GERAET = 'geraet';
     const ART_MS     = 'ms';
     const SERIAL_MAX = 190;
 
+    /** @var array<string,array<int,string>> site_id => [msno => device_id] der Geraete */
     private static $geraete = array();
 
     public static function cacheLeeren(): void
@@ -24,6 +32,7 @@ final class Nummern
         self::$geraete = array();
     }
 
+    /** Nummer fuer ein neues Geraet: 0 fuer das erste eines Standorts, sonst die naechste freie. */
     public static function geraetAnlegen(PDO $pdo, string $siteId, string $deviceId): int
     {
         $msno = self::mitZaehlerEinfuegen($pdo, $siteId, self::ART_GERAET, '', $deviceId);
@@ -42,6 +51,11 @@ final class Nummern
         return (int)$m;
     }
 
+    /**
+     * Ist diese msno ein Geraet (LoxBerry oder Gateway) statt eines
+     * Miniservers? Ein Standort ganz ohne Nummerntabelle (roh angelegter
+     * Altbestand) behaelt die alte Regel: 0 ist das Geraet.
+     */
     public static function istGeraet(PDO $pdo, string $siteId, int $msno): bool
     {
         $g = self::geraeteDes($pdo, $siteId);
@@ -51,6 +65,7 @@ final class Nummern
         return isset($g[$msno]);
     }
 
+    /** @return int[] msno aller Geraete des Standorts (Altbestand ohne Tabelle: [0]) */
     public static function geraeteNummern(PDO $pdo, string $siteId): array
     {
         $g = array_keys(self::geraeteDes($pdo, $siteId));
@@ -64,6 +79,7 @@ final class Nummern
         return isset($g[$msno]) ? $g[$msno] : null;
     }
 
+    /** @return array<int,string> */
     private static function geraeteDes(PDO $pdo, string $siteId): array
     {
         if (!isset(self::$geraete[$siteId])) {
@@ -78,6 +94,10 @@ final class Nummern
         return self::$geraete[$siteId];
     }
 
+    /**
+     * Zaehler statt MAX()+1: atomar (LAST_INSERT_ID(expr) gibt es in MySQL und
+     * MariaDB) und ohne Wiederverwendung geloeschter Nummern.
+     */
     private static function naechste(PDO $pdo, string $siteId): int
     {
         $st = $pdo->prepare('UPDATE fm_site SET msno_next = LAST_INSERT_ID(msno_next + 1) WHERE id = ?');
@@ -88,6 +108,12 @@ final class Nummern
         return (int)$pdo->query('SELECT LAST_INSERT_ID()')->fetchColumn() - 1;
     }
 
+    /**
+     * Lokale Nummer eines Geraets -> standortweite msno, mit Besitzpruefung.
+     * $serial leer = nicht bekannt (ident kam in dieser Probe nicht mit).
+     *
+     * @return array ['msno' => int, 'annehmen' => bool, 'besitzer' => ?string]
+     */
     public static function lokalAufloesen(PDO $pdo, array $geraet, int $lokal, string $serial, int $now): array
     {
         $siteId = (string)$geraet['site_id'];
@@ -101,7 +127,10 @@ final class Nummern
             if ((string)$n['serial'] === '') {
                 $andere = self::nachSerial($pdo, $siteId, $serial);
                 if ($andere !== null && (int)$andere['msno'] !== (int)$n['msno']) {
-
+                    // Schritt 4: den vorlaeufigen Eintrag in den bekannten
+                    // zusammenfuehren. Seine Daten (hoechstens die seit dem
+                    // Erstkontakt) fallen weg - umschreiben ueber alle Tabellen
+                    // lohnt fuer einen Sammellauf nicht.
                     (new Store($pdo))->deleteMiniserver($siteId, (int)$n['msno']);
                     require_once __DIR__ . '/BackupStore.php';
                     BackupStore::miniserverAblageEntfernen($siteId, (int)$n['msno']);
@@ -114,7 +143,8 @@ final class Nummern
             } elseif ((string)$n['serial'] === $serial) {
                 $msno = (int)$n['msno'];
             }
-
+            // sonst Schritt 5: ein anderer Miniserver auf derselben lokalen
+            // Nummer - unten neu aufloesen.
         } elseif ($n !== null) {
             $msno = (int)$n['msno'];
         }
@@ -129,6 +159,7 @@ final class Nummern
         return self::besitzPruefen($pdo, $siteId, $msno, $dev);
     }
 
+    /** Nur nachschlagen, nichts anlegen; null = unbekannt oder nicht im Besitz des Geraets. */
     public static function lokalNachschlagen(PDO $pdo, array $geraet, int $lokal): ?int
     {
         $l = self::lokalZeile($pdo, (string)$geraet['id'], $lokal);
@@ -139,6 +170,14 @@ final class Nummern
         return $b === (string)$geraet['id'] ? (int)$l['msno'] : null;
     }
 
+    /**
+     * Fuer Verweise ausserhalb der Miniserver-Liste (Uploads, Meldungen,
+     * Tresor, Chartwerte): eine bekannte lokale Nummer nachschlagen, eine
+     * unbekannte anlegen - OHNE "zuletzt" zu setzen. Nur die Liste selbst
+     * sagt, dass das Geraet einen Miniserver fuehrt; ein Tresoreintrag fuer
+     * einen abgewaehlten Miniserver darf ihn nicht zurueckholen.
+     * null = die lokale Nummer zeigt auf einen Miniserver eines anderen Geraets.
+     */
     public static function lokalAnlegen(PDO $pdo, array $geraet, int $lokal): ?int
     {
         $dev = (string)$geraet['id'];
@@ -154,11 +193,13 @@ final class Nummern
         return $msno;
     }
 
+    /** Kennt die Nummerntabelle diese msno? (Bestand ohne Zuordnung: nein) */
     public static function bekannt(PDO $pdo, string $siteId, int $msno): bool
     {
         return self::nummerZeile($pdo, $siteId, $msno) !== null;
     }
 
+    /** @return array<int,int> msno => lokale Nummer, nur Miniserver im Besitz des Geraets */
     public static function rueckKarte(PDO $pdo, array $geraet): array
     {
         $st = $pdo->prepare('SELECT l.msno, l.lokal_no FROM fm_lokal l '
@@ -172,6 +213,13 @@ final class Nummern
         return $k;
     }
 
+    /**
+     * Fuer die Standortseite: je Miniserver der Besitzer und die anderen
+     * Geraete, die ihn ebenfalls in ihrer aktuellen Liste fuehren (Konflikt,
+     * Spec 5.3) - dieselbe Regel wie fuehrtNoch(), fuer alle auf einmal.
+     *
+     * @return array<int,array{besitzer:?string,konflikt:string[]}>
+     */
     public static function miniserverZuordnung(PDO $pdo, string $siteId): array
     {
         $aus = array();
@@ -196,6 +244,7 @@ final class Nummern
         return $aus;
     }
 
+    /** Das Geraet hat eine vollstaendige Miniserver-Liste gemeldet (Probe mit 'ms'). */
     public static function listeGemeldet(PDO $pdo, string $deviceId, int $now): void
     {
         $pdo->prepare('UPDATE fm_device SET liste_at = ? WHERE id = ?')->execute(array($now, $deviceId));
@@ -207,6 +256,7 @@ final class Nummern
         return ($n === null || $n['device_id'] === null) ? null : (string)$n['device_id'];
     }
 
+    /** Spec 4.3: Miniserver bleiben ohne Besitzer, Verweise und die Geraetenummer fallen weg. */
     public static function geraetEntfernen(PDO $pdo, string $deviceId): void
     {
         $pdo->prepare('UPDATE fm_nummer SET device_id = NULL WHERE device_id = ? AND art = ?')
@@ -231,6 +281,12 @@ final class Nummern
         return array('msno' => $msno, 'annehmen' => false, 'besitzer' => $b);
     }
 
+    /**
+     * Fuehrt das Geraet den Miniserver in seiner letzten gemeldeten Liste?
+     * Massgeblich ist liste_at (letzte Probe MIT ms-Liste), nicht last_seen:
+     * ein Sync ohne Probe darf dem Geraet nichts wegnehmen. liste_at NULL
+     * (Bestandsgeraet vor seinem ersten Sync nach dem Update) gilt als fuehrend.
+     */
     private static function fuehrtNoch(PDO $pdo, string $dev, int $msno): bool
     {
         $st = $pdo->prepare('SELECT MAX(l.zuletzt) AS z, MAX(d.liste_at) AS liste FROM fm_lokal l '
@@ -243,6 +299,13 @@ final class Nummern
         return $r['liste'] === null || (int)$r['z'] >= (int)$r['liste'];
     }
 
+    /**
+     * Neue Nummer fuer einen Miniserver. Das ERSTE Geraet eines Standorts
+     * (msno 0) behaelt seine lokale Nummer, solange sie frei ist: ein Standort
+     * mit genau einem LoxBerry nummeriert damit weiter wie general.json, so
+     * wie vor den mehreren Geraeten. Der Zaehler wird dabei ueber die Nummer
+     * gehoben. Alle anderen Geraete bekommen die naechste Zaehlernummer.
+     */
     private static function neuerMiniserver(PDO $pdo, string $siteId, string $serial, string $dev, int $lokal = 0): int
     {
         if ($lokal > 0 && self::geraetZuMsno($pdo, $siteId, 0) === $dev && self::nummerZeile($pdo, $siteId, $lokal) === null) {
@@ -253,7 +316,8 @@ final class Nummern
                     ->execute(array($siteId, $lokal, self::ART_MS, $serial, $dev));
                 return $lokal;
             } catch (\PDOException $e) {
-
+                // Ein gleichzeitiger Lauf hat die Nummer eben belegt: dann
+                // eben eine Zaehlernummer.
                 if ($e->getCode() !== '23000') {
                     throw $e;
                 }
@@ -262,6 +326,13 @@ final class Nummern
         return self::mitZaehlerEinfuegen($pdo, $siteId, self::ART_MS, $serial, $dev);
     }
 
+    /**
+     * Naechste Zaehlernummer einfuegen. Die Identitaetsregel (oben) belegt
+     * Nummern ausserhalb des Zaehlers und hebt ihn erst danach - ein
+     * gleichzeitiger Lauf kann den Zaehler also auf einer schon vergebenen
+     * Nummer finden. Dann die naechste; ein Duplicate-Key ist in MySQL und
+     * MariaDB SQLSTATE 23000.
+     */
     private static function mitZaehlerEinfuegen(PDO $pdo, string $siteId, string $art, string $serial, string $dev): int
     {
         for ($versuch = 0; ; $versuch++) {

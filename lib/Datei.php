@@ -1,16 +1,17 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Dateizugriffe, die mehrere Stellen gleich brauchen (Serveroptimierung M33).
 declare(strict_types=1);
 
 namespace FM;
 
 final class Datei
 {
-
+    /**
+     * Schreibt ueber eine Zwischendatei und rename(): Ein paralleler Leser
+     * sieht die alte oder die neue Fassung, nie eine halb geschriebene.
+     * Die Zwischendatei liegt im selben Verzeichnis, sonst waere rename()
+     * kein atomarer Tausch.
+     */
     public static function atomar(string $ziel, string $inhalt, ?int $modus = null): bool
     {
         $tmp = $ziel . '.' . bin2hex(random_bytes(4)) . '.tmp';

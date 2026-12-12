@@ -1,9 +1,13 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Firmwarepaket (.sfw) fuer ein SmartFleet-Gateway, hochgeladen in der
+// Fernwartung (Spec 2026-10-11-esp32-p4b-fernwartung, 16.3).
+//
+// Der Tab laedt das Paket in Stuecken hoch (FernwartungApi: paket_start,
+// paket_stueck), das Gateway holt es ueber api/gwpaket.php ab und prueft es
+// selbst. Der Server prueft Kopf, Signatur, Groesse und SHA-256 nur, um
+// frueh abzulehnen - massgeblich ist die Pruefung im Geraet. Abgelegt unter
+// storage_dir/gwpaket/, gebunden an Standort und Gateway, hoechstens HALTEN
+// Sekunden; nach dem letzten abgeholten Stueck geloescht.
 declare(strict_types=1);
 
 namespace FM;
@@ -16,11 +20,12 @@ require_once __DIR__ . '/GeraeteUpdate.php';
 final class GwPaket
 {
     const KOPF_MAX = 4096;
-    const MAX = 6295552;
-    const STUECK_HOCH = 524288;
-    const STUECK_AB = 32768;
+    const MAX = 6295552;            // OTA-Partition 6 MB + Kopf
+    const STUECK_HOCH = 524288;     // vom Tab (Base64 passt in 768 KB Rumpf)
+    const STUECK_AB = 32768;        // zum Geraet (Antwort bis 64 KB)
     const HALTEN = 7200;
 
+    /** @return array ['ok'=>bool,'code'=>string,'id'=>string] */
     public static function start(array $cfg, string $site, string $geraet, int $groesse, int $now): array
     {
         $dir = self::verzeichnis($cfg);
@@ -39,6 +44,11 @@ final class GwPaket
         return array('ok' => true, 'code' => '', 'id' => $id);
     }
 
+    /**
+     * Ein Stueck anhaengen; mit dem letzten wird geprueft.
+     *
+     * @return array ['ok'=>bool,'code'=>string,'ab'=>int,'fertig'=>bool,'v'=>string]
+     */
     public static function stueck(array $cfg, string $site, string $geraet, string $id, int $ab, string $daten, int $now): array
     {
         $nein = function (string $c): array {
@@ -78,6 +88,12 @@ final class GwPaket
         return array('ok' => true, 'code' => '', 'ab' => $ist, 'fertig' => true, 'v' => $p['v']);
     }
 
+    /**
+     * Stueck fuer das Geraet (api/gwpaket.php). Nach dem letzten Stueck ist
+     * das Paket geloescht.
+     *
+     * @return array ['status'=>int,'data'=>array]
+     */
     public static function lesen(array $cfg, string $site, string $geraet, string $id, int $ab, int $now): array
     {
         $dir = self::verzeichnis($cfg);
@@ -103,6 +119,12 @@ final class GwPaket
         return array('status' => 200, 'data' => array('b64' => B64::encode($d), 'ab' => $ab, 'groesse' => $groesse));
     }
 
+    /**
+     * Kopf "SFGW1", Umschlag mit genau einem Eintrag (Signatur mit einem der
+     * Schluessel), Groesse und SHA-256 des Images.
+     *
+     * @return array ['ok'=>bool,'code'=>string,'v'=>string]
+     */
     public static function pruefen(array $cfg, string $datei): array
     {
         $nein = function (string $c): array {
@@ -131,7 +153,7 @@ final class GwPaket
             fclose($f);
             return $nein('paket_signatur');
         }
-
+        // stueck() hat die Groesse vor dem Anhaengen gelesen - nicht die alte nehmen
         clearstatcache(true, $datei);
         $groesse = (int)filesize($datei);
         if (count($liste) !== 1 || $liste[0]['groesse'] !== $groesse - $k) {
@@ -148,6 +170,12 @@ final class GwPaket
         return array('ok' => true, 'code' => '', 'v' => $liste[0]['v']);
     }
 
+    /**
+     * Release-Schluessel, dazu fuer Testinstallationen die aus config.php
+     * (gateway_testschluessel, b64url, einzeln oder als Liste).
+     *
+     * @return string[] rohe 32-Byte-Schluessel
+     */
     public static function schluessel(array $cfg): array
     {
         $aus = array();
@@ -207,6 +235,7 @@ final class GwPaket
         }
     }
 
+    /** Ohne Cron: abgelaufene Pakete beim naechsten Upload entfernen. */
     private static function aufraeumen(string $dir, int $now): void
     {
         foreach ((array)glob($dir . '/*.json') as $j) {

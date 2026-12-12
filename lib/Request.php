@@ -1,17 +1,16 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Ein Request als schlichtes Array.
+//
+// Damit sind alle Handler ohne Webserver testbar: die Tests bauen sich das
+// Array selbst. Kein Test in diesem Projekt muss einen HTTP-Server starten.
 declare(strict_types=1);
 
 namespace FM;
 
 final class Request
 {
-
-    const BODY_MAX = 2097152;
+    /** Obergrenze fuer den Rumpf, damit ein Fluten nicht den Speicher sprengt. */
+    const BODY_MAX = 2097152;   // 2 MB
 
     public static function fromGlobals(): array
     {
@@ -22,7 +21,9 @@ final class Request
                 $headers[$name] = (string)$v;
             }
         }
-
+        // Der Rumpf wird gestreamt und hart begrenzt gelesen. Er darf nie
+        // unbesehen komplett in den Speicher - memory_limit ist im kleinsten
+        // gemeinsamen Nenner 128 MB, und die teilen sich alle Requests.
         $body = '';
         $in = fopen('php://input', 'rb');
         if ($in !== false) {
@@ -50,6 +51,7 @@ final class Request
         );
     }
 
+    /** Header-Zugriff unabhaengig von der Schreibweise. */
     public static function header(array $req, string $name): string
     {
         if (!isset($req['headers']) || !is_array($req['headers'])) {

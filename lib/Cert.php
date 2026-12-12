@@ -1,15 +1,22 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Mini-Zertifikat: signiertes JSON in JWS-Kompaktform.
+//
+//   b64u(payload-json) "." b64u(signatur)
+//
+// Kein X.509 und damit kein ASN.1-Parser. Signiert wird IMMER die uebertragene
+// Bytefolge b64u(payload-json), niemals ein neu serialisiertes Objekt - damit
+// gibt es kein Kanonisierungsproblem.
 declare(strict_types=1);
 
 namespace FM;
 
 use Exception;
 
+// Harte Abhaengigkeiten selbst laden statt auf die Require-Liste des
+// Aufrufers zu vertrauen (Fund 2026-09-05, siehe Lizenz::hat()-Kommentar):
+// jede Funktion hier benutzt B64, encode()/verifyOne() zusaetzlich Ed - ein
+// Aufrufer, der zufaellig keine der beiden vorher geladen hatte, bekam
+// "Class 'FM\B64' not found" statt eines ordentlichen Fehlers.
 require_once __DIR__ . '/B64.php';
 require_once __DIR__ . '/Ed.php';
 
@@ -50,6 +57,7 @@ final class Cert
         return $b64 . '.' . B64::encode(Ed::sign($signerSecret64, $b64));
     }
 
+    /** Liest ohne zu pruefen. Der Aufrufer MUSS danach verifyOne benutzen. */
     public static function decode(string $cert): array
     {
         if ($cert === '') {
@@ -68,7 +76,11 @@ final class Cert
                 throw new CertException('Pflichtfeld fehlt: ' . $f);
             }
         }
-
+        // Typstrikt, im Gegensatz zur Perl-Seite (siehe Kommentar dort zu
+        // _is_json_number/_is_json_string): PHPs is_string()/is_int()/
+        // is_float() unterscheiden zuverlaessig zwischen JSON-Zahl und
+        // JSON-String, deshalb wird hier auch eine als Zahl kodierte
+        // Zeichenkette ("1787000000") abgelehnt statt akzeptiert.
         foreach (array('typ', 'sub', 'pub', 'iss') as $f) {
             if (!is_string($payload[$f])) {
                 throw new CertException("Feld '$f' muss ein String sein");
@@ -86,7 +98,7 @@ final class Cert
             && !is_int($payload['max_standorte']) && !is_float($payload['max_standorte'])) {
             throw new CertException("Feld 'max_standorte' muss eine Zahl sein");
         }
-
+        // "Automatische Updates bis" (Spec 2026-09-28-server-updates, Abschnitt 6).
         if (isset($payload['upd']) && !is_int($payload['upd']) && !is_float($payload['upd'])) {
             throw new CertException("Feld 'upd' muss eine Zahl sein");
         }
@@ -110,10 +122,21 @@ final class Cert
         } catch (\Throwable $e) {
             return false;
         }
-
+        // Geprueft wird ueber den UNVERAENDERTEN ersten Teil, so wie er ankam.
         return Ed::verify($issuerPub32, $parts[0], $sig);
     }
 
+    /**
+     * Prueft eine Kette aus genau zwei Gliedern (Blatt und Partner-CA) bis zu
+     * einer eingebauten Wurzel und gibt das Blatt-Payload zurueck.
+     *
+     * Reihenfolge: erst Struktur, dann Signaturen, dann Zeit. Die Zeit kommt
+     * bewusst zuletzt, damit ein abgelaufenes echtes Zertifikat von einem
+     * gefaelschten unterscheidbar protokolliert werden kann.
+     *
+     * @param array $opts expect_typ (Pflicht), expect_sub, now, roots
+     * @throws CertException
+     */
     public static function verifyChain(string $chain, array $opts): array
     {
         if (!isset($opts['expect_typ'])) {

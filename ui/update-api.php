@@ -1,9 +1,9 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// AJAX-Endpunkt des Reiters "Updates" (Spec 2026-09-28-server-updates,
+// Abschnitt 7). Nur Inhaber, nur POST mit JSON und CSRF.
+//
+// BEWUSST OHNE Wartungssperre: Waehrend eines manuellen Updates treibt genau
+// dieser Endpunkt die Schritte an - auch im Wartungsmodus.
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
@@ -26,8 +26,15 @@ function update_api_fehler(string $code, int $status = 200, string $arg = ''): a
     return array('status' => $status, 'data' => array('ok' => false, 'code' => $code, 'arg' => $arg));
 }
 
+/** Groesstes Stueck des Update-Protokolls je Antwort. */
 const UPDATE_API_LOG_STUECK = 262144;
 
+/**
+ * Das Protokoll des laufenden bzw. letzten Updates (update.log)
+ * ab Byte $ab - das Popup holt so nur das Neue. Liegt $ab hinter dem Ende,
+ * hat ein neuer Lauf begonnen: dann leer mit bis=0, der naechste Abruf
+ * liest von vorn.
+ */
 function update_api_log(string $dir, int $ab): array
 {
     $pfad = $dir . '/update.log';
@@ -46,6 +53,11 @@ function update_api_log(string $dir, int $ab): array
     return array('text' => $text, 'bis' => $ab + strlen($text));
 }
 
+/**
+ * Pfad des Update-Protokolls fuer den Download, '' ohne Protokoll. Bewusst
+ * ohne FM\Update\Ablauf: die Klasse kommt erst ueber die Laufkopie
+ * (UpdatePlaner::ablauf) und ist hier sonst nicht geladen.
+ */
 function update_api_log_datei(array $cfg): string
 {
     if (!isset($cfg['data_dir']) || !is_string($cfg['data_dir']) || $cfg['data_dir'] === '') {
@@ -55,6 +67,7 @@ function update_api_log_datei(array $cfg): string
     return is_file($pfad) ? $pfad : '';
 }
 
+/** Uebersicht plus das neue Stueck des Protokolls ab daten.log_ab. */
 function update_api_stand(PDO $pdo, array $cfg, int $now, string $dir, array $d): array
 {
     $u = FM\UpdatePlaner::uebersicht($pdo, $cfg, $now);
@@ -67,6 +80,12 @@ function update_api_log_name(string $version): string
     return 'smartfleet-update-' . preg_replace('/[^0-9.]/', '', $version) . '-' . gmdate('Ymd-His') . '.log';
 }
 
+/**
+ * Fuehrt $arbeit unter der Update-Sperre aus (Review, Important 2): Ohne sie
+ * konnte "Zurueckspielen" parallel zum eigenen Antreiben laufen und einen
+ * gemischten Stand als "zurueckgespielt" melden. Wer die Sperre nicht
+ * bekommt, erfaehrt "laeuft".
+ */
 function update_api_gesperrt(PDO $pdo, callable $arbeit): array
 {
     if (!FM\Update\Lader::sperren($pdo)) {
@@ -79,6 +98,10 @@ function update_api_gesperrt(PDO $pdo, callable $arbeit): array
     }
 }
 
+/**
+ * "Zurueckspielen" nur, wenn niemand den Lauf antreibt: nach einem
+ * gescheiterten Rueckfall, oder wenn das Wartungsflag verfallen ist.
+ */
 function update_api_zurueck_erlaubt(array $u): bool
 {
     $z = $u['zustand'];
@@ -90,6 +113,11 @@ function update_api_zurueck_erlaubt(array $u): bool
         || (!empty($u['laeuft']) && in_array($z['schritt'], $nach, true) && empty($u['wartung_aktiv']));
 }
 
+/**
+ * Schlanke Standseite fuer GET - auch im Wartungsmodus erreichbar (Review,
+ * Important 1; Spec 9.4). Die Wartungsseite verlinkt hierher. Bewusst ohne
+ * Layout: Das kann mitten im Kopieren halb ausgetauscht sein.
+ */
 function update_api_seite(array $u, string $csrf): string
 {
     $e = function (string $s): string {
@@ -154,6 +182,8 @@ function update_api_entscheiden(PDO $pdo, array $cfg, array $chk, string $csrfSo
     $d = (isset($req['daten']) && is_array($req['daten'])) ? $req['daten'] : array();
     $dir = (isset($cfg['data_dir']) && is_string($cfg['data_dir'])) ? rtrim($cfg['data_dir'], '/') . '/update' : '';
 
+    // Legt config.php Updates fest, spielt der Betreiber sie ein: kein
+    // Hochladen und kein Installieren von Hand (Verwerfen bleibt erlaubt).
     if (in_array($aktion, array('upload_init', 'upload_chunk', 'upload_complete', 'installieren'), true)
         && FM\UpdatePlaner::manuellGesperrt($cfg)) {
         return update_api_fehler('gesperrt', 403);
@@ -166,7 +196,10 @@ function update_api_entscheiden(PDO $pdo, array $cfg, array $chk, string $csrfSo
             }
             return update_api_ok(update_api_stand($pdo, $cfg, $now, $dir, $d));
         case 'pruefen':
-
+            // Ein gescheiterter Abruf wird gemeldet - der Reiter zeigt sonst
+            // "geprueft", obwohl keine Liste ankam.
+            // Gateway-Firmware gleich mit (Spec 2026-10-06, 2.3) - ihr Ergebnis
+            // entscheidet nicht ueber die Antwort an den Reiter.
             FM\GeraeteUpdate::indexAktualisieren($pdo, $cfg, $now);
             if (FM\UpdatePlaner::indexAktualisieren($pdo, $cfg, $now) === null) {
                 return update_api_fehler('pruefung');
@@ -177,12 +210,14 @@ function update_api_entscheiden(PDO $pdo, array $cfg, array $chk, string $csrfSo
                 (isset($d['fenster']) && is_string($d['fenster'])) ? $d['fenster'] : '', $now);
             return $r['ok'] ? update_api_ok(FM\UpdatePlaner::uebersicht($pdo, $cfg, $now)) : update_api_fehler($r['code']);
         case 'geraete_einstellungen':
-
+            // Updates der Geraete (Spec 2026-10-06, 2.1) - eigene Einstellung,
+            // wie die Server-Updates an die Lizenzfunktion "maintenance" gebunden.
             $r = FM\GeraeteUpdate::speichern($pdo, $cfg, !empty($d['auto']),
                 (isset($d['fenster']) && is_string($d['fenster'])) ? $d['fenster'] : '');
             return $r['ok'] ? update_api_ok(FM\GeraeteUpdate::anzeige($pdo, $cfg)) : update_api_fehler($r['code']);
         case 'statistik':
-
+            // Installationsstatistik (Spec 2026-10-30) - Sperre ueber config.php
+            // prueft Statistik::speichern() selbst.
             $r = FM\Statistik::speichern($pdo, $cfg, !empty($d['an']));
             return $r['ok'] ? update_api_ok(FM\UpdatePlaner::uebersicht($pdo, $cfg, $now)) : update_api_fehler('statistik_gesperrt');
         case 'erneut':
@@ -213,7 +248,7 @@ function update_api_entscheiden(PDO $pdo, array $cfg, array $chk, string $csrfSo
             }
             $p = FM\UpdatePlaner::ablauf($cfg, $pdo)->vorpruefen($r['pfad'], FM\Version::aktuell());
             if (!$p['ok']) {
-
+                // Ein abgelehntes Paket bleibt nicht liegen.
                 FM\UpdateUpload::verwerfen($dir);
                 return update_api_fehler($p['code'], 200, $p['stufe']);
             }
@@ -228,7 +263,7 @@ function update_api_entscheiden(PDO $pdo, array $cfg, array $chk, string $csrfSo
             return update_api_gesperrt($pdo, function () use ($pdo, $cfg, $dir, $now, $d) {
                 $r = FM\UpdatePlaner::ablauf($cfg, $pdo)->starteManuell($dir . '/upload.zip', FM\Version::aktuell(), $now);
                 if ($r['ok']) {
-                    FM\UpdateUpload::verwerfen($dir);
+                    FM\UpdateUpload::verwerfen($dir);   // das Archiv liegt jetzt als paket.zip beim Lauf
                 }
                 return $r['ok'] ? update_api_ok(update_api_stand($pdo, $cfg, $now, $dir, $d)) : update_api_fehler($r['code']);
             });
@@ -236,7 +271,7 @@ function update_api_entscheiden(PDO $pdo, array $cfg, array $chk, string $csrfSo
             $ab = FM\UpdatePlaner::ablauf($cfg, $pdo);
             if (FM\Update\Lader::sperren($pdo)) {
                 try {
-
+                    // method_exists: mitten im Kopieren kann UpdatePlaner noch alt sein.
                     if ($ab->laeuft() && (!method_exists('FM\UpdatePlaner', 'frisch') || FM\UpdatePlaner::frisch($cfg))) {
                         $ab->schritt($now, 8.0);
                     }
@@ -263,7 +298,7 @@ if (!defined('FM_UPDATE_API_TESTMODUS')) {
     header('X-Content-Type-Options: nosniff');
     $methode = $_SERVER['REQUEST_METHOD'] ?? '';
     if ($methode === 'GET') {
-
+        // Standseite - auch im Wartungsmodus (Spec 9.4, Review Important 1).
         $cfg = FM\Config::load();
         $pdo = FM\Db::connect($cfg['db']);
         $sid = isset($_COOKIE[FM\Ui\Layout::SID_COOKIE]) ? (string)$_COOKIE[FM\Ui\Layout::SID_COOKIE] : '';
@@ -280,7 +315,7 @@ if (!defined('FM_UPDATE_API_TESTMODUS')) {
             exit;
         }
         if (isset($_GET['log'])) {
-
+            // Update-Protokoll als Datei, fuer eine Supportanfrage.
             $datei = update_api_log_datei($cfg);
             if ($datei === '') {
                 http_response_code(404);

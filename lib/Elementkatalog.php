@@ -1,9 +1,13 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Elementkatalog: je Bausteintyp die Art (baustein / unbekannt / ignorieren),
+// die vom Miniserver gelieferten Ausgaenge und die Klartexte in de/en.
+// Drei Dateien werden zusammengefuehrt:
+//   elements.json         (Paket, lib/elemente/)      Autor, per tools/build-elemente.pl
+//   elements_import.json  (data_dir/elemente/)        Import: Namen, neue Typen, nie eine Analyse
+//   elements_custom.json  (data_dir/elemente/)        Analysen dieser Anlage
+// Vorrang bei Art und Ausgaengen: elements.json (baustein/ignorieren) >
+// custom > import; "ignorieren" in elements.json hebt nichts auf.
+// Namen: elements.json vor custom vor import.
 declare(strict_types=1);
 
 namespace FM;
@@ -12,18 +16,29 @@ final class Elementkatalog
 {
     const ARTEN = array('baustein', 'unbekannt', 'ignorieren');
 
+    /**
+     * Groessengrenze der beiden Dateien im Datenordner
+     * (elements_import.json, elements_custom.json) in Byte. EINE Zahl fuer
+     * alle drei Stellen, die sie braucht: hier beim Lesen,
+     * ElementAnalyse::DATEI_MAX_BYTES beim Schreiben der Analysedatei und
+     * ElementkatalogUpdate::IMPORT_MAX_BYTES beim Schreiben der
+     * Importdatei. Liefen sie auseinander, schriebe die eine Seite eine
+     * Datei, die die andere nicht mehr liest - und nichts daran saehe nach
+     * einem Fehler aus.
+     */
     const MAX_BYTES = 1048576;
 
+    /** @var string */
     private static $basis = '';
-
+    /** @var string|null */
     private static $daten = null;
-
+    /** @var array<string, array|null> */
     private static $quellen = array();
-
+    /** @var array<string, array> */
     private static $ausgangsCache = array();
-
+    /** @var array<string, array|null> */
     private static $artCache = array();
-
+    /** @var string|null */
     private static $standCache = null;
 
     public static function setzeVerzeichnisse(string $basis, ?string $daten): void
@@ -33,6 +48,11 @@ final class Elementkatalog
         self::zuruecksetzen();
     }
 
+    /**
+     * Datenverzeichnis aus der Serverkonfiguration (data_dir/elemente). Fehlt
+     * data_dir, bleibt die bisherige Einstellung; der Cache wird nur bei einer
+     * Aenderung geleert.
+     */
     public static function konfiguriere(array $cfg): void
     {
         if (!isset($cfg['data_dir']) || !is_string($cfg['data_dir']) || $cfg['data_dir'] === '') {
@@ -58,13 +78,21 @@ final class Elementkatalog
         return self::$basis !== '' ? self::$basis : __DIR__ . '/elemente';
     }
 
+    /**
+     * Gelesene und normalisierte Quelle ('elements', 'import', 'custom'); null,
+     * wenn die Datei fehlt oder als Ganzes unbrauchbar ist. Einzelne
+     * ungueltige Eintraege werden uebersprungen, nie geworfen.
+     */
     private static function quelle(string $q): ?array
     {
         if (array_key_exists($q, self::$quellen)) {
             return self::$quellen[$q];
         }
         if ($q === 'elements') {
-
+            // Die ausgelieferte Datei gehoert zum Paket: Wer sie austauscht,
+            // hat ohnehin Dateizugriff auf den Server. Eine Grenze gilt
+            // deshalb nur fuer die beiden Dateien im Datenordner, die aus
+            // dem Netz (Import) und aus dem Betrieb (Analyse) wachsen.
             $pfad = self::basis() . '/elements.json';
             return self::$quellen[$q] = self::leseDatei($pfad);
         }
@@ -74,10 +102,17 @@ final class Elementkatalog
         return self::$quellen[$q] = self::leseDatei(self::$daten . '/elements_' . $q . '.json', self::MAX_BYTES);
     }
 
+    /**
+     * @param int|null $maxBytes Groessengrenze; eine groessere Datei gilt als
+     *   ungueltig (null), nicht als abgeschnittener Inhalt - ein halb
+     *   gelesener Katalog waere schlimmer als gar keiner.
+     */
     private static function leseDatei(string $pfad, ?int $maxBytes = null): ?array
     {
         if ($maxBytes !== null) {
-
+            // Ein Byte mehr lesen, als erlaubt ist: Daran - und nicht an
+            // filesize() - erkennt man die Ueberschreitung auch dann, wenn
+            // die Datei zwischen Pruefung und Lesen waechst.
             $j = @file_get_contents($pfad, false, null, 0, $maxBytes + 1);
             if (is_string($j) && strlen($j) > $maxBytes) {
                 error_log('FM Elementkatalog: ' . basename($pfad) . ' ueber ' . $maxBytes . ' Byte - ignoriert');
@@ -121,6 +156,7 @@ final class Elementkatalog
         return count($norm) > 0 ? $norm : null;
     }
 
+    /** @return array<string, string> nur nichtleere Zeichenketten fuer de und en */
     private static function sprachen($m): array
     {
         $r = array();
@@ -134,6 +170,9 @@ final class Elementkatalog
         return $r;
     }
 
+    /**
+     * Wirksame Art samt liefernder Quelle: array('art' =>, 'q' =>) oder null.
+     */
     private static function wirksam(string $typ): ?array
     {
         $k = strtoupper($typ);
@@ -149,7 +188,7 @@ final class Elementkatalog
         } elseif ($c !== null && isset($c[$k])) {
             $r = array('art' => $c[$k]['art'], 'q' => 'custom');
         } elseif ($i !== null && isset($i[$k])) {
-
+            // Ein Import ist nie eine Analyse: "baustein" gilt dort nicht.
             $r = array('art' => $i[$k]['art'] === 'ignorieren' ? 'ignorieren' : 'unbekannt', 'q' => 'import');
         } elseif ($e !== null && isset($e[$k])) {
             $r = array('art' => 'unbekannt', 'q' => 'elements');
@@ -157,6 +196,7 @@ final class Elementkatalog
         return self::$artCache[$k] = $r;
     }
 
+    /** 'baustein', 'unbekannt', 'ignorieren' oder null (keiner Datei bekannt). */
     public static function art(string $typ): ?string
     {
         $w = self::wirksam($typ);
@@ -169,6 +209,18 @@ final class Elementkatalog
         return $a === 'baustein' || $a === 'ignorieren';
     }
 
+    /**
+     * Anzeigename des Typs: die angefragte Sprache aus elements, custom, import
+     * (in dieser Reihenfolge), sonst dasselbe fuer en; null, wenn keiner da ist.
+     *
+     * DER TEXT IST NICHT ESCAPT. Er kann aus dem woechentlichen Import
+     * stammen, also von einer fremden Quelle, und HTML-Zeichen sind dort
+     * ausdruecklich erlaubt (ElementkatalogUpdate::nameOk prueft nur auf
+     * Steuer- und Formatzeichen sowie Laenge). Jede Ausgabestelle escapt
+     * oder JSON-kodiert deshalb selbst: Ui\ChartsApi gibt die Texte als
+     * JSON aus und das Browser-Skript setzt sie mit textContent; was in
+     * eine HTML-Vorlage wandert, geht durch Ui\Layout::esc().
+     */
     public static function name(string $typ, string $sprache): ?string
     {
         $k = strtoupper($typ);
@@ -184,6 +236,21 @@ final class Elementkatalog
         return null;
     }
 
+    /**
+     * Entfernt Steuerzeichen aus importiertem Text. Nutzerfund 2026-09-22
+     * (Baustein WALLBOX, Ausgang Tp): die Beschreibung trug kein echtes
+     * Steuerzeichen, sondern die LITERALE Zeichenfolge "\n" (Rueckstrich
+     * plus n) - Stats4Lox nutzt sie als eigenen Formatierungshinweis in
+     * "Ziel Ladeleistung des aktuellen Modus.\nAusgang ist 0, wenn ..." und
+     * zeigt sie in der eigenen Oberflaeche als Zeilenumbruch an; bei uns
+     * landete sie roh im Tooltip. Beide Faelle werden ersetzt statt entfernt
+     * (aus "Satz.\nSatz" wird "Satz. Satz", nicht "Satz.Satz"), danach
+     * werden doppelte Leerzeichen wieder zu einem. Der woechentliche Import
+     * prueft echte Steuerzeichen schon bei NEUEN Typen (Abschnitt 4,
+     * Ablehnung der ganzen Quelle) - hier greift es zusaetzlich fuer
+     * bereits vorhandene Daten (die ausgelieferte elements.json, Messungen
+     * in elements_custom.json), ohne dass die Quelle neu gebaut werden muss.
+     */
     private static function saeubern(string $s): string
     {
         $s = (string)preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $s);
@@ -192,6 +259,12 @@ final class Elementkatalog
         return trim($s);
     }
 
+    /**
+     * Vorbereitete Ausgaenge eines Typs (nur bei art = baustein):
+     * live, config, text, sowie die Regexe fuer Vorlagen.
+     *
+     * @return array<int, array>
+     */
     private static function vorbereitet(string $typ): array
     {
         $k = strtoupper($typ);
@@ -211,6 +284,7 @@ final class Elementkatalog
         return self::$ausgangsCache[$k] = $aus;
     }
 
+    /** @return array<int, array{live:string,config?:string,text:array}> */
     public static function ausgaenge(string $typ): array
     {
         $r = array();
@@ -221,6 +295,7 @@ final class Elementkatalog
         return $r;
     }
 
+    /** Ersetzt der Reihe nach jedes "%d" durch eine Zahl aus $zahlen. */
     private static function einsetzen(string $vorlage, array $zahlen): string
     {
         $i = 0;
@@ -229,6 +304,7 @@ final class Elementkatalog
         }, $vorlage);
     }
 
+    /** Regex einer Namensvorlage ("AQ%d"): %d = Ziffern (Capture); sonst woertlich. */
     private static function vorlage(string $name): string
     {
         $teile = preg_split('/(%d)/', $name, -1, PREG_SPLIT_DELIM_CAPTURE);
@@ -239,6 +315,10 @@ final class Elementkatalog
         return '/\A' . $re . '\z/u';
     }
 
+    /**
+     * Live-Name zu einem Namen aus der Projektdatei oder aus der Live-Antwort;
+     * null, wenn er kein Ausgang des Typs ist (auch bei unbekannt/ignorieren).
+     */
     public static function liveName(string $typ, string $k): ?string
     {
         $aus = self::vorbereitet($typ);
@@ -259,6 +339,7 @@ final class Elementkatalog
         return null;
     }
 
+    /** Klartext eines Ausgangs (Live-Name); Rueckfall auf en, dann de; Vorlagen mit eingesetzter Zahl. */
     public static function text(string $typ, string $live, string $sprache): ?string
     {
         $s = $sprache === 'de' ? 'de' : 'en';
@@ -289,12 +370,27 @@ final class Elementkatalog
         return null;
     }
 
+    /**
+     * Normalisierter Inhalt der AUSGELIEFERTEN elements.json, unabhaengig von
+     * custom und import; leeres Feld, wenn die Datei fehlt. Der Import
+     * braucht sie (welche Typen sind schon entschieden, welche muessen in den
+     * Quellen stehen), der Abgleich ebenso.
+     *
+     * @return array<string, array{art:string,name:array,ausgaenge:array}>
+     */
     public static function paket(): array
     {
         $e = self::quelle('elements');
         return $e === null ? array() : $e;
     }
 
+    /**
+     * Art laut ausgelieferter elements.json - auch 'unbekannt', und null,
+     * wenn das Paket den Typ gar nicht kennt. Bewusst etwas anderes als
+     * art(): Der Abgleich (Spec 4) fragt, ob ueber einen Typ INZWISCHEN IM
+     * PAKET entschieden ist; art() lieferte dafuer die Antwort aus
+     * elements_custom.json selbst zurueck.
+     */
     public static function paketArt(string $typ): ?string
     {
         $e = self::quelle('elements');
@@ -302,6 +398,11 @@ final class Elementkatalog
         return $e !== null && isset($e[$k]) ? $e[$k]['art'] : null;
     }
 
+    /**
+     * 16-stelliger Hash der wirksamen Fassung aller drei Dateien (Marker fuer
+     * veraltete Kataloge). Je Prozess einmal gerechnet; zuruecksetzen() leert
+     * den Merker.
+     */
     public static function stand(): string
     {
         if (self::$standCache === null) {

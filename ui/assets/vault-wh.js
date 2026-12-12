@@ -1,3 +1,10 @@
+// Schritt "Wiederherstellungscode" der Tresor-Popups und das Notfallblatt
+// (Spec 2026-10-21-backup-tresor, 6). Markup: settings_vault_code_schritt()
+// und settings_vault_notfallblatt() in settings.php.
+//
+// Der Code lebt nur im Speicher dieses Schritts und auf dem gedruckten Blatt;
+// er geht nie an den Server, steht nie in URL, Storage oder Log. Der QR-Code
+// enthaelt nur den Code, keinen Link.
 (function (global) {
   'use strict';
   var doc = global.document;
@@ -26,6 +33,8 @@
     }
   }
 
+  // Druckt nur das Blatt: es haengt kurz am <body>, html.fm-druck-notfall
+  // blendet im Druck alles andere aus (fm.css).
   function drucken(code, ort) {
     var vorlage = doc.getElementById('fm-notfallblatt-vorlage');
     if (!vorlage || !vorlage.content) { return; }
@@ -47,6 +56,11 @@
     global.print();
   }
 
+  /*
+   * Schritt in einem Popup bedienen. bereich: [data-wh-schritt];
+   * o: { knopf (Fussknopf, frei erst mit Haken), beiHaken(bool) }.
+   * Liefert { zeigen(code, ort, okText), leeren(), hakenGesetzt() }.
+   */
   function schritt(bereich, o) {
     var opt = o || {};
     var code = '', ort = '';

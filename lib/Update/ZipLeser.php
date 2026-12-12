@@ -1,20 +1,20 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// ZIP lesen ohne Pflichtmodul (Spec 2026-09-28-server-updates, Abschnitt 9.1):
+// ZipArchive, wenn vorhanden, sonst ein eigener Leser ueber das zentrale
+// Verzeichnis - gespeichert (0) oder Deflate (8, ueber gzinflate aus zlib).
+// Kein ZIP64, keine Verschluesselung: Das Paket ist ein paar MB gross und
+// wird von zip im GitHub-Workflow gebaut.
 declare(strict_types=1);
 
 namespace FM\Update;
 
 final class ZipLeser
 {
-
+    /** @var string */
     private $pfad;
-
+    /** @var bool */
     private $eigen;
-
+    /** @var array|null Name => [Methode, gepackt, ungepackt, Offset des lokalen Kopfs] */
     private $verzeichnis = null;
 
     public function __construct(string $pfad, bool $eigen = false)

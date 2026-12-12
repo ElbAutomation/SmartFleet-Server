@@ -1,9 +1,6 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Klartextnamen der Bausteinausgaenge (Kurzname wie ihn der Miniserver ueber
+// /all meldet); die Daten liefert FM\Elementkatalog.
 declare(strict_types=1);
 
 namespace FM;

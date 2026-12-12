@@ -1,9 +1,11 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Endpunkt des Standort-Tresors: duenne HTTP-Verkabelung um
+// FM\Ui\VaultApi::entscheiden(). Die gesamte Rechte-, Lizenz- und
+// Audit-Logik steht dort; hier nur Sitzung laden, CSRF pruefen, JSON lesen,
+// Status zuordnen, JSON senden.
+//
+// Aufruf: POST, Rumpf JSON {site, aktion, daten}, Header X-CSRF-Token.
+// Antwort: JSON {ok, code, data}.
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/ErrorHandler.php';
@@ -13,6 +15,9 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
+// ACHTUNG: kein Autoloader - jede benutzte Klasse wird ausdruecklich
+// geladen (siehe challenge.php: Unit-Testlaeufer laden ohnehin alles, ein
+// fehlender Eintrag faellt erst beim ersten echten Aufruf auf).
 foreach (array('Config', 'Db', 'B64', 'Ed', 'Auth', 'Session', 'Store', 'Rollen', 'Lizenz', 'Audit', 'Vault', 'BackupStore', 'ProjektAblage') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
@@ -36,6 +41,8 @@ if (!defined('FM_VAULT_TESTMODUS')) {
     $wer = FM\Ui\Anfrage::wer($pdo, $chk);
     FM\Ui\Anfrage::pruefen($chk, $sid, $okReq);
 
+    // Die Ablage braucht "Tresor entfernen": versiegelte Projektdateien
+    // werden dabei geloescht (FM\ProjektAblage::nachTresorEntfernt).
     $ablage = isset($cfg['storage_dir']) && is_string($cfg['storage_dir']) && $cfg['storage_dir'] !== ''
         ? new FM\BackupStore($cfg['storage_dir']) : null;
     $erg = FM\Ui\VaultApi::entscheiden(
@@ -44,6 +51,7 @@ if (!defined('FM_VAULT_TESTMODUS')) {
         null, null, null, $ablage
     );
 
+    // unbekannt und berechtigung sind nach aussen nicht zu unterscheiden (404).
     $status = 200;
     if (!$erg['ok']) {
         switch ($erg['code']) {

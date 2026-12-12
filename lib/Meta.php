@@ -1,14 +1,15 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
 declare(strict_types=1);
 
 namespace FM;
 
 use PDO;
 
+/**
+ * Schluessel-Wert-Ablage fm_meta (Serveroptimierung M31). Vorher hatten
+ * sieben Klassen eigene metaGet/metaSet-Paare und fuenf Stellen je einen
+ * eigenen Riegel aus INSERT IGNORE + bedingtem UPDATE.
+ */
 final class Meta
 {
     public static function get(PDO $pdo, string $k): ?string
@@ -19,6 +20,7 @@ final class Meta
         return $v === false ? null : (string)$v;
     }
 
+    /** @param string[] $keys @return array<string,string> nur vorhandene Schluessel */
     public static function viele(PDO $pdo, array $keys): array
     {
         if (count($keys) === 0) {
@@ -44,6 +46,10 @@ final class Meta
         $pdo->prepare('DELETE FROM fm_meta WHERE k = ?')->execute(array($k));
     }
 
+    /**
+     * Setzt $neu nur, wenn der Wert noch $alt ist (null = Zeile fehlt).
+     * true heisst: dieser Aufruf hat gewonnen.
+     */
     public static function cas(PDO $pdo, string $k, ?string $alt, string $neu): bool
     {
         if ($alt === null) {
@@ -56,6 +62,14 @@ final class Meta
         return $st->rowCount() === 1;
     }
 
+    /**
+     * Flottenweiter Riegel: true fuer genau einen Aufrufer je $abstand
+     * Sekunden. Ein Statement: fehlt die Zeile, legt das INSERT sie an
+     * (rowCount 1); sonst setzt das UPDATE den Zeitstempel nur, wenn der
+     * alte mindestens $abstand zurueckliegt (rowCount 2). Bleibt der Wert,
+     * meldet MySQL/MariaDB ohne CLIENT_FOUND_ROWS 0 betroffene Zeilen - auch
+     * fuer einen zweiten Aufrufer in derselben Sekunde.
+     */
     public static function riegel(PDO $pdo, string $k, int $now, int $abstand): bool
     {
         $st = $pdo->prepare('INSERT INTO fm_meta (k, v) VALUES (?, ?) '

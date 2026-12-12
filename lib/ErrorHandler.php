@@ -1,9 +1,22 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// Globaler Fehlerhandler fuer alle Endpunkte - API UND Partner-UI.
+//
+// Faengt jede Ausnahme und jeden fatalen Fehler ab, der sonst als PHP-Fatal
+// oder - bei display_errors=On beim Hoster - als Stacktrace mit absoluten
+// Pfaden nach aussen dringen wuerde. Wird als allererstes eingebunden, noch
+// vor Config::load() und Db::connect(): genau dort liegen die
+// Datenbankzugangsdaten.
+//
+// Der Handler darf selbst nicht scheitern: er laeuft gerade deshalb, weil
+// etwas kaputt ist, womoeglich die Datenbank. Deshalb keine Abhaengigkeit von
+// anderen FM-Klassen (auch nicht Reply, Sig oder Ui\Layout) und keine
+// Datenbankzugriffe - nur eingebaute PHP-Funktionen.
+//
+// ZWEI BETRIEBSARTEN: install('json') fuer api/*.php - der Agent liest keine
+// HTML-Seite. install('html') fuer ui/*.php - ein JSON-Klumpen ist fuer einen
+// Menschen im Browser nicht lesbar (Partner-Feedback, 2026-09-01). Kann die
+// Antwort nicht signiert werden, ist eine unsignierte 500 im JSON-Fall
+// richtig - der Agent verwirft sie ohnehin und wiederholt spaeter.
 declare(strict_types=1);
 
 namespace FM;
@@ -21,6 +34,7 @@ final class ErrorHandler
         self::$installed = true;
         self::$modus     = $modus;
 
+        // Nach aussen nichts, ins Fehlerlog alles.
         ini_set('display_errors', '0');
         ini_set('display_startup_errors', '0');
         ini_set('log_errors', '1');
@@ -30,6 +44,13 @@ final class ErrorHandler
         spl_autoload_register(array(__CLASS__, 'autoload'));
     }
 
+    /**
+     * Rueckfall, wenn ein selten betretener Zweig eine Klasse ohne
+     * require_once benutzt (Serveroptimierung M36): laden statt Fatal Error,
+     * aber im Fehlerlog vermerken - die Regel bleibt das explizite
+     * require_once. Nie fuer den Updater: dessen Klassen laedt allein
+     * Update\Lader, waehrend eines Laufs aus der Laufkopie.
+     */
     public static function autoload(string $klasse): void
     {
         if (strpos($klasse, 'FM\\') !== 0 || strpos($klasse, 'FM\\Update\\') === 0 || $klasse === 'FM\\Umschlag') {
@@ -53,6 +74,12 @@ final class ErrorHandler
         self::respond();
     }
 
+    /**
+     * Faengt fatale Fehler ab, die set_exception_handler nicht sieht - ein
+     * TypeError beim Bootstrap, ein erschoepftes memory_limit, ein Parse-
+     * oder Ladefehler. Shutdown-Funktionen laufen in PHP auch nach einem
+     * fatalen Fehler noch.
+     */
     public static function onShutdown(): void
     {
         $err = error_get_last();
@@ -83,12 +110,29 @@ final class ErrorHandler
         self::respondJson();
     }
 
+    /**
+     * Einheitliche, inhaltslose JSON-Antwort fuer die API - gleiche Form wie
+     * FM\Reply::fail(), aber ohne echte Fehlermeldung und ohne Signatur.
+     */
     private static function respondJson(): void
     {
         header('Content-Type: application/json; charset=utf-8');
         echo '{"error":"internal_error","message":"Interner Fehler"}';
     }
 
+    /**
+     * Eigenstaendige HTML-Seite fuer die Partner-UI - im Erscheinungsbild
+     * der Oberflaeche (assets/fm.css, relativ aus ui/ erreichbar), aber mit
+     * eingebettetem Fallback-Stil: Faellt fm.css selbst aus, bleibt die
+     * Seite trotzdem lesbar. Kein Ui\Layout hier - siehe Klassenkommentar,
+     * dieser Handler darf von keiner anderen FM-Klasse abhaengen.
+     *
+     * Bewusst OHNE Ausnahmedetails: Das Publikum sind Loxone-Partner, keine
+     * Entwickler (siehe CLAUDE.md) - ein Stacktrace waere fuer sie nicht
+     * hilfreicher als dieser Text, dafuer ein Weg, Interna preiszugeben. Die
+     * Uhrzeit dient als Referenz fuer einen Blick ins Fehlerprotokoll des
+     * Hosters, der volle Fehler steht dort bereits (error_log() oben).
+     */
     private static function respondHtml(): void
     {
         header('Content-Type: text/html; charset=utf-8');

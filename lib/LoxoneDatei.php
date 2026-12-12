@@ -1,9 +1,9 @@
 <?php
-// SmartFleet Server
-// Copyright (c) 2026 Michael Schlenstedt. Alle Rechte vorbehalten.
-// Nutzung, Weitergabe und Veraenderung nur nach den
-// Lizenzbedingungen, die diesem Programm beiliegen (LICENSE).
-
+// PHP-Port von agent/lib/FM/Loxplan.pm::metadaten() - der Server oeffnet
+// hier zum ersten Mal selbst eine .Loxone-Datei (bei der automatischen
+// Sicherung liefert der Agent Metadaten und Kopf-Beweis schon fertig mit).
+// Siehe docs/superpowers/specs/2026-09-12-projekt-custom-dateien-design.md
+// Abschnitt 3.
 declare(strict_types=1);
 
 namespace FM;
@@ -13,6 +13,7 @@ final class LoxoneDatei
     const LOXONE_EPOCH = 1230768000;
     const PRAEFIX_BYTES = 8192;
 
+    /** Einzige Allowlist-Stelle - .LoxCC bewusst nicht enthalten (Spec Abschnitt 3). */
     const ENDUNGEN = array('loxone', 'loxplan', 'lxplan');
 
     public static function endungErlaubt(string $dateiname): bool
@@ -25,6 +26,13 @@ final class LoxoneDatei
         return in_array($ext, self::ENDUNGEN, true);
     }
 
+    /**
+     * Liefert null, wenn kein <C Type="Document" ...>-Kopf gefunden wurde -
+     * das ist die eigentliche Sicherheitsentscheidung (Abschnitt 3 der
+     * Spec): eine Datei ohne diesen Kopf wird abgelehnt, unabhaengig von der
+     * Dateiendung. Ein gefundener Kopf mit fehlenden Einzelattributen
+     * liefert dagegen ein Array mit NULL-Feldern, kein Fehler.
+     */
     public static function metadaten(string $pfad): ?array
     {
         $fh = @fopen($pfad, 'rb');
@@ -62,6 +70,7 @@ final class LoxoneDatei
         );
     }
 
+    /** Acht Ziffern ("17010703") -> Punktnotation ("17.1.7.3") - unveraendert bei jedem anderen Format. */
     private static function firmwareFormatieren(string $s): string
     {
         if (preg_match('/\A\d{8}\z/', $s) !== 1) {
@@ -74,6 +83,7 @@ final class LoxoneDatei
         return implode('.', $teile);
     }
 
+    /** Dieselben fuenf eingebauten XML-Entitaeten wie im Perl-Original, &amp; zuletzt. */
     private static function xmlEntdekodieren(string $s): string
     {
         if ($s === '') {

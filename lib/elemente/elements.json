@@ -3912,7 +3912,24 @@
       "art" : "ignorieren"
    },
    "TIMEMINMAX" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Max",
+            "text" : {
+               "de" : "Maximum",
+               "en" : "Maximum"
+            }
+         },
+         {
+            "live" : "Min",
+            "text" : {
+               "de" : "Minimum",
+               "en" : "Minimum"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-11-10",
       "name" : {
          "de" : "MinMax seit Reset",
          "en" : "MinMax since Reset"
