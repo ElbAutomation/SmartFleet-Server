@@ -14,7 +14,6 @@ use PDO;
 
 require_once __DIR__ . '/AlarmLogik.php';
 require_once __DIR__ . '/AlarmVersand.php';
-require_once __DIR__ . '/Lizenz.php';
 require_once __DIR__ . '/Rollen.php';
 require_once __DIR__ . '/Store.php';
 require_once __DIR__ . '/Systemmetriken.php';
@@ -180,7 +179,7 @@ final class AlarmRegel
      *
      * @return array{ok:bool, code:string, regel?:array, empfaenger?:array}
      */
-    public static function pruefen(PDO $pdo, string $siteId, array $d, ?string $tier = null): array
+    public static function pruefen(PDO $pdo, string $siteId, array $d): array
     {
         $fehl = function (string $code): array { return array('ok' => false, 'code' => $code); };
         $str = function (string $k) use ($d): string {
@@ -308,8 +307,7 @@ final class AlarmRegel
             $ruhe = $d['ruhe_s'];
         }
 
-        $e = self::empfaengerPruefen($pdo, $siteId, isset($d['empfaenger']) ? $d['empfaenger'] : null,
-            $tier !== null ? $tier : Lizenz::stufeDesPartners($pdo));
+        $e = self::empfaengerPruefen($pdo, $siteId, isset($d['empfaenger']) ? $d['empfaenger'] : null);
         if (!$e['ok']) {
             return $fehl($e['code']);
         }
@@ -326,12 +324,12 @@ final class AlarmRegel
     }
 
     /** @return array{ok:bool, code:string, liste?:array} */
-    private static function empfaengerPruefen(PDO $pdo, string $siteId, $liste, string $tier): array
+    private static function empfaengerPruefen(PDO $pdo, string $siteId, $liste): array
     {
         if (!is_array($liste) || count($liste) === 0 || count($liste) > self::EMPFAENGER_MAX) {
             return array('ok' => false, 'code' => 'empfaenger');
         }
-        $rollen = Rollen::verfuegbareRollen($tier);
+        $rollen = Rollen::verfuegbareRollen();
         $aus = array();
         foreach ($liste as $e) {
             if (!is_array($e) || !isset($e['art'], $e['wert']) || !is_string($e['art'])

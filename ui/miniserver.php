@@ -1734,7 +1734,7 @@ function ms_geraet_seite_rendern(
     // sucht und vor schema-liste.js stehen muss.
     $freigabeModalDa = false;
     if (FM\Rollen::darf($user, 'administrator')
-        && ((isset($reiter['dashboards']) && $dashboardsErlaubt) || (isset($reiter['systemschema']) && $schemaErlaubt))) {
+        && (isset($reiter['dashboards']) || isset($reiter['systemschema']))) {
         require_once __DIR__ . '/../lib/Ui/FreigabeModal.php';
         echo FM\Ui\FreigabeModal::html($csrf);
         echo '<script src="assets/freigabe.js?v=' . FM\Ui\Layout::assetVersion('freigabe.js') . '"></script>' . "\n";
@@ -1744,7 +1744,7 @@ function ms_geraet_seite_rendern(
         // Passwort Tresor bringt sein eigenes Tabpanel mit (FM\Ui\VaultPanel).
         if ($key === 'tresor' && !($tresorSichtbar && FM\Rollen::darf($user, 'betrachter_backup'))) {
             echo '<div class="fm-tabpanel' . ($tab === 'tresor' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="tresor">'
-                . FM\Ui\Layout::funktionHinweise($tresorSichtbar, FM\Rollen::darf($user, 'betrachter_backup'), 'betrachter_backup')
+                . FM\Ui\Layout::funktionHinweise(FM\Rollen::darf($user, 'betrachter_backup'), 'betrachter_backup')
                 . '</div>' . "\n";
             continue;
         }
@@ -1760,14 +1760,9 @@ function ms_geraet_seite_rendern(
         echo '<div class="fm-tabpanel' . ($tab === $key ? ' fm-tabpanel-active' : '') . '" data-tabpanel="'
             . FM\Ui\Layout::esc($key) . '"' . $autoReloadAttr . '>';
         if ($key === 'projekt' && !($projektErlaubt && FM\Rollen::darf($user, 'administrator'))) {
-            echo FM\Ui\Layout::funktionHinweise($projektErlaubt, FM\Rollen::darf($user, 'administrator'), 'administrator');
+            echo FM\Ui\Layout::funktionHinweise(FM\Rollen::darf($user, 'administrator'), 'administrator');
         } elseif ($key === 'dokumentation' && !($dokuErlaubt && FM\Rollen::darf($user, 'betrachter_backup'))) {
-            echo FM\Ui\Layout::funktionHinweise($dokuErlaubt, FM\Rollen::darf($user, 'betrachter_backup'), 'betrachter_backup');
-        } elseif ($key === 'systemwerte' && !$chartsErlaubt && !$alarmeErlaubt) {
-            // Der Reiter ist fuer "charts" UND "alarme" noetig und aktiv, sobald
-            // EINE der beiden Funktionen lizenziert ist. Ohne beide: nur der
-            // Hinweis. Mit nur "alarme" bleibt der Chart-Teil (die Auswahl) weg.
-            echo FM\Ui\Layout::funktionHinweise(false, true, 'betrachter', 'lizenz.nur_silver');
+            echo FM\Ui\Layout::funktionHinweise(FM\Rollen::darf($user, 'betrachter_backup'), 'betrachter_backup');
         } elseif ($key === 'uebersicht') {
             ms_uebersicht_rendern($geraet, $uebersicht, $freigabeAktiv);
         } elseif ($key === 'systemstatus') {
@@ -1814,29 +1809,21 @@ function ms_geraet_seite_rendern(
                     'siegel'  => isset($projekt['schluessel_tresor']) ? (string)$projekt['schluessel_tresor'] : '',
                     'inhaber' => FM\Rollen::darf($user, 'inhaber'),
                 )));
-        } elseif ($key === 'systemwerte' && $chartsErlaubt) {
+        } elseif ($key === 'systemwerte') {
             echo FM\Ui\ChartsAuswahl::rendern(
                 (string)$geraet['site_id'], (int)$geraet['msno'], $csrf, FM\Rollen::darf($user, 'administrator'),
                 FM\Rollen::darf($user, 'inhaber')
             );
-        } elseif ($key === 'alarme' && !$alarmeErlaubt) {
-            echo FM\Ui\Layout::funktionHinweise(false, true, 'betrachter', 'lizenz.nur_silver');
         } elseif ($key === 'alarme') {
             require_once __DIR__ . '/../lib/Ui/AlarmReiter.php';
             echo FM\Ui\AlarmReiter::rendern(
                 (string)$geraet['site_id'], (int)$geraet['msno'], $csrf, FM\Rollen::darf($user, 'administrator')
             );
-        } elseif ($key === 'charts' && !$chartsErlaubt) {
-            echo FM\Ui\Layout::funktionHinweise(false, true, 'betrachter', 'lizenz.nur_silver');
-        } elseif ($key === 'charts' && $chartsErlaubt) {
+        } elseif ($key === 'charts') {
             require_once __DIR__ . '/../lib/Ui/ChartsView.php';
             echo FM\Ui\ChartsView::rendern(
                 (string)$geraet['site_id'], (int)$geraet['msno'], $csrf, FM\Rollen::darf($user, 'administrator')
             );
-        } elseif ($key === 'dashboards' && !$dashboardsErlaubt) {
-            // Der Reiter steht auch ohne Lizenz in der Leiste - dann nur der
-            // Hinweis, wie beim Passwort Tresor.
-            echo FM\Ui\Layout::funktionHinweise(false, true, 'betrachter', 'lizenz.nur_silver');
         } elseif ($key === 'dashboards') {
             require_once __DIR__ . '/../lib/Ui/DashboardListe.php';
             // (int) und nicht null: msno 0 (LoxBerry) ist eine echte
@@ -1845,11 +1832,6 @@ function ms_geraet_seite_rendern(
                 (string)$geraet['site_id'], (int)$geraet['msno'], $csrf, FM\Rollen::darf($user, 'administrator'), !$freigabeModalDa
             );
             $freigabeModalDa = $freigabeModalDa || FM\Rollen::darf($user, 'administrator');
-        } elseif ($key === 'systemschema' && !$schemaErlaubt) {
-            // lizenz.nicht_freigeschaltet und nicht lizenz.nur_silver: Die
-            // Funktion "schema" gilt fuer alle vier Stufen, der Hinweis
-            // erscheint nur bei einer alten oder unsignierten Matrix.
-            echo FM\Ui\Layout::funktionHinweise(false, true, 'betrachter', 'lizenz.nicht_freigeschaltet');
         } elseif ($key === 'systemschema') {
             require_once __DIR__ . '/../lib/Ui/SchemaListe.php';
             echo FM\Ui\SchemaListe::rendern(
@@ -2099,14 +2081,8 @@ if (!defined('FM_UI_TESTMODUS')) {
                 ? FM\ProjektAblage::ablage(new FM\BackupStore($cfg['storage_dir']), (string)$geraet['site_id'], (int)$geraet['msno'], $projekt)
                 : 'keine';
         }
-        // Lizenzstufe einmal je Seite statt je Abfrage (je ein SELECT und
-        // Cert::decode, Serveroptimierung M17).
-        $stufeSeite = FM\Lizenz::stufeDesPartners($pdo);
         $geraet['tresor_ablage'] = array(
             'aktiv'  => FM\ProjektAblage::tresorAktiv($pdo, (string)$geraet['site_id']),
-            // Einrichten geht mit 'tresor' oder, nur fuer Projektdateien, mit 'projekt'.
-            'lizenz' => FM\Lizenz::hat($stufeSeite, 'tresor')
-                || FM\Lizenz::hat($stufeSeite, 'projekt'),
             'ort'    => (string)$geraet['site_name'],
             'geraet' => (string)$geraet['name'],
         );
@@ -2117,12 +2093,12 @@ if (!defined('FM_UI_TESTMODUS')) {
             $geraet, $uebersicht, $tab, $userAmStandort, $meldungen, $geraeteNamen, $csrf, $msg, $msgAnzahl,
             $flash['konto'], FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg),
             $backups, $projekt, $projektCustom, $dokuModell, $dokuPartnerName,
-            FM\Lizenz::hat($stufeSeite, 'tresor'),
-            FM\Lizenz::hat($stufeSeite, 'dokumentation'),
-            FM\Lizenz::hat($stufeSeite, 'projekt'),
             true,
             true,
-            FM\Lizenz::hat($stufeSeite, 'projekt_eigene'),
+            true,
+            true,
+            true,
+            true,
             FM\Ui\ElementBanner::html($pdo, $cfg, $user, $csrf),
             $freigabeAktiv,
             true,

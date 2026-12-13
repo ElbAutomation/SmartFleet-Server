@@ -94,11 +94,6 @@ function projekt_custom_download_entscheiden(
 if (!defined('FM_PROJEKT_CUSTOM_DOWNLOAD_TESTMODUS')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
-    require_once __DIR__ . '/../lib/Lizenz.php';
-    if (!FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'projekt_eigene')) {
-        http_response_code(403);
-        exit;
-    }
 
     $sid = FM\Ui\Layout::sid();
     $now = time();

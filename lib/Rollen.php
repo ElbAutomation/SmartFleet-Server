@@ -13,21 +13,11 @@
 // Rang 0, nicht Rang 3. Ein Tippfehler in der Datenbank, eine Rolle aus einer
 // neueren Fassung, ein NULL-Feld - all das muss zur KLEINSTEN Berechtigung
 // fuehren. Wer im Zweifel Vollzugriff gibt, hat keins.
-//
-// 2026-09-05: Das volle Rechtemanagement (Betrachter/Betrachter mit
-// Backup-Zugriff als eigene Stufen, siehe unten) ist eine Gold-Funktion
-// (Matrix-Schluessel 'rollen', FM\Lizenz::hat()). Free/Silver kennen nur
-// Administrator und Inhaber - siehe verfuegbareRollen()/rolleFuerStufe().
-// rang()/darf() selbst bleiben bewusst OHNE Lizenzwissen (reine Funktionen,
-// keine Datenbank/Zertifikatspruefung darin) - die Klammerung auf die
-// Stufe passiert VORHER, einmal je Anfrage, ueber rolleFuerStufe().
 declare(strict_types=1);
 
 namespace FM;
 
 use PDO;
-
-require_once __DIR__ . '/Lizenz.php';
 
 final class Rollen
 {
@@ -41,12 +31,6 @@ final class Rollen
         'administrator'     => 2,
         'inhaber'           => 3,
     );
-
-    /** Matrix-Schluessel fuer das volle Rechtemanagement (Gold+), siehe Klassenkommentar. */
-    const LIZENZ_FEATURE = 'rollen';
-
-    /** Die kleinste Rolle, auf die ohne 'rollen' geklammert wird - siehe rolleFuerStufe(). */
-    const KLEINSTE_OHNE_LIZENZ = 'administrator';
 
     /**
      * Rang einer Rolle. Eine Rolle, die nicht in RANG steht, ergibt 0 - das
@@ -92,93 +76,20 @@ final class Rollen
         );
     }
 
-    /**
-     * Die Rollen, die bei dieser Lizenzstufe UEBERHAUPT zur Auswahl stehen
-     * (Nutzer anlegen/Rolle setzen in den Einstellungen) - bei Free/Silver
-     * nur Administrator und Inhaber, bei Gold/Enterprise alle vier.
-     *
-     * Reine Anzeige-/Auswahlhilfe, keine Durchsetzung - die eigentliche
-     * Klammerung sitzt in rolleFuerStufe(), das AUCH eine ausserhalb dieser
-     * Liste liegende, aber gespeicherte Rolle abfaengt (z.B. nach einer
-     * Rueckstufung von Gold auf Silver).
-     */
-    /**
-     * $pfad/$signerPub32: durchgereicht an FM\Lizenz::hat() - wie dort nur
-     * fuer Tests gedacht, die ohne eine echte lizenz-matrix.txt/Roots.php
-     * auskommen sollen (siehe tests/php/t_76_lizenz.php).
-     */
-    public static function verfuegbareRollen(
-        string $tier,
-        string $pfad = Lizenz::STANDARD_PFAD,
-        ?string $signerPub32 = null
-    ): array {
-        if (Lizenz::hat($tier, self::LIZENZ_FEATURE, $pfad, $signerPub32)) {
-            return self::labels();
-        }
-        $alle = self::labels();
-        return array(
-            'administrator' => $alle['administrator'],
-            'inhaber'       => $alle['inhaber'],
-        );
-    }
-
-    /**
-     * Die WIRKSAME Rolle: eine gespeicherte Rolle, die die aktuelle
-     * Lizenzstufe nicht (mehr) kennt - betrachter/betrachter_backup ohne
-     * 'rollen' - zaehlt als KLEINSTE_OHNE_LIZENZ (Administrator), nicht als
-     * unbekannte Rolle (Rang 0) und nicht als Fehler.
-     *
-     * Nutzerwunsch (Ruckstufungsfall): die Datenbank behaelt den
-     * gespeicherten Wert unveraendert - eine Ruckstufung von Gold auf
-     * Silver loescht/aendert keine Zeile in fm_puser. Nur die WIRKUNG
-     * weitet sich automatisch auf Administrator, bis die Stufe wieder
-     * 'rollen' hat; dann gilt wieder die urspruenglich gespeicherte Rolle.
-     *
-     * Diese Funktion ist der EINZIGE Ort, an dem eine aus der Datenbank
-     * gelesene Rolle mit der Lizenzstufe verrechnet wird - jede
-     * aufrufende Seite ruft sie GENAU EINMAL auf, direkt nach
-     * FM\Auth::userById(), bevor $user/$wer irgendwohin weitergereicht
-     * wird. rang()/darf() selbst bleiben absichtlich unwissend ueber
-     * Lizenzen (siehe Klassenkommentar).
-     *
-     * Eine unbekannte Rolle (Tippfehler, keine der vier) bleibt unbekannt -
-     * sie wird NICHT auf Administrator angehoben, das waere die falsche
-     * Richtung fuer die zentrale Sicherheitsentscheidung dieser Klasse.
-     */
-    public static function rolleFuerStufe(
-        string $rolle,
-        string $tier,
-        string $pfad = Lizenz::STANDARD_PFAD,
-        ?string $signerPub32 = null
-    ): string {
-        if (!isset(self::RANG[$rolle])) {
-            return $rolle;
-        }
-        if (Lizenz::hat($tier, self::LIZENZ_FEATURE, $pfad, $signerPub32)) {
-            return $rolle;
-        }
-        if (self::rang($rolle) < self::rang(self::KLEINSTE_OHNE_LIZENZ)) {
-            return self::KLEINSTE_OHNE_LIZENZ;
-        }
-        return $rolle;
-    }
-
-    /**
-     * Bequemlichkeit fuer die oeffentlichen Skripte: nimmt den rohen
-     * Datensatz aus FM\Auth::userById() und liefert ihn mit der WIRKSAMEN
-     * Rolle zurueck (siehe rolleFuerStufe()) - jede Aufrufstelle braucht so
-     * nur diese eine Zeile, direkt nach userById(), statt Feldtyppruefung
-     * und Stufenermittlung selbst zu wiederholen.
-     *
-     * Ein leeres/fehlendes 'rolle'-Feld bleibt unangetastet (kein String,
-     * also kein Fall fuer rolleFuerStufe() - rang() behandelt das ohnehin
-     * schon als Rang 0).
-     */
-    public static function klammereNutzer(array $user, PDO $pdo, ?string $stufe = null): array
+    /** Die Rollen, die zur Auswahl stehen (Nutzer anlegen, Rolle setzen, Alarmempfaenger). */
+    public static function verfuegbareRollen(): array
     {
-        if (isset($user['rolle']) && is_string($user['rolle'])) {
-            $user['rolle'] = self::rolleFuerStufe($user['rolle'], $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo));
-        }
+        return self::labels();
+    }
+
+    /**
+     * Der Datensatz aus FM\Auth::userById() mit der wirksamen Rolle. Seit
+     * es keine Lizenzstufen mehr gibt, ist das die gespeicherte Rolle; die
+     * Aufrufstellen direkt nach userById() bleiben der eine Ort, an dem eine
+     * Rolle je Anfrage verrechnet wuerde.
+     */
+    public static function klammereNutzer(array $user, PDO $pdo): array
+    {
         return $user;
     }
 
@@ -187,9 +98,7 @@ final class Rollen
      * Standorte" (Modus 'global', oder Inhaber - Abschnitt 2 der Spec:
      * Inhaber ist immer global). Ein LEERES Array bedeutet "aktuell KEIN
      * Standort zugaenglich" - das trifft im Modus 'pro_standort' zu, wenn
-     * entweder keine Zeile in fm_puser_site_rolle steht ODER die
-     * Lizenzstufe das Merkmal 'rollen' nicht (mehr) hat (Ruckstufungsfall,
-     * sicherste Variante: kein Rueckfall auf eine globale Rolle).
+     * keine Zeile in fm_puser_site_rolle steht.
      *
      * $user['rolle_modus'] fehlt/ist kein String -> wie 'global' behandelt
      * (dieselbe Feldtypstrenge wie bei 'rolle').
@@ -202,9 +111,6 @@ final class Rollen
         $modus = (isset($user['rolle_modus']) && is_string($user['rolle_modus'])) ? $user['rolle_modus'] : 'global';
         if ($modus !== 'pro_standort') {
             return null;
-        }
-        if (!Lizenz::hat(Lizenz::stufeDesPartners($pdo), self::LIZENZ_FEATURE)) {
-            return array();
         }
         $userId = (isset($user['id']) && is_numeric($user['id'])) ? (int)$user['id'] : 0;
         if ($userId <= 0) {
@@ -224,7 +130,7 @@ final class Rollen
      * einer je Nutzer (Einstellungsseite, Serveroptimierung M18). Liefert je
      * Schluessel von $users dasselbe wie standorteVon().
      */
-    public static function standorteVieler(array $users, PDO $pdo, ?string $stufe = null): array
+    public static function standorteVieler(array $users, PDO $pdo): array
     {
         $aus = array();
         $ids = array();
@@ -241,9 +147,6 @@ final class Rollen
             }
         }
         if (count($ids) === 0) {
-            return $aus;
-        }
-        if (!Lizenz::hat($stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo), self::LIZENZ_FEATURE)) {
             return $aus;
         }
         $eindeutig = array_values(array_unique($ids));
@@ -268,14 +171,7 @@ final class Rollen
      * an rein lizenzunwissende Rendering-Funktionen, nicht der
      * Zugriffsentscheidung selbst).
      *
-     * Im Modus 'global' (kein $standorte-Array) wird die Rolle NICHT erneut
-     * gegen die Lizenzstufe geklammert - das erledigt klammereNutzer() laut
-     * eigenem Klassenkommentar bereits als der EINZIGE Ort dafuer, GENAU
-     * EINMAL, bevor $user ueberhaupt hier ankommt. Eine zweite Klammerung
-     * hier waere nicht nur ueberfluessig, sondern schlaegt auch fehl, wenn
-     * $user von Hand gebaut wurde (wie in fast jedem Testfall) und
-     * fm_partner gerade keine 'rollen'-faehige Stufe traegt - dann waere
-     * JEDE Rolle faelschlich mindestens administrator.
+     * Im Modus 'global' (kein $standorte-Array) gilt die Rolle aus $user.
      */
     public static function rolleAmStandort(array $user, string $siteId, PDO $pdo): string
     {
@@ -294,12 +190,6 @@ final class Rollen
      * fehlt im Modus 'pro_standort' die Zuordnung, liefert sie sofort
      * false, auch fuer $mindestens = 'betrachter' - rang('') kommt dabei
      * gar nicht erst ins Spiel.
-     *
-     * Im Modus 'global' NICHT erneut klammern - siehe rolleAmStandort()
-     * oben, derselbe Grund: darf($user, $mindestens) benutzt direkt die
-     * bereits (einmalig, bei der Sitzungsanmeldung) geklammerte Rolle aus
-     * $user, genau wie die alte darf()-Stelle es tat, die diese Funktion
-     * ersetzt.
      */
     public static function darfAmStandort(array $user, string $siteId, string $mindestens, PDO $pdo): bool
     {

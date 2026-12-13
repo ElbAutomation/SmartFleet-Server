@@ -665,15 +665,14 @@ function site_seite_rendern(
             $vorne['tresor'] = FM\Lang::t('site.reiter_tresor');
         }
         $vorne[$k] = $v;
-        if ($k === 'meldungen' && ($chartsErlaubt || $alarmeErlaubt)) {
+        if ($k === 'meldungen') {
             $vorne['systemwerte'] = FM\Lang::t('ms.reiter_systemwerte');
         }
-        // Reiter "Alarmmanagement" rechts neben "Systemwerte" - steht immer
-        // in der Leiste, ohne Lizenz zeigt das Panel nur den Hinweis.
+        // Reiter "Alarmmanagement" rechts neben "Systemwerte".
         if ($k === 'meldungen') {
             $vorne['alarme'] = FM\Lang::t('alarm.reiter');
         }
-        if ($k === 'meldungen' && $chartsErlaubt) {
+        if ($k === 'meldungen') {
             $vorne['charts'] = FM\Lang::t('ms.reiter_charts');
         }
         // Reiter "Dashboards": steht IMMER in der Leiste, auch ohne Lizenz -
@@ -1057,13 +1056,9 @@ function site_seite_rendern(
     // Enterprise-Grenzen-Box.
     if (isset($reiter['systemwerte'])) {
         echo '<div class="fm-tabpanel' . ($tab === 'systemwerte' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="systemwerte">' . "\n";
-        if (!$chartsErlaubt) {
-            echo FM\Ui\Layout::funktionHinweise(false, true, 'betrachter', 'lizenz.nur_silver');
-        } else {
-            echo FM\Ui\ChartsAuswahl::rendern(
-                (string)$site['id'], null, $csrf, FM\Rollen::darf($user, 'administrator'), FM\Rollen::darf($user, 'inhaber')
-            );
-        }
+        echo FM\Ui\ChartsAuswahl::rendern(
+            (string)$site['id'], null, $csrf, FM\Rollen::darf($user, 'administrator'), FM\Rollen::darf($user, 'inhaber')
+        );
         echo '</div>' . "\n";
     }
 
@@ -1072,27 +1067,23 @@ function site_seite_rendern(
     // Sehen ab Betrachter, Aendern ab Administrator am Standort ($user traegt
     // hier schon die Rolle an diesem Standort). Die API prueft beides erneut.
     echo '<div class="fm-tabpanel' . ($tab === 'alarme' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="alarme">' . "\n";
-    if (!$alarmeErlaubt) {
-        echo FM\Ui\Layout::funktionHinweise(false, true, 'betrachter', 'lizenz.nur_silver');
-    } else {
-        require_once __DIR__ . '/../lib/Ui/AlarmReiter.php';
-        // Stummschalten (Spec 7.2) gilt fuer alle Regeln des Standorts und
-        // steht deshalb hier (Fassung B des Reiters Auftraege): der Zustand
-        // fuer jeden sichtbar, der Button ab Administrator.
-        $stummBis = isset($daten['stumm_bis']) && (int)$daten['stumm_bis'] > $now ? (int)$daten['stumm_bis'] : 0;
-        $darfStumm = FM\Rollen::darf($user, 'administrator');
-        $stummWerkzeug = ($stummBis > 0
-                ? '<span class="fm-stumm-chip">' . FM\Ui\Auftraege::iconStumm()
-                    . '<span>' . FM\Lang::t('alarm.stumm_bis', FM\Ui\Layout::zeit($stummBis)) . '</span></span>'
-                : '')
-            . ($darfStumm
-                ? '<button type="button" class="fm-btn fm-btn-sekundaer" data-modal-oeffnen="fm-stumm-modal">'
-                    . FM\Ui\Auftraege::iconStumm() . '<span>' . FM\Ui\Layout::esc(FM\Lang::t('alarm.stumm_knopf')) . '</span></button>'
-                : '');
-        echo FM\Ui\AlarmReiter::rendern((string)$site['id'], null, $csrf, FM\Rollen::darf($user, 'administrator'), $stummWerkzeug);
-        if ($darfStumm) {
-            echo site_stumm_popup($site['id'], $csrf, $stummBis);
-        }
+    require_once __DIR__ . '/../lib/Ui/AlarmReiter.php';
+    // Stummschalten (Spec 7.2) gilt fuer alle Regeln des Standorts und
+    // steht deshalb hier (Fassung B des Reiters Auftraege): der Zustand
+    // fuer jeden sichtbar, der Button ab Administrator.
+    $stummBis = isset($daten['stumm_bis']) && (int)$daten['stumm_bis'] > $now ? (int)$daten['stumm_bis'] : 0;
+    $darfStumm = FM\Rollen::darf($user, 'administrator');
+    $stummWerkzeug = ($stummBis > 0
+            ? '<span class="fm-stumm-chip">' . FM\Ui\Auftraege::iconStumm()
+                . '<span>' . FM\Lang::t('alarm.stumm_bis', FM\Ui\Layout::zeit($stummBis)) . '</span></span>'
+            : '')
+        . ($darfStumm
+            ? '<button type="button" class="fm-btn fm-btn-sekundaer" data-modal-oeffnen="fm-stumm-modal">'
+                . FM\Ui\Auftraege::iconStumm() . '<span>' . FM\Ui\Layout::esc(FM\Lang::t('alarm.stumm_knopf')) . '</span></button>'
+            : '');
+    echo FM\Ui\AlarmReiter::rendern((string)$site['id'], null, $csrf, FM\Rollen::darf($user, 'administrator'), $stummWerkzeug);
+    if ($darfStumm) {
+        echo site_stumm_popup($site['id'], $csrf, $stummBis);
     }
     echo '</div>' . "\n";
 
@@ -1119,41 +1110,27 @@ function site_seite_rendern(
     // 2026-10-31). VOR den Reitern, weil freigabe.js das Popup beim Laden
     // sucht und vor schema-liste.js stehen muss.
     $freigabeModalDa = false;
-    if (FM\Rollen::darf($user, 'administrator') && ($dashboardsErlaubt || $schemaErlaubt)) {
+    if (FM\Rollen::darf($user, 'administrator')) {
         require_once __DIR__ . '/../lib/Ui/FreigabeModal.php';
         echo FM\Ui\FreigabeModal::html($csrf);
         echo '<script src="assets/freigabe.js?v=' . FM\Ui\Layout::assetVersion('freigabe.js') . '"></script>' . "\n";
         $freigabeModalDa = true;
     }
     echo '<div class="fm-tabpanel' . ($tab === 'dashboards' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="dashboards">' . "\n";
-    if (!$dashboardsErlaubt) {
-        echo FM\Ui\Layout::funktionHinweise(false, true, 'betrachter', 'lizenz.nur_silver');
-    } else {
-        require_once __DIR__ . '/../lib/Ui/DashboardListe.php';
-        echo FM\Ui\DashboardListe::rendern((string)$site['id'], null, $csrf, FM\Rollen::darf($user, 'administrator'), !$freigabeModalDa);
-        $freigabeModalDa = $freigabeModalDa || FM\Rollen::darf($user, 'administrator');
-    }
+    require_once __DIR__ . '/../lib/Ui/DashboardListe.php';
+    echo FM\Ui\DashboardListe::rendern((string)$site['id'], null, $csrf, FM\Rollen::darf($user, 'administrator'), !$freigabeModalDa);
+    $freigabeModalDa = $freigabeModalDa || FM\Rollen::darf($user, 'administrator');
     echo '</div>' . "\n";
 
     // ---------------- Systemschema ----------------------------------------
     //
     // Sehen ab Betrachter, Anlegen/Aendern ab Administrator - dieselbe
-    // Aufteilung wie bei den Dashboards. Ohne Lizenz steht nur der Hinweis,
-    // der Reiter bleibt sichtbar.
-    //
-    // Der Hinweis ist lizenz.nicht_freigeschaltet und NICHT lizenz.nur_gold
-    // oder lizenz.nur_silver: Die Funktion "schema" gilt fuer alle vier
-    // Stufen, der Hinweis erscheint also nur bei einer alten oder
-    // unsignierten Matrix - und dann waere "nur fuer Gold" schlicht falsch.
+    // Aufteilung wie bei den Dashboards.
     echo '<div class="fm-tabpanel' . ($tab === 'systemschema' ? ' fm-tabpanel-active' : '')
         . '" data-tabpanel="systemschema">' . "\n";
-    if (!$schemaErlaubt) {
-        echo FM\Ui\Layout::funktionHinweise(false, true, 'betrachter', 'lizenz.nicht_freigeschaltet');
-    } else {
-        require_once __DIR__ . '/../lib/Ui/SchemaListe.php';
-        echo FM\Ui\SchemaListe::rendern((string)$site['id'], null, $csrf, FM\Rollen::darf($user, 'administrator'), !$freigabeModalDa);
-        $freigabeModalDa = $freigabeModalDa || FM\Rollen::darf($user, 'administrator');
-    }
+    require_once __DIR__ . '/../lib/Ui/SchemaListe.php';
+    echo FM\Ui\SchemaListe::rendern((string)$site['id'], null, $csrf, FM\Rollen::darf($user, 'administrator'), !$freigabeModalDa);
+    $freigabeModalDa = $freigabeModalDa || FM\Rollen::darf($user, 'administrator');
     echo '</div>' . "\n";
 
     // ---------------- Backups (Nutzerwunsch 2026-09-07) -------------------
@@ -1195,7 +1172,7 @@ function site_seite_rendern(
     // ---------------- Passwort Tresor (Standort-Tresor) ---------------------
     if (isset($reiter['tresor']) && !($tresorSichtbar && FM\Rollen::darf($user, 'betrachter_backup'))) {
         echo '<div class="fm-tabpanel' . ($tab === 'tresor' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="tresor">'
-            . FM\Ui\Layout::funktionHinweise($tresorSichtbar, FM\Rollen::darf($user, 'betrachter_backup'), 'betrachter_backup')
+            . FM\Ui\Layout::funktionHinweise(FM\Rollen::darf($user, 'betrachter_backup'), 'betrachter_backup')
             . '</div>' . "\n";
     } elseif (isset($reiter['tresor'])) {
         FM\Ui\VaultPanel::rendern($site, $user, $csrf, $tab === 'tresor');
@@ -1459,11 +1436,9 @@ function site_seite_rendern(
     }
 
     // ---- Alarmmanagement: Standortvorgaben fuer Mindestdauer/Erinnerung ----
-    if ($alarmeErlaubt) {
-        require_once __DIR__ . '/../lib/Ui/AlarmReiter.php';
-        echo FM\Ui\AlarmReiter::vorgabenBlock((string)$site['id'], $csrf, FM\Rollen::darf($user, 'administrator'),
-            isset($daten['alarm_vorgaben']) ? $daten['alarm_vorgaben'] : array('dauer_s' => 300, 'erinnern_s' => 0));
-    }
+    require_once __DIR__ . '/../lib/Ui/AlarmReiter.php';
+    echo FM\Ui\AlarmReiter::vorgabenBlock((string)$site['id'], $csrf, FM\Rollen::darf($user, 'administrator'),
+        isset($daten['alarm_vorgaben']) ? $daten['alarm_vorgaben'] : array('dauer_s' => 300, 'erinnern_s' => 0));
 
     // ---- Miniserver Backups: Zeitplan + Aufbewahrung ----
     // "Backup aktivieren" ist seit 2026-09-06 ERSATZLOS entfallen
@@ -1674,10 +1649,7 @@ if (!defined('FM_UI_TESTMODUS')) {
 
     // Session zuerst - bevor irgendetwas gelesen wird.
     $session = FM\Ui\Layout::requireSession($pdo);
-    // Lizenzstufe einmal je Seite statt je Abfrage (je ein SELECT und
-    // Cert::decode, Serveroptimierung M17).
-    $stufeSeite = FM\Lizenz::stufeDesPartners($pdo);
-    $user    = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$session['user_id']), $pdo, $stufeSeite);
+    $user    = FM\Rollen::klammereNutzer(FM\Auth::userById($pdo, (int)$session['user_id']), $pdo);
 
     $siteId = isset($_GET['id']) ? (string)$_GET['id'] : '';
     $tab    = isset($_GET['tab']) ? (string)$_GET['tab'] : 'live';
@@ -1737,7 +1709,7 @@ if (!defined('FM_UI_TESTMODUS')) {
     $userAmStandort['rolle'] = FM\Rollen::rolleAmStandort($user, $siteId, $pdo);
 
     // Passwort Tresor im neuen Tab: nackte Seite ohne Kopf und Menue.
-    $tresorSichtbar = FM\Ui\VaultApi::reiterSichtbar($pdo, $user, $siteId, $stufeSeite);
+    $tresorSichtbar = FM\Ui\VaultApi::reiterSichtbar($pdo, $user, $siteId);
     if ($tab === 'tresor' && $tresorSichtbar && isset($_GET['fenster']) && $_GET['fenster'] === '1') {
         site_tresor_fenster_rendern(
             $daten, $userAmStandort, $csrf, FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg)
@@ -1764,7 +1736,7 @@ if (!defined('FM_UI_TESTMODUS')) {
     site_seite_rendern(
         $daten, $tab, $msg, $csrf, $userAmStandort, $now, $msgAnzahl, $flash['konto'],
         FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg), $cfg,
-        FM\Lizenz::hat($stufeSeite, 'tresor'),
+        true,
         true,
         true,
         FM\Ui\ElementBanner::html($pdo, $cfg, $user, $csrf),

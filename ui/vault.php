@@ -1,6 +1,6 @@
 <?php
 // Endpunkt des Standort-Tresors: duenne HTTP-Verkabelung um
-// FM\Ui\VaultApi::entscheiden(). Die gesamte Rechte-, Lizenz- und
+// FM\Ui\VaultApi::entscheiden(). Die gesamte Rechte- und
 // Audit-Logik steht dort; hier nur Sitzung laden, CSRF pruefen, JSON lesen,
 // Status zuordnen, JSON senden.
 //
@@ -47,8 +47,7 @@ if (!defined('FM_VAULT_TESTMODUS')) {
         ? new FM\BackupStore($cfg['storage_dir']) : null;
     $erg = FM\Ui\VaultApi::entscheiden(
         $pdo, $chk, $wer, $req['site'], $req['aktion'],
-        isset($req['daten']) ? $req['daten'] : array(), $now,
-        null, null, null, $ablage
+        isset($req['daten']) ? $req['daten'] : array(), $now, $ablage
     );
 
     // unbekannt und berechtigung sind nach aussen nicht zu unterscheiden (404).
@@ -62,9 +61,6 @@ if (!defined('FM_VAULT_TESTMODUS')) {
             case 'berechtigung':
                 $status = 404;
                 $erg['code'] = 'unbekannt';
-                break;
-            case 'lizenz':
-                $status = 403;
                 break;
             case 'konflikt':
                 $status = 409;

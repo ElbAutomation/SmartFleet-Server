@@ -23,16 +23,14 @@ final class FreigabeModal
         // ChartsView::html()/charts-view.js. Ein frueherer Versuch rief im
         // Browser window.FMLang.t() auf; dieses Objekt gibt es im ganzen
         // Projekt nicht, der Fallback griff daher IMMER und der Nutzer sah
-        // den rohen Fehlercode ("lizenz", "csrf", "unbekannt") statt eines
+        // den rohen Fehlercode ("sitzung", "csrf", "unbekannt") statt eines
         // Satzes - und die uebersetzten Schluessel waren tote Zeilen in
         // de.ini/en.ini.
         $texte = array();
-        foreach (array('lizenz', 'sitzung', 'csrf', 'methode', 'antwort',
+        foreach (array('sitzung', 'csrf', 'methode', 'antwort',
                        'ungueltig', 'berechtigung', 'unbekannt') as $k) {
             $texte[$k] = \FM\Lang::t('freigabe.fehler_' . $k);
         }
-        // Hinweis oben im Popup, wenn die Stufe keine Freigabelinks hat.
-        $texte['nur_silver'] = \FM\Lang::t('lizenz.nur_silver');
         $json = json_encode($texte, JSON_UNESCAPED_UNICODE);
 
         $html = '<div class="fm-modal-overlay" id="fm-freigabe-modal" hidden'

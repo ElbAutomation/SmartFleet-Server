@@ -670,15 +670,12 @@ function settings_standort_code_erneuern(
  * Rollen pro Standort (2026-09-18): der Schreibteil aus settings_nutzer_
  * bearbeiten() ausgelagert, damit settings_nutzer_anlegen() ihn ohne
  * Kopie mitbenutzen kann - Nutzerwunsch: das Anlegen-Formular bietet
- * dieselben Rollen-Felder wie das Bearbeiten-Popup. 'pro_standort' gilt
- * nur, wenn die Lizenzstufe das Merkmal 'rollen' hat - fail-closed wie
- * ueberall bei FM\Lizenz, ein Formular-POST mit manipuliertem Feldwert
- * darf den Modus nicht gegen die Lizenz erzwingen.
+ * dieselben Rollen-Felder wie das Bearbeiten-Popup.
  */
 function settings_standort_rollen_speichern(PDO $pdo, int $userId, string $rolleModus, array $standortRollen): void
 {
     $modusNeu = 'global';
-    if ($rolleModus === 'pro_standort' && FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), FM\Rollen::LIZENZ_FEATURE)) {
+    if ($rolleModus === 'pro_standort') {
         $modusNeu = 'pro_standort';
     }
     $pdo->prepare('UPDATE fm_puser SET rolle_modus = ? WHERE id = ?')->execute(array($modusNeu, $userId));
@@ -3768,21 +3765,13 @@ function settings_reiter_nutzer(
 {
     echo '<div class="fm-tabpanel' . ($tab === 'nutzer' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="nutzer">' . "\n";
 
-    // Das volle Rechtemanagement (Betrachter/Betrachter Plus
-    // als eigene Stufen) ist eine Gold-Funktion (FM\Rollen::LIZENZ_FEATURE) -
-    // die Stufe kommt aus fm_partner.ca_cert, wie im Reiter "Lizenz" weiter
-    // unten. Fehlt sie oder laesst sie sich nicht lesen, bleibt $tier leer -
-    // Rollen::verfuegbareRollen('') liefert dann bewusst nur die zwei Rollen
-    // (fail-closed wie ueberall bei FM\Lizenz).
-    $tierCert = settings_partner_ca_payload($partner);
-    $tier = ($tierCert !== null && isset($tierCert['tier'])) ? (string)$tierCert['tier'] : '';
     // Rollen::verfuegbareRollen()/labels() liefern feste deutsche Anzeigetexte
     // (Anzeigename-Konstanten in Rollen.php) - fuer die Auswahl/Schluessel
     // massgeblich, fuer die ANZEIGE aber durch die uebersetzten rolle.*-
     // Schluessel ersetzt, dasselbe Muster wie Layout::head()s Rollenabzeichen
     // (Fund 2026-09-17: die Rollennamen im Nutzer-Tab blieben bisher immer
     // Deutsch, auch mit Sprache=Englisch).
-    $rollenAuswahl = FM\Rollen::verfuegbareRollen($tier);
+    $rollenAuswahl = FM\Rollen::verfuegbareRollen();
     foreach ($rollenAuswahl as $rWertUebers => $rLabelRoh) {
         $rollenAuswahl[$rWertUebers] = FM\Lang::t('rolle.' . $rWertUebers);
     }
@@ -3810,17 +3799,10 @@ function settings_reiter_nutzer(
     if (!$istInhaber) {
         echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.berechtigung')) . '</p>' . "\n";
     } else {
-    // Ohne Lizenzfunktion 'rollen' (Free, Silver) die blaue Lizenzbox wie
-    // bei Tresor und Dokumentation (Lizenztest 2026-10-19, Variante A);
-    // vorher stand der Hinweis nur im grauen Satz darunter.
-    if (count($rollenAuswahl) <= 2) {
-        echo FM\Ui\Layout::funktionHinweise(false, true, 'betrachter', 'einstellungen.nutzer.rollen_lizenz');
-    }
     // Werkzeugzeile wie bei "Neues Dashboard": Rollenhinweis links, der
     // Knopf rechts oeffnet das Popup "Neuer Nutzer".
     echo '<div class="fm-charts-werkzeug">' . "\n" . '<div class="fm-charts-werkzeug-links">' . "\n";
-    echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t(count($rollenAuswahl) > 2
-        ? 'einstellungen.nutzer.rollen_hinweis_vier' : 'einstellungen.nutzer.rollen_hinweis_zwei')) . '</p>' . "\n";
+    echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.rollen_hinweis_vier')) . '</p>' . "\n";
     echo '</div>' . "\n" . '<div class="fm-charts-werkzeug-rechts">' . "\n"
         . '<button type="button" class="fm-btn" data-modal-oeffnen="fm-nutzer-neu-modal">'
         . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.nutzer.neu_titel')) . '</button>' . "\n" . '</div>' . "\n" . '</div>' . "\n";
@@ -5131,10 +5113,7 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
     // Standort-Zuweisungen fuer das Bearbeiten-Popup werden deshalb HIER,
     // wo $pdo noch verfuegbar ist, je Nutzer vorab ermittelt und der Zeile
     // beigelegt, statt sie erst beim Rendern nachzuschlagen.
-    // Lizenzstufe einmal fuer die Anzeige, erst nach den Aktionen
-    // ('lizenz_aktivieren' rendert ohne Redirect weiter, M17).
-    $stufeSeite = FM\Lizenz::stufeDesPartners($pdo);
-    foreach (FM\Rollen::standorteVieler($nutzerListe, $pdo, $stufeSeite) as $k => $rollen) {
+    foreach (FM\Rollen::standorteVieler($nutzerListe, $pdo) as $k => $rollen) {
         $nutzerListe[$k]['_standort_rollen'] = $rollen;
     }
     // loadEffective() statt load(): bei gesperrter Konfiguration (config.php)
@@ -5213,11 +5192,11 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
         $offeneCodes, $mailGesperrt, $bearbeitenOffen, $flash['konto'],
         FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg),
         FM\SecurityConfig::locked($cfg), $aktivesZertifikat, $standorteListe,
-        FM\Ui\VaultApi::einrichtenSichtbar($pdo, $user, $stufeSeite),
+        FM\Ui\VaultApi::einrichtenSichtbar($pdo, $user),
         $chartsAnzeige,
         FM\Ui\ElementBanner::html($pdo, $cfg, $user, $csrf),
         $updatesAnzeige,
-        FM\Lizenz::hat($stufeSeite, 'tresor'),
+        true,
         $msg === 'versand' ? $flash['name'] : ''
     );
     exit;

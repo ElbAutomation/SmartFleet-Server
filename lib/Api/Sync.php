@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace FM\Api;
 
 require_once __DIR__ . '/../Meta.php';
-require_once __DIR__ . '/../Lizenz.php';
 require_once __DIR__ . '/../AlarmPruefung.php';
 require_once __DIR__ . '/../AlarmLauf.php';
 require_once __DIR__ . '/../AlarmVersand.php';
@@ -49,7 +48,6 @@ use FM\Ed;
 use FM\ElementAnalyse;
 use FM\ElementkatalogUpdate;
 use FM\Events;
-use FM\Lizenz;
 use FM\LoxoneFirmware;
 use FM\Meta;
 use FM\UpdatePlaner;
@@ -79,9 +77,6 @@ final class Sync
 {
     /** Hoechstens so viele Auftraege je Poll - haelt die Antwort klein. */
     const JOB_LIMIT = 20;
-
-    /** Testhaken: Lizenzfunktion 'tresor' vorgeben (null = Lizenz des Partners). */
-    public static $tresorVoll = null;
 
     /** Nonces aelter als das koennen weg: das Zeitfenster ist laengst zu. */
     const NONCE_TTL = 900;
@@ -222,15 +217,6 @@ final class Sync
         // Migration laeuft nur beim Oeffnen der Einstellungen). Nur die
         // Datensaetze, die Metrics::ingest vollstaendig verarbeitet hat -
         // sonst zaehlte ein gekuerzter, wiederholter Stapel doppelt.
-        // Lizenzstufe einmal je Sync statt bei jeder Verwendung neu (je ein
-        // SELECT auf fm_partner plus Cert::decode, bis 1.6.3 sechsmal hier).
-        // Ein Fehler beim Lesen heisst '' - fail-closed wie in
-        // Lizenz::stufeDesPartners() selbst. Serveroptimierung M3.
-        try {
-            $stufe = Lizenz::stufeDesPartners($pdo);
-        } catch (\Throwable $e) {
-            $stufe = '';
-        }
         $chartAuswahl = null;
         $chartAnforderungen = null;
         try {
@@ -260,13 +246,7 @@ final class Sync
         $vaultOk = array();
         $vaultWiderruf = false;
         $vaultInfo = null;
-        $tresorVoll = false;
         try {
-            // Ohne Lizenzfunktion 'tresor' verschluesselt der Tresor nur die
-            // Projektdateien: keine Passwoerter annehmen und dem Gateway den
-            // Tresor nicht nennen - ohne seinen Schluessel versiegelt es
-            // nichts. Ein Widerruf (Eintraege loeschen) gilt weiter.
-            $tresorVoll = self::$tresorVoll !== null ? (bool)self::$tresorVoll : Lizenz::hat($stufe, 'tresor');
             if (!empty($in['vault_widerruf'])) {
                 // Ein Geraet allein: alles wie bisher. Mehrere Geraete: nur die
                 // Eintraege dieses Geraets (sein Tunnel, seine Miniserver).
@@ -281,17 +261,12 @@ final class Sync
                     Vault::eintraegeLoeschenFuer($pdo, $siteId, $schl);
                 }
                 $vaultWiderruf = true;
-            } elseif ($tresorVoll && isset($in['vault']) && is_array($in['vault'])) {
+            } elseif (isset($in['vault']) && is_array($in['vault'])) {
                 $vaultOk = Vault::annehmen($pdo, $siteId, $in['vault'], 'agent', $now);
             }
-            // Backups mit dem Passwort Tresor (Spec 2026-10-21-backup-tresor,
-            // 4.3): ein Gateway, das Backups versiegelt (backup_siegel),
-            // braucht den oeffentlichen Teil in jeder Stufe. Ohne 'tresor'
-            // sagt vault_eintraege = 0, dass es keine Passwoerter schicken soll.
-            $siegelt = !empty($in['backup_siegel']);
-            // fm_vault einmal fuer beides (Serveroptimierung M9).
+            // fm_vault einmal fuer Tresor und Meldungen (Serveroptimierung M9).
             $tresorZeile = Vault::fuerSync($pdo, $siteId);
-            $vaultInfo = ($tresorVoll || $siegelt) && $tresorZeile !== null ? $tresorZeile[0] : null;
+            $vaultInfo = $tresorZeile !== null ? $tresorZeile[0] : null;
             Vault::meldungenImSync($pdo, $siteId, $now, $tresorZeile === null ? null : $tresorZeile[1], true);
         } catch (\Throwable $e) {
             error_log('FM Sync: Tresor uebersprungen: ' . $e->getMessage());
@@ -557,9 +532,9 @@ final class Sync
             //
             // alarmlaufErlaubt() ist der Riegel gegen Gleichzeitigkeit - erst
             // wenn er zustimmt, wird die ganze Flotte bewertet. Er laeuft
-            // unabhaengig von der Lizenz: die Standortpruefungen (Backup,
-            // Platte, Zertifikat) fuellen den Systemstatus fuer alle. Nur die
-            // Regeln und ihre Mails haengen an "alarme". EINE Mail je
+            // fuer alle Standorte: die Standortpruefungen (Backup, Platte,
+            // Zertifikat) fuellen den Systemstatus, dazu die Regeln und
+            // ihre Mails. EINE Mail je
             // Empfaenger und Lauf, nicht je Standort (AlarmVersand).
             $alarmRest = $pollStart + self::SYNC_FRIST - microtime(true);
             if ($alarmRest >= self::ALARM_MIN_REST && self::alarmlaufErlaubt($pdo, $now)) {
@@ -643,7 +618,7 @@ final class Sync
 
         // Analyse unbekannter Bausteintypen (Spec 2026-09-21-elementdatei,
         // Abschnitt 5). Drei Dinge in EINEM fail-open-Zweig, weil sie
-        // dieselbe Voraussetzung haben (Lizenz 'charts') und keines davon
+        // dieselbe Voraussetzung haben (die Charts) und keines davon
         // den Poll scheitern lassen darf: Die Telemetrie ist laengst
         // angenommen, ein Fehler hier duerfte 'records' nicht verhindern -
         // sonst schickte der Agent denselben Stapel erneut, und
@@ -759,7 +734,7 @@ final class Sync
         if ($chartAnforderungen !== null) {
             $antwort['chart_anforderungen'] = $chartAnforderungen;
         }
-        // Fehlendes Feld heisst "unveraendert" (keine Lizenz, oder der Zweig
+        // Fehlendes Feld heisst "unveraendert" (der Zweig
         // ist ausgefallen), die leere Liste heisst "nichts zu tun" - wie bei
         // charts_auswahl.
         if ($elementPruefung !== null) {
@@ -771,10 +746,7 @@ final class Sync
         if (!empty($in['backup_siegel'])) {
             $antwort['backup_siegel'] = 1;
         }
-        if ($vaultInfo !== null && !$tresorVoll) {
-            $antwort['vault'] = $vaultInfo;
-            $antwort['vault_eintraege'] = 0;
-        } elseif ($vaultInfo !== null) {
+        if ($vaultInfo !== null) {
             $antwort['vault'] = $vaultInfo;
             // Anzeigenamen der Miniserver (die in der WebUI stehen, auch benutzerdefinierte):
             // der Agent traegt sie beim Uebertragen in die automatischen Tresoreintraege ein.

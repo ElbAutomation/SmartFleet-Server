@@ -1152,7 +1152,7 @@ final class Dokumentation
     public static function rendern(?array $projekt, ?array $modell, string $partnerName, string $siteId, int $msno, ?array $fehler = null,
         array $ablage = array()): void
     {
-        $ablage = array_merge(array('zustand' => 'altbestand', 'siegel' => '', 'lizenz' => true, 'aktiv' => false,
+        $ablage = array_merge(array('zustand' => 'altbestand', 'siegel' => '', 'aktiv' => false,
                                     'inhaber' => false, 'ort' => '', 'geraet' => ''), $ablage);
         // Projektdatei nicht lesbar (Projektmodell::ausDatei()): Fehlerbox mit
         // allen Angaben zur Behebung, keine Download-Buttons - keiner davon
@@ -1174,9 +1174,7 @@ final class Dokumentation
             // Volle Dokumentation nur aus der gespeicherten Datei, bei
             // verschluesselter mit Masterpasswort (Spec 2026-10-20, 9.2).
             if ($zustand === 'keine') {
-                if (!$ablage['lizenz']) {
-                    $text = Layout::esc(\FM\Lang::t('ms.dokumentation_tresor_lizenz'));
-                } elseif ($ablage['aktiv']) {
+                if ($ablage['aktiv']) {
                     $text = Layout::esc(\FM\Lang::t('ms.dokumentation_tresor_neu'));
                 } else {
                     $text = Layout::esc(\FM\Lang::t('ms.dokumentation_ohne_ablage'))

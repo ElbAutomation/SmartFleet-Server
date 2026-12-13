@@ -152,11 +152,6 @@ if (!defined('FM_DOKUMENTATION_TESTMODUS')) {
         exit;
     }
 
-    if (!FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'dokumentation')) {
-        http_response_code(403);
-        exit;
-    }
-
     // Versiegelte Projektdatei: POST mit CSRF und dem freigegebenen
     // Dateischluessel k (nie in der URL); Altbestand weiter per GET.
     $post = isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST';

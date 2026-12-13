@@ -179,11 +179,6 @@ function projekt_download_entscheiden(PDO $pdo, FM\BackupStore $bs, array $chk, 
 if (!defined('FM_PROJEKT_DOWNLOAD_TESTMODUS')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
-    require_once __DIR__ . '/../lib/Lizenz.php';
-    if (!FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'projekt')) {
-        http_response_code(403);
-        exit;
-    }
 
     $sid = FM\Ui\Layout::sid();
     $now = time();

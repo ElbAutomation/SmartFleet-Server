@@ -40,28 +40,13 @@ final class ProjektAblage
     /** Ab diesem Alter gilt ein liegengebliebener Bau-Marker als Abbruch (Zeitgrenze 30 s mit Reserve). */
     const VORSCHAU_LAUF_MAX = 120;
 
-    /** @var string|null Test-Haken: Lizenzstufe statt der des Partners. */
-    public static $stufe = null;
-    /** @var string|null Test-Haken: Matrixdatei. */
-    public static $matrixPfad = null;
-    /** @var string|null Test-Haken: Signer der Matrix. */
-    public static $signerPub = null;
-
     // ---- Tresor --------------------------------------------------------------
 
-    /** Lizenz 'tresor' oder 'projekt', Tresor am Standort mit gueltiger Signatur, Versiegeln moeglich. */
+    /** Tresor am Standort mit gueltiger Signatur, Versiegeln moeglich. */
     public static function tresorAktiv(PDO $pdo, string $siteId): bool
     {
-        require_once __DIR__ . '/Lizenz.php';
         require_once __DIR__ . '/Ed.php';
         require_once __DIR__ . '/Vault.php';
-        $tier = self::$stufe !== null ? self::$stufe : Lizenz::stufeDesPartners($pdo);
-        $pfad = self::$matrixPfad !== null ? self::$matrixPfad : Lizenz::STANDARD_PFAD;
-        // Funktion 'projekt' genuegt: ohne 'tresor' laesst sich der Tresor
-        // nur fuer die Verschluesselung der Projektdateien einrichten.
-        if (!Lizenz::hat($tier, 'tresor', $pfad, self::$signerPub) && !Lizenz::hat($tier, 'projekt', $pfad, self::$signerPub)) {
-            return false;
-        }
         return Vault::oeffentlichGeprueft($pdo, $siteId) !== null && Siegel::verfuegbar();
     }
 

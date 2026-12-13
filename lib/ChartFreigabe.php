@@ -5,7 +5,6 @@ namespace FM;
 
 use PDO;
 
-require_once __DIR__ . '/Lizenz.php';
 
 /**
  * Ein Zufalls-Link je Chart (chart.php-Wert oder systemchart.php-Systemkennzahl),
@@ -82,19 +81,6 @@ final class ChartFreigabe
         'wert' => self::TYP_CHART, 'system' => self::TYP_CHART,
         'dash' => self::TYP_DASH, 'schema' => self::TYP_SCHEMA,
     );
-
-    /** Matrix-Merkmal fuer Freigabelinks (seit 2026-10-01 ab Silver). */
-    const LIZENZ_FEATURE = 'freigaben';
-
-    /**
-     * Darf diese Stufe Freigabelinks anlegen, aendern und ausliefern?
-     * Loeschen bleibt immer erlaubt - ein Link aus der Zeit vor einer
-     * Rueckstufung soll sich entfernen lassen.
-     */
-    public static function erlaubt(string $tier, string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null): bool
-    {
-        return Lizenz::hat($tier, self::LIZENZ_FEATURE, $pfad, $signer);
-    }
 
     /**
      * Kanonischer Ziel-Schluessel innerhalb (site_id, msno, art).

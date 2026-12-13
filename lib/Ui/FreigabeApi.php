@@ -1,6 +1,6 @@
 <?php
 // Entscheidungslogik des reiteruebergreifenden Freigabe-Popups: Rechte-,
-// Lizenz- und Audit-Pruefung, dieselbe Struktur wie FM\Ui\ChartsViewApi.
+// und Audit-Pruefung, dieselbe Struktur wie FM\Ui\ChartsViewApi.
 // ui/freigabe.php ist nur die duenne HTTP-Verkabelung.
 declare(strict_types=1);
 
@@ -11,7 +11,6 @@ use FM\Chart;
 use FM\ChartFreigabe;
 use FM\Dashboard;
 use FM\Schema;
-use FM\Lizenz;
 use FM\Rollen;
 use FM\Store;
 use PDO;
@@ -30,7 +29,7 @@ final class FreigabeApi
 
     public static function entscheiden(
         PDO $pdo, array $chk, array $wer, string $siteId, string $aktion, array $daten, int $now,
-        ?string $stufe = null, ?string $matrixPfad = null, ?string $signerPub32 = null, array $cfg = array()
+        array $cfg = array()
     ): array {
         $fehl = function (string $code): array { return array('ok' => false, 'code' => $code, 'data' => array()); };
 
@@ -142,25 +141,13 @@ final class FreigabeApi
             }
         }
 
-        // Freigabelinks selbst sind eine Lizenzfunktion (ab Silver). Lesen
-        // meldet sie dem Popup, damit es gesperrt aufgeht; Loeschen bleibt
-        // erlaubt, Speichern nicht.
-        $tierF = $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo);
-        $freigabenErlaubt = ChartFreigabe::erlaubt(
-            $tierF, $matrixPfad !== null ? $matrixPfad : Lizenz::STANDARD_PFAD, $signerPub32
-        );
-
         switch ($aktion) {
             case 'lesen':
                 $zeile = ChartFreigabe::finden($pdo, $siteId, $msno, $art, $ziel);
                 return array('ok' => true, 'code' => '', 'data' => array(
                     'zeile' => $zeile, 'link' => $zeile !== null ? self::link($cfg, $zeile['token']) : null,
-                    'erlaubt' => $freigabenErlaubt,
                 ));
             case 'speichern':
-                if (!$freigabenErlaubt) {
-                    return $fehl('lizenz');
-                }
                 if (!isset($daten['login_pflicht'], $daten['stufe']) || !is_bool($daten['login_pflicht'])
                     || !is_string($daten['stufe']) || !in_array($daten['stufe'], ChartFreigabe::STUFEN, true)) {
                     return $fehl('ungueltig');

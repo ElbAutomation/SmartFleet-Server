@@ -28,7 +28,6 @@ require_once __DIR__ . '/Chart.php';
 require_once __DIR__ . '/Store.php';
 require_once __DIR__ . '/Events.php';
 require_once __DIR__ . '/Lang.php';
-require_once __DIR__ . '/Lizenz.php';
 require_once __DIR__ . '/MailConfig.php';
 require_once __DIR__ . '/Mailer.php';
 require_once __DIR__ . '/Rollen.php';
@@ -74,7 +73,7 @@ final class AlarmVersand
      * Eindeutige, kleingeschriebene Adressen einer Regel, sortiert.
      * Rolle: GENAU diese Rolle am Standort (nicht "und hoeher").
      */
-    public static function adressen(PDO $pdo, array $regel, string $tier, ?array $nutzer = null): array
+    public static function adressen(PDO $pdo, array $regel, ?array $nutzer = null): array
     {
         $nutzer = $nutzer !== null ? $nutzer : self::aktiveNutzer($pdo);
         $siteId = (string)$regel['site_id'];
@@ -94,7 +93,6 @@ final class AlarmVersand
                 if ($e['art'] === 'nutzer' && (string)$u['id'] === (string)$e['wert']) {
                     $aus[mb_strtolower((string)$u['email'], 'UTF-8')] = true;
                 } elseif ($e['art'] === 'rolle') {
-                    $u['rolle'] = Rollen::rolleFuerStufe((string)$u['rolle'], $tier);
                     if (Rollen::rolleAmStandort($u, $siteId, $pdo) === $e['wert']) {
                         $aus[mb_strtolower((string)$u['email'], 'UTF-8')] = true;
                     }
@@ -116,7 +114,7 @@ final class AlarmVersand
      * @return array{mails:int, fehler:int}
      */
     public static function senden(PDO $pdo, array $ereignisse, array $cfg, int $now, ?callable $sender = null,
-        ?string $tier = null, ?float $budgetS = null): array
+        ?float $budgetS = null): array
     {
         $start = microtime(true);
         $budgetS = $budgetS !== null ? $budgetS : self::BUDGET_S;
@@ -137,14 +135,13 @@ final class AlarmVersand
             return $ergebnis;
         }
 
-        $tier = $tier !== null ? $tier : Lizenz::stufeDesPartners($pdo);
         $nutzer = self::aktiveNutzer($pdo);
         $jeAdresse = array();
         $adressCache = array();
         foreach ($laut as $e) {
             $rid = (int)$e['regel']['id'];
             if (!isset($adressCache[$rid])) {
-                $adressCache[$rid] = self::adressen($pdo, $e['regel'], $tier, $nutzer);
+                $adressCache[$rid] = self::adressen($pdo, $e['regel'], $nutzer);
             }
             foreach ($adressCache[$rid] as $a) {
                 $jeAdresse[$a][] = $e;

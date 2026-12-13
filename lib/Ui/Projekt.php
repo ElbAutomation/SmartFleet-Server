@@ -23,9 +23,9 @@ final class Projekt
      * eingerichtet, Siegel moeglich), lizenz (Lizenzfunktion tresor), ort
      * und geraet (Untertitel des Masterpasswort-Popups).
      *
-     * @var array{aktiv:bool, lizenz:bool, ort:string, geraet:string}
+     * @var array{aktiv:bool, ort:string, geraet:string}
      */
-    private static $tresor = array('aktiv' => false, 'lizenz' => true, 'ort' => '', 'geraet' => '');
+    private static $tresor = array('aktiv' => false, 'ort' => '', 'geraet' => '');
 
     /** Redirect-Codes von ui/projekt-custom.php/ui/projekt-custom-checkout.php - dieselbe Form wie FM\Ui\Meldungen::banner(). */
     public static function bannerCustom(string $code): array
@@ -65,7 +65,7 @@ final class Projekt
         ?array $projekt, string $siteId, int $msno, array $custom, string $rolle, string $csrf, int $eigeneNutzerId = 0, bool $eigeneErlaubt = true,
         array $tresor = array()
     ): void {
-        self::$tresor = array_merge(array('aktiv' => false, 'lizenz' => true, 'ort' => '', 'geraet' => ''), $tresor);
+        self::$tresor = array_merge(array('aktiv' => false, 'ort' => '', 'geraet' => ''), $tresor);
         echo '<h3 class="fm-projekt-abschnitt">' . Layout::esc(\FM\Lang::t('ms.projekt_ueberschrift')) . '</h3>' . "\n";
         echo '<p class="fm-form-help">' . Layout::esc(\FM\Lang::t('ms.projekt_hinweis')) . '</p>' . "\n";
 
@@ -81,9 +81,6 @@ final class Projekt
         if ($istAdmin) {
             if ($eigeneErlaubt) {
                 self::customTabelleRendern($custom, $siteId, $msno, $istInhaber, $csrf, $eigeneNutzerId);
-            } else {
-                echo '<h3 class="fm-projekt-abschnitt">' . Layout::esc(\FM\Lang::t('ms.projekt_custom_ueberschrift')) . '</h3>' . "\n";
-                echo Layout::funktionHinweise(false, true, 'administrator');
             }
         }
     }
@@ -121,9 +118,7 @@ final class Projekt
         // Buttons entfallen. Version, Groesse und Firmware stehen trotzdem
         // da, sie kommen aus der Datenbank.
         if ($ablage === 'keine') {
-            if (!self::$tresor['lizenz']) {
-                $text = Layout::esc(\FM\Lang::t('ms.projekt_tresor_lizenz'));
-            } elseif (self::$tresor['aktiv']) {
+            if (self::$tresor['aktiv']) {
                 $text = Layout::esc(\FM\Lang::t('ms.projekt_tresor_neu'));
             } else {
                 $text = Layout::esc(\FM\Lang::t('ms.projekt_ohne_tresor')) . self::tresorVerweis($istInhaber);

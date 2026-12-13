@@ -12,7 +12,6 @@ use FM\AlarmRegel;
 use FM\AlarmVersand;
 use FM\Audit;
 use FM\Lang;
-use FM\Lizenz;
 use FM\Rollen;
 use FM\Store;
 use FM\Systemmetriken;
@@ -24,7 +23,6 @@ require_once __DIR__ . '/../AlarmVersand.php';
 require_once __DIR__ . '/../AlarmLauf.php';
 require_once __DIR__ . '/../Audit.php';
 require_once __DIR__ . '/../Lang.php';
-require_once __DIR__ . '/../Lizenz.php';
 require_once __DIR__ . '/../Rollen.php';
 require_once __DIR__ . '/../Store.php';
 require_once __DIR__ . '/../Systemmetriken.php';
@@ -64,7 +62,6 @@ final class AlarmApi
         if (!Rollen::darfAmStandort($wer, $siteId, self::MIN[$aktion], $pdo)) {
             return $fehl('berechtigung');
         }
-        $tier = Lizenz::stufeDesPartners($pdo);
 
         // Aktionen mit einer id holen die Regel EINMAL und pruefen, dass sie
         // zu DIESEM Standort gehoert.
@@ -116,10 +113,10 @@ final class AlarmApi
                 return $gut(array('regel' => $regel));
 
             case 'optionen':
-                return $gut(self::optionen($pdo, $site, $tier, $now));
+                return $gut(self::optionen($pdo, $site, $now));
 
             case 'speichern':
-                $p = AlarmRegel::pruefen($pdo, $siteId, $daten, $tier);
+                $p = AlarmRegel::pruefen($pdo, $siteId, $daten);
                 if (!$p['ok']) {
                     return $fehl($p['code']);
                 }
@@ -208,7 +205,7 @@ final class AlarmApi
     }
 
     /** Alles, was das Popup fuer seine Dropdowns braucht. */
-    private static function optionen(PDO $pdo, array $site, string $tier, int $now): array
+    private static function optionen(PDO $pdo, array $site, int $now): array
     {
         $siteId = (string)$site['id'];
         $namen = self::geraeteNamen($pdo, $site);
@@ -287,13 +284,13 @@ final class AlarmApi
         }
 
         $rollen = array();
-        foreach (Rollen::verfuegbareRollen($tier) as $k => $label) {
+        foreach (Rollen::verfuegbareRollen() as $k => $label) {
             $rollen[] = array('key' => $k, 'label' => $label);
         }
         // Nutzer und freie Adressen DIESES Standorts - fuer die Anzeige
         // gespeicherter Empfaenger und die Vorschlagsliste im Popup, die
         // damit ohne weitere Anfragen je Tastendruck auskommt.
-        $empf = self::vorschlaege($pdo, $siteId, $tier, '', 0);
+        $empf = self::vorschlaege($pdo, $siteId, '', 0);
         return array(
             'geraete' => $geraete, 'kennzahlen' => $kennzahlen, 'werte' => $werte, 'aktuell' => $aktuell,
             'rollen' => $rollen, 'nutzer' => $empf['nutzer'], 'adressen' => $empf['adressen'],
@@ -308,14 +305,14 @@ final class AlarmApi
      * Standort. Das Popup filtert sie selbst; $q und $max bleiben fuer eine
      * serverseitige Suche, falls die Listen einmal zu gross werden.
      */
-    private static function vorschlaege(PDO $pdo, string $siteId, string $tier, string $q, int $max = 0): array
+    private static function vorschlaege(PDO $pdo, string $siteId, string $q, int $max = 0): array
     {
         $q = mb_strtolower(trim($q), 'UTF-8');
         $passt = function (string $s) use ($q): bool {
             return $q === '' || mb_strpos(mb_strtolower($s, 'UTF-8'), $q, 0, 'UTF-8') !== false;
         };
         $rollen = array();
-        foreach (Rollen::verfuegbareRollen($tier) as $k => $label) {
+        foreach (Rollen::verfuegbareRollen() as $k => $label) {
             if ($passt($label)) {
                 $rollen[] = array('key' => $k, 'label' => $label);
             }

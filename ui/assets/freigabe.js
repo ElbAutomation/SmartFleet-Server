@@ -97,19 +97,6 @@
         anzeigeAbgleichen();
     }
 
-    // Ohne Lizenz (Freigabelinks ab Silver) geht das Popup gesperrt auf:
-    // Hinweis oben, Felder und Erstellen gesperrt. Loeschen eines alten
-    // Links bleibt moeglich.
-    function lizenzSperre(gesperrt) {
-        modal.querySelectorAll('[data-fr="form"] select, [data-pop-segment]').forEach(function (el) { el.disabled = gesperrt; });
-        feld('speichern').disabled = gesperrt;
-        if (gesperrt) {
-            window.FMPopup.meldung(feld('fehler'), T.nur_silver || '', 'info');
-        } else {
-            zoomVerfuegbarkeitAktualisieren();
-        }
-    }
-
     function oeffnen(kontext) {
         aktuellerKontext = kontext;
         feld('fehler').hidden = true;
@@ -121,7 +108,7 @@
             .then(function (res) {
                 if (!res.ok) { fehlerAnzeigen(res.code); return; }
                 zeileBefuellen(res.data.zeile, res.data.link);
-                lizenzSperre(res.data.erlaubt === false);
+                zoomVerfuegbarkeitAktualisieren();
             });
     }
 

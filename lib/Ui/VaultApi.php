@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace FM\Ui;
 
 use FM\Audit;
-use FM\Lizenz;
 use FM\Rollen;
 use FM\Store;
 use FM\Vault;
@@ -12,7 +11,7 @@ use PDO;
 
 /**
  * Entscheidungsfunktion fuer den Standort-Tresor: Sitzung, Standort, Rolle
- * (am Standort), Lizenz, Audit. Kein header()/exit - die Verkabelung liegt
+ * (am Standort), Audit. Kein header()/exit - die Verkabelung liegt
  * in ui/vault.php.
  *
  * Unterhalb von betrachter_backup ist die Antwort dieselbe wie bei einem
@@ -32,40 +31,17 @@ final class VaultApi
 
     /**
      * Ob der Reiter "Zugangsdaten" an diesem Standort erscheint: mindestens
-     * betrachter_backup am Standort UND Lizenzstufe mit Matrixschluessel
-     * 'tresor'. Reine Entscheidung ohne Ausgabe; dieselben optionalen
-     * Test-Parameter wie entscheiden(), damit ein Test eine eigene Matrix
-     * einspeisen kann, ohne dass der Produktivcode eine Hintertuer traegt.
+     * betrachter_backup am Standort. Reine Entscheidung ohne Ausgabe.
      */
-    public static function reiterSichtbar(
-        PDO $pdo, array $wer, string $siteId,
-        ?string $stufe = null, ?string $matrixPfad = null, ?string $signerPub32 = null
-    ): bool {
-        if (!Rollen::darfAmStandort($wer, $siteId, 'betrachter_backup', $pdo)) {
-            return false;
-        }
-        $tier = $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo);
-        $pfad = $matrixPfad !== null ? $matrixPfad : Lizenz::STANDARD_PFAD;
-        return Lizenz::hat($tier, 'tresor', $pfad, $signerPub32);
+    public static function reiterSichtbar(PDO $pdo, array $wer, string $siteId): bool
+    {
+        return Rollen::darfAmStandort($wer, $siteId, 'betrachter_backup', $pdo);
     }
 
-    /**
-     * Ob "Tresor einrichten" im Reiter "Standort Management" erscheint:
-     * Inhaber UND Lizenzstufe mit Matrixschluessel 'tresor' oder 'projekt'
-     * (ohne 'tresor' nur fuer die Projektdateien, siehe entscheiden()). Reine
-     * Entscheidung ohne Ausgabe; die optionalen Parameter wie bei
-     * reiterSichtbar() (Test-Matrix, kein Schalter im Produktivpfad).
-     */
-    public static function einrichtenSichtbar(
-        PDO $pdo, array $wer,
-        ?string $stufe = null, ?string $matrixPfad = null, ?string $signerPub32 = null
-    ): bool {
-        if (!Rollen::darf($wer, 'inhaber')) {
-            return false;
-        }
-        $tier = $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo);
-        $pfad = $matrixPfad !== null ? $matrixPfad : Lizenz::STANDARD_PFAD;
-        return Lizenz::hat($tier, 'tresor', $pfad, $signerPub32) || Lizenz::hat($tier, 'projekt', $pfad, $signerPub32);
+    /** Ob "Tresor einrichten" im Reiter "Standort Management" erscheint: nur fuer den Inhaber. */
+    public static function einrichtenSichtbar(PDO $pdo, array $wer): bool
+    {
+        return Rollen::darf($wer, 'inhaber');
     }
 
     /**
@@ -82,7 +58,6 @@ final class VaultApi
 
     public static function entscheiden(
         PDO $pdo, array $chk, array $wer, string $siteId, string $aktion, array $daten, int $now,
-        ?string $stufe = null, ?string $matrixPfad = null, ?string $signerPub32 = null,
         ?\FM\BackupStore $ablage = null
     ): array {
         $fehl = function (string $code): array { return array('ok' => false, 'code' => $code, 'data' => array()); };
@@ -100,18 +75,6 @@ final class VaultApi
         if (!Rollen::darfAmStandort($wer, $siteId, self::MIN[$aktion], $pdo)) {
             return $fehl('berechtigung');
         }
-        $tier = $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo);
-        $pfad = $matrixPfad !== null ? $matrixPfad : Lizenz::STANDARD_PFAD;
-        // Ohne die Lizenzfunktion 'tresor' dient der Tresor nur der
-        // Verschluesselung der Projektdateien (Funktion 'projekt', alle
-        // Stufen): einrichten, Masterpasswort aendern, entfernen und die
-        // Schluessel lesen ja, Eintraege nein.
-        $voll = Lizenz::hat($tier, 'tresor', $pfad, $signerPub32);
-        if (!$voll && (!Lizenz::hat($tier, 'projekt', $pfad, $signerPub32)
-                || in_array($aktion, array('manuell_setzen', 'manuell_loeschen', 'neu_anfordern'), true))) {
-            return $fehl('lizenz');
-        }
-
         switch ($aktion) {
             case 'status':
                 $o = Vault::oeffentlich($pdo, $siteId);
@@ -124,7 +87,7 @@ final class VaultApi
                     return $fehl('unbekannt');
                 }
                 Audit::log($pdo, $wer, 'vault_lesen', $siteId, '', $now);
-                return array('ok' => true, 'code' => '', 'data' => array('tresor' => $t, 'eintraege' => $voll ? Vault::eintraege($pdo, $siteId) : array()));
+                return array('ok' => true, 'code' => '', 'data' => array('tresor' => $t, 'eintraege' => Vault::eintraege($pdo, $siteId)));
             case 'einrichten':
                 Audit::log($pdo, $wer, 'vault_einrichten', $siteId, '', $now);
                 $r = Vault::einrichten($pdo, $siteId, $daten, $now);

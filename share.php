@@ -41,20 +41,12 @@ require_once __DIR__ . '/ui/schema.php';
 /**
  * Ergebnis: 'gefunden' (mit allem, was share_seite_rendern() braucht),
  * 'nicht_gefunden' (unbekanntes Token oder verwaiste Zeile), 'login_noetig'
- * (mit dem next-Redirect-Ziel), 'lizenz_fehlt'. Reine Funktion (kein
- * $_SERVER/header()), damit sie ohne HTTP-Kontext testbar ist - dasselbe
- * Muster wie chart_wert_daten_lesen().
- *
- * $stufe/$matrixPfad/$signerPub32 sind reine Test-Einhaengepunkte mit
- * denselben Namen und derselben Bedeutung wie in FreigabeApi::entscheiden():
- * null bedeutet "die echte Stufe dieses Partners, die echte signierte
- * Matrix". Ohne sie liesse sich der Lizenz-Zweig nicht pruefen - in der
- * ausgelieferten Matrix traegt JEDE Stufe "charts", ein Fehlschlag ist damit
- * gar nicht herstellbar (dasselbe Argument wie in t_134/t_106).
+ * (mit dem next-Redirect-Ziel). Reine Funktion (kein $_SERVER/header()),
+ * damit sie ohne HTTP-Kontext testbar ist - dasselbe Muster wie
+ * chart_wert_daten_lesen().
  */
 function share_entscheiden(
-    PDO $pdo, string $token, array $sessionChk, array $wer,
-    ?string $stufe = null, ?string $matrixPfad = null, ?string $signerPub32 = null, ?int $now = null
+    PDO $pdo, string $token, array $sessionChk, array $wer, ?int $now = null
 ): array {
     $now = $now !== null ? $now : time();
     // Erstes Zeichen ist der Typ dessen, was geteilt wird (FM\ChartFreigabe::
@@ -120,14 +112,6 @@ function share_entscheiden(
         if (!$gefunden) {
             return array('status' => 'nicht_gefunden');
         }
-    }
-
-    // Freigabelinks sind eine Lizenzfunktion (ab Silver) - fuer jede Art,
-    // vor der Anmeldepruefung: ohne Lizenz gibt es nichts zu sehen, auch
-    // nicht nach dem Login.
-    $tierF = $stufe !== null ? $stufe : FM\Lizenz::stufeDesPartners($pdo);
-    if (!FM\ChartFreigabe::erlaubt($tierF, $matrixPfad !== null ? $matrixPfad : FM\Lizenz::STANDARD_PFAD, $signerPub32)) {
-        return array('status' => 'lizenz_fehlt');
     }
 
     if ($zeile['login_pflicht']) {
@@ -433,17 +417,6 @@ function share_nicht_gefunden_rendern(): void
         . '</body></html>';
 }
 
-function share_lizenz_fehlt_rendern(): void
-{
-    http_response_code(403);
-    echo '<!DOCTYPE html><html><head><meta charset="utf-8">'
-        . '<meta name="robots" content="noindex, nofollow">'
-        . '<title>' . FM\Ui\Layout::esc(FM\Lang::t('share.lizenz_fehlt_titel')) . ' - SmartFleet</title>'
-        . '<link rel="stylesheet" href="ui/assets/fm.css?v=' . FM\Ui\Layout::assetVersion('fm.css') . '"></head><body>'
-        . '<main class="fm-share-inhalt"><p>' . FM\Ui\Layout::esc(FM\Lang::t('share.lizenz_fehlt_text')) . '</p></main>'
-        . '</body></html>';
-}
-
 if (!defined('FM_SHARE_TESTMODUS')) {
     header('X-Robots-Tag: noindex, nofollow');
     // Die Sprache haengt am Browser (share_sprache()) - ein Zwischenspeicher
@@ -478,7 +451,7 @@ if (!defined('FM_SHARE_TESTMODUS')) {
         isset($_SERVER['HTTP_ACCEPT_LANGUAGE']) ? (string)$_SERVER['HTTP_ACCEPT_LANGUAGE'] : ''
     ));
 
-    $erg = share_entscheiden($pdo, $token, $chk, $wer, null, null, null, $now);
+    $erg = share_entscheiden($pdo, $token, $chk, $wer, $now);
     switch ($erg['status']) {
         case 'nicht_gefunden':
             share_nicht_gefunden_rendern();
@@ -491,9 +464,6 @@ if (!defined('FM_SHARE_TESTMODUS')) {
             // Erfolg wiederum '../' vor $next, weil es von SEINEM Verzeichnis aus
             // zurueck zur Serverwurzel muss (siehe login_abschliessen(), Task 8).
             header('Location: ui/login.php?next=' . rawurlencode($erg['next']));
-            exit;
-        case 'lizenz_fehlt':
-            share_lizenz_fehlt_rendern();
             exit;
     }
 

@@ -69,21 +69,16 @@ final class Layout
     );
 
     /**
-     * Hinweise, wenn eine Funktion nicht benutzbar ist - der Reiter bleibt
-     * immer sichtbar. Fehlt die Lizenz (Matrix, FM\Lizenz::hat()), steht der
-     * Lizenzhinweis; fehlt die Rolle, ZUSAETZLICH der Rollenhinweis. Leer,
-     * wenn beides passt.
+     * Hinweis, wenn eine Funktion fuer die Rolle nicht benutzbar ist - der
+     * Reiter bleibt immer sichtbar. Leer, wenn die Rolle passt.
      *
      * fm-banner-fest: kein Schliessen-Kreuz (fm.js). Die Box beschreibt den
      * Zustand des Reiters, keine Meldung; geschlossen blieb ein leerer Reiter
      * zurueck (Lizenztest 2026-10-19).
      */
-    public static function funktionHinweise(bool $lizenzOk, bool $rolleOk, string $mindestRolle, string $lizenzSchluessel = 'lizenz.nur_gold'): string
+    public static function funktionHinweise(bool $rolleOk, string $mindestRolle): string
     {
         $html = '';
-        if (!$lizenzOk) {
-            $html .= '<div class="fm-banner fm-banner-info fm-banner-fest">' . self::esc(\FM\Lang::t($lizenzSchluessel)) . '</div>' . "\n";
-        }
         if (!$rolleOk) {
             $html .= '<div class="fm-banner fm-banner-info fm-banner-fest">'
                 . self::esc(\FM\Lang::t('lizenz.ab_rolle', \FM\Lang::t('rolle.' . $mindestRolle))) . '</div>' . "\n";
