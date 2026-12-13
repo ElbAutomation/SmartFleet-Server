@@ -171,9 +171,6 @@ if (!defined('FM_UI_TESTMODUS')) {
                     $status = 404;
                     $erg['code'] = 'unbekannt';
                     break;
-                case 'lizenz':
-                    $status = 403;
-                    break;
                 case 'speicher':
                     $status = 507;
                     break;

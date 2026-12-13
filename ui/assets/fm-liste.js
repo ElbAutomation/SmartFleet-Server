@@ -100,7 +100,6 @@
         // Meldung ueber der Reiterleiste (FMMeldungOben, Layout::head()).
         var meldung = (global.FMMeldungOben ? global.FMMeldungOben(teil('meldung') || doc.querySelector('#fm-meldung-oben [' + cfg.attr + '="meldung"]')) : teil('meldung'));
         var keine = teil('keine');
-        var lizenz = teil('lizenz');
 
         function iconHtml(name) {
             var el = doc.getElementById(cfg.icons + name);
@@ -113,7 +112,7 @@
 
         function fehlertext(code) {
             var karte = {
-                grenze: 'fehler_grenze', name: 'fehler_name', lizenz: 'fehler_lizenz',
+                name: 'fehler_name',
                 sitzung: 'fehler_sitzung', csrf: 'fehler_csrf', antwort: 'fehler_antwort',
                 berechtigung: 'fehler_berechtigung', unbekannt: 'fehler_unbekannt'
             };
@@ -221,27 +220,6 @@
             return tr;
         }
 
-        // Belegte und freie Plaetze des STANDORTS: 'anzahl' zaehlt alle
-        // Ebenen des Standorts, nicht nur die Zeilen dieser Tabelle;
-        // 'max' null heisst unbegrenzt.
-        function lizenzZeigen(d) {
-            if (!lizenz || typeof d.anzahl !== 'number') { return; }
-            var satz;
-            if (d.max === null || d.max === undefined) {
-                satz = String(T.lizenz_unbegrenzt || '').replace('%d', d.anzahl);
-            } else {
-                satz = String(T.lizenz_begrenzt || '').replace('%d', d.anzahl).replace('%d', d.max);
-                if (d.anzahl >= d.max && T.lizenz_voll) { satz += ' ' + T.lizenz_voll; }
-            }
-            lizenz.textContent = satz;
-            lizenz.hidden = satz === '';
-            // An der Grenze ist der Button gesperrt wie "Neue Regel" im
-            // Alarmmanagement; der Satz daneben sagt warum. Der Server lehnt
-            // trotzdem selbst ab.
-            var knopf = teil('neu');
-            if (knopf) { knopf.disabled = d.max !== null && d.max !== undefined && d.anzahl >= d.max; }
-        }
-
         function listeLaden() {
             // msno null = Standort-Ebene: das Feld bleibt ganz weg, denn die
             // API unterscheidet "nicht gesetzt" von der Zahl 0.
@@ -255,7 +233,6 @@
                 tbody.innerHTML = '';
                 zeilen.forEach(function (z) { tbody.appendChild(zeileBauen(z)); });
                 if (keine) { keine.hidden = zeilen.length > 0; }
-                lizenzZeigen(res.data || {});
                 // Sortierung und Zeilenklick sitzen in fm.js und laufen dort
                 // aus initInhalt() - zu diesem Zeitpunkt ist die Tabelle aber
                 // noch leer, die Zeilen entstehen erst hier. Beide Funktionen

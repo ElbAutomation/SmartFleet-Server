@@ -111,8 +111,6 @@
         // Meldung ueber der Reiterleiste (FMMeldungOben, Layout::head()).
         var meldung = (window.FMMeldungOben ? window.FMMeldungOben(q('[data-al="meldung"]') || document.querySelector('#fm-meldung-oben [data-al="meldung"]')) : q('[data-al="meldung"]'));
         var neuKnopf = q('[data-al="neu"]');
-        var grenzeHinweis = q('[data-al="grenze"]');
-        var listeDaten = { anzahl: 0, max: null };
 
         function meldungZeigen(text, istFehler) { bannerSetzen(meldung, text, istFehler, T); }
         function ruf(aktion, daten) { return api(csrf, site, aktion, daten); }
@@ -235,13 +233,7 @@
                 var ed = symbolKnopf('fm-alarm-icon-edit', T.bearbeiten);
                 ed.addEventListener('click', function () { popupOeffnen('bearbeiten', z.id); });
                 var du = symbolKnopf('fm-alarm-icon-kopie', T.duplizieren);
-                du.addEventListener('click', function () {
-                    if (listeDaten.max !== null && listeDaten.anzahl >= listeDaten.max) {
-                        meldungZeigen(T.fehler_grenze, true);
-                        return;
-                    }
-                    popupOeffnen('duplizieren', z.id);
-                });
+                du.addEventListener('click', function () { popupOeffnen('duplizieren', z.id); });
                 var del = symbolKnopf('fm-alarm-icon-trash', T.loeschen, 'fm-btn-loeschen');
                 del.addEventListener('click', function () { loeschenOeffnen(z); });
                 box.appendChild(ed);
@@ -268,8 +260,6 @@
                     return;
                 }
                 var zeilen = (res.data && res.data.zeilen) || [];
-                listeDaten.anzahl = res.data.anzahl;
-                listeDaten.max = res.data.max;
                 tbody.innerHTML = '';
                 zeilen.forEach(function (z) { tbody.appendChild(zeileBauen(z)); });
                 if (!zeilen.length) {
@@ -280,12 +270,6 @@
                     zelle.textContent = tbody.getAttribute('data-leer') || '';
                     leer.appendChild(zelle);
                     tbody.appendChild(leer);
-                }
-                var voll = listeDaten.max !== null && listeDaten.anzahl >= listeDaten.max;
-                if (neuKnopf) { neuKnopf.disabled = voll; }
-                if (grenzeHinweis) {
-                    grenzeHinweis.textContent = voll ? format(T.grenze_hinweis, listeDaten.max) : '';
-                    grenzeHinweis.hidden = !voll || !darfAendern;
                 }
                 if (global.FMTabellen) {
                     global.FMTabellen.sortierbar();

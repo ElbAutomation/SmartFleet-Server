@@ -278,10 +278,6 @@ function alarm_stumm_entscheiden(
         return $nein('csrf', 'Die Sitzung ist abgelaufen - bitte die Seite neu laden.');
     }
 
-    if (!FM\Lizenz::hat(FM\Lizenz::stufeDesPartners($pdo), 'alarme')) {
-        return $nein('lizenz', 'Alarme sind in dieser Lizenzstufe nicht enthalten.');
-    }
-
     $store = new FM\Store($pdo);
     $site  = $store->siteById($siteId);
     if (empty($site)) {

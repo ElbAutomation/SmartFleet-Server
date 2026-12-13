@@ -13,9 +13,6 @@ date_default_timezone_set('UTC');
 // ACHTUNG: kein Autoloader - jede hier benutzte Klasse wird explizit
 // geladen (siehe login.php, an dieser Stelle sind in Subsystem 3 schon
 // zwei Fatal Errors entstanden).
-// 'Schema' wegen FM\Schema::erlaubt() im Bootstrap unten, genau wie
-// 'Dashboard' wegen FM\Dashboard::erlaubt() im Bootstrap unten - die
-// Lizenzfrage faellt dort, nicht in site_seite_rendern() (reine Funktion).
 foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Metrics', 'Events', 'Rollen', 'BackupStore', 'Storage', 'B64', 'Ed', 'Lizenz', 'Audit', 'Vault', 'Dashboard', 'Schema') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
@@ -606,14 +603,14 @@ function site_seite_rendern(
     // Zeichenkette herein, weil diese Funktion eine reine Ausgabefunktion
     // ohne Datenbankzugriff bleibt.
     string $elementBanner = '',
-    // Lizenz "dashboards" (FM\Dashboard::erlaubt()). Steht am ENDE der
+    // Reiter Dashboards zeigen (heute immer true). Steht am ENDE der
     // Parameterliste und nicht neben $chartsErlaubt, wo es inhaltlich
     // hingehoerte: PHP 7.4 kennt keine benannten Argumente, ein Einschub
     // haette jeden bestehenden Aufruf mit Positionsargumenten (Tests,
     // Bootstrap unten) stillschweigend verschoben - dieselbe Ueberlegung
     // wie bei $backups in ms_geraet_seite_rendern().
     bool $dashboardsErlaubt = true,
-    // Lizenz "schema" (FM\Schema::erlaubt()). Aus demselben Grund wie
+    // Reiter Systemschema zeigen (heute immer true). Aus demselben Grund wie
     // $dashboardsErlaubt ans ENDE gehaengt: PHP 7.4 kennt keine benannten
     // Argumente, ein Einschub verschoebe jeden bestehenden Aufruf mit
     // Positionsargumenten stillschweigend.
@@ -1768,11 +1765,11 @@ if (!defined('FM_UI_TESTMODUS')) {
         $daten, $tab, $msg, $csrf, $userAmStandort, $now, $msgAnzahl, $flash['konto'],
         FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg), $cfg,
         FM\Lizenz::hat($stufeSeite, 'tresor'),
-        FM\Lizenz::hat($stufeSeite, 'alarme'),
-        FM\Lizenz::hat($stufeSeite, 'charts'),
+        true,
+        true,
         FM\Ui\ElementBanner::html($pdo, $cfg, $user, $csrf),
-        FM\Dashboard::erlaubt($stufeSeite),
-        FM\Schema::erlaubt($stufeSeite)
+        true,
+        true
     );
     exit;
 }

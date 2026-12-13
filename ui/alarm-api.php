@@ -41,8 +41,7 @@ if (!defined('FM_ALARM_API_TESTMODUS')) {
 
     $erg = FM\Ui\AlarmApi::entscheiden(
         $pdo, $chk, $wer, $req['site'], $req['aktion'],
-        isset($req['daten']) ? $req['daten'] : array(), $now,
-        null, null, null, $cfg
+        isset($req['daten']) ? $req['daten'] : array(), $now, $cfg
     );
 
     $status = 200;
@@ -55,9 +54,6 @@ if (!defined('FM_ALARM_API_TESTMODUS')) {
             case 'berechtigung':
                 $status = 404;
                 $erg['code'] = 'unbekannt';
-                break;
-            case 'lizenz':
-                $status = 403;
                 break;
             default:
                 $status = 400;

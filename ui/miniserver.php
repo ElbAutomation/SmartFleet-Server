@@ -13,8 +13,6 @@ date_default_timezone_set('UTC');
 // ACHTUNG: kein Autoloader - jede hier benutzte Klasse wird explizit
 // geladen (siehe login.php, an dieser Stelle sind in Subsystem 3 schon
 // zwei Fatal Errors entstanden).
-// 'Dashboard' wegen FM\Dashboard::erlaubt() im Bootstrap unten - die
-// Lizenzfrage faellt dort, nicht in ms_geraet_seite_rendern() (reine Funktion).
 foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen', 'Events', 'Metrics', 'BackupStore', 'B64', 'Ed', 'Lizenz', 'Audit', 'Vault', 'Chart', 'ChartKatalog', 'ChartFreigabe', 'Dashboard', 'Schema', 'Systemmetriken', 'Nummern', 'ProjektAblage') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
@@ -1584,12 +1582,12 @@ function ms_geraet_seite_rendern(
     // Aktive systemchart.php-Freigaben je Metrik-Schluessel ('cpu'/'temp'/
     // 'heap' bzw. 'ram' beim LoxBerry) - siehe Bootstrap-Block unten.
     array $freigabeAktiv = array(),
-    // Lizenz "dashboards" (FM\Dashboard::erlaubt()). Ans ENDE gehaengt und
+    // Reiter Dashboards zeigen (heute immer true). Ans ENDE gehaengt und
     // nicht neben $chartsErlaubt einsortiert - derselbe Grund wie bei
     // $backups oben: PHP 7.4 kennt keine benannten Argumente, ein Einschub
     // haette jeden bestehenden Aufruf mit Positionsargumenten verschoben.
     bool $dashboardsErlaubt = true,
-    // Lizenz "schema" (FM\Schema::erlaubt()). Aus demselben Grund wie
+    // Reiter Systemschema zeigen (heute immer true). Aus demselben Grund wie
     // $dashboardsErlaubt ans ENDE gehaengt.
     bool $schemaErlaubt = true,
     // Warum die Projektdatei nicht lesbar ist (Projektmodell::ausDatei()),
@@ -2123,12 +2121,12 @@ if (!defined('FM_UI_TESTMODUS')) {
             FM\Lizenz::hat($stufeSeite, 'dokumentation'),
             FM\Lizenz::hat($stufeSeite, 'projekt'),
             true,
-            FM\Lizenz::hat($stufeSeite, 'alarme'),
+            true,
             FM\Lizenz::hat($stufeSeite, 'projekt_eigene'),
             FM\Ui\ElementBanner::html($pdo, $cfg, $user, $csrf),
             $freigabeAktiv,
-            FM\Dashboard::erlaubt($stufeSeite),
-            FM\Schema::erlaubt($stufeSeite),
+            true,
+            true,
             $dokuFehler
         );
         exit;

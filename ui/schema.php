@@ -59,7 +59,7 @@ function schema_texte(): array
         'zu_gesperrt', 'zu_frei',
         'bild_warnung', 'bild_ohne', 'bild_kein', 'schrift',
         'bild_modus_original', 'bild_modus_passend', 'bild_modus_verzerrt',
-        'fehler_grenze', 'fehler_name', 'fehler_element', 'fehler_zuviele', 'fehler_lizenz',
+        'fehler_name', 'fehler_element', 'fehler_zuviele',
         'fehler_sitzung', 'fehler_csrf', 'fehler_antwort', 'fehler_berechtigung', 'fehler_unbekannt',
         'fehler_gross', 'fehler_typ', 'fehler_masse', 'fehler_lesen', 'fehler_upload',
         'fehler_ablage', 'fehler_speicher',
@@ -968,18 +968,14 @@ if (!defined('FM_UI_TESTMODUS')) {
     $schemaId = isset($_GET['id']) ? (string)$_GET['id'] : '';
     $now      = time();
 
-    // Rolle, Lizenz, Standortzustand und Zugehoerigkeit des Schemas zum
+    // Rolle, Standortzustand und Zugehoerigkeit des Schemas zum
     // Standort entscheidet ausschliesslich SchemaApi.
     $gelesen = FM\Ui\SchemaApi::entscheiden(
-        $pdo, $session, $user, $siteId, 'lesen', array('id' => $schemaId), $now, null, null, null, $cfg
+        $pdo, $session, $user, $siteId, 'lesen', array('id' => $schemaId), $now, $cfg
     );
     if (!$gelesen['ok']) {
-        $lizenz = ($gelesen['code'] === 'lizenz');
-        http_response_code($lizenz ? 403 : 404);
-        schema_fehlerseite_rendern(
-            $user, $lizenz ? 'schema.fehler_lizenz' : 'ms.ist_unbekannt',
-            $kontoFlash, $remoteSupport, $securityCfg
-        );
+        http_response_code(404);
+        schema_fehlerseite_rendern($user, 'ms.ist_unbekannt', $kontoFlash, $remoteSupport, $securityCfg);
         exit;
     }
     $schema = $gelesen['data']['schema'];
@@ -988,7 +984,7 @@ if (!defined('FM_UI_TESTMODUS')) {
     // gerade nicht lesbar ist), bleibt das Geruest trotzdem stehen -
     // schema.js holt beim naechsten Takt nach.
     $werte = FM\Ui\SchemaApi::entscheiden(
-        $pdo, $session, $user, $siteId, 'daten', array('id' => $schemaId), $now, null, null, null, $cfg
+        $pdo, $session, $user, $siteId, 'daten', array('id' => $schemaId), $now, $cfg
     );
 
     $store  = new FM\Store($pdo);

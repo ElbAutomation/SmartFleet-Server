@@ -25,7 +25,7 @@ final class AlarmReiter
         'bearbeiten', 'duplizieren', 'loeschen', 'aktiv_schalten',
         'zustand_ausgeloest', 'zustand_ausgeloest_mehr', 'zustand_prueft', 'zustand_zuletzt', 'zustand_ok', 'filter_aus',
         'eingeschaltet', 'ausgeschaltet', 'gespeichert', 'geloescht', 'vorgaben_gespeichert',
-        'grenze_hinweis', 'standortvorgabe', 'sofort', 'minuten', 'nie', 'stunden', 'keine_ruhe', 'stunden_kurz',
+        'standortvorgabe', 'sofort', 'minuten', 'nie', 'stunden', 'keine_ruhe', 'stunden_kurz',
         'op_eq', 'op_ne', 'op_gt', 'op_lt', 'op_ge', 'op_le', 'op_getrennt',
         'quelle_status', 'quelle_verbindung', 'quelle_wert',
         'schweregrad_niedrig', 'schweregrad_mittel', 'schweregrad_hoch', 'schweregrad_kritisch',
@@ -35,7 +35,7 @@ final class AlarmReiter
         'neue_adresse', 'keine_treffer', 'entfernen', 'meldung_schliessen',
         'fehler_titel', 'fehler_geraet', 'fehler_quelle', 'fehler_wert', 'fehler_operator', 'fehler_schwelle',
         'fehler_schweregrad', 'fehler_dauer', 'fehler_erinnern', 'fehler_ruhe', 'fehler_empfaenger', 'fehler_adresse',
-        'fehler_grenze', 'fehler_lizenz', 'fehler_sitzung', 'fehler_csrf', 'fehler_antwort',
+        'fehler_sitzung', 'fehler_csrf', 'fehler_antwort',
         'fehler_berechtigung', 'fehler_unbekannt', 'fehler_ungueltig',
     );
 
@@ -124,7 +124,6 @@ final class AlarmReiter
                 . '</div>' . "\n";
         }
         $html .= '</div>' . "\n";
-        $html .= '<p class="fm-form-help fm-alarm-grenze" data-al="grenze" hidden></p>' . "\n";
 
         // Filterleiste - initFilter() in fm.js liest die Zeilen erst beim
         // Anwenden, filtert also auch die im Browser gebauten.

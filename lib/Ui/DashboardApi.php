@@ -1,5 +1,5 @@
 <?php
-// Entscheidungslogik der Dashboards: Rechte-, Lizenz- und Audit-Pruefung,
+// Entscheidungslogik der Dashboards: Rechte- und Audit-Pruefung,
 // dieselbe Struktur wie FM\Ui\ChartsViewApi. ui/dashboard-api.php ist nur
 // die duenne HTTP-Verkabelung.
 declare(strict_types=1);
@@ -10,7 +10,6 @@ use FM\Audit;
 use FM\Chart;
 use FM\Dashboard;
 use FM\DashboardDaten;
-use FM\Lizenz;
 use FM\Rollen;
 use FM\Store;
 use FM\Systemmetriken;
@@ -28,7 +27,6 @@ require_once __DIR__ . '/../DashboardDaten.php';
 // (nur transitiv ueber DashboardDaten.php geladen) in DashboardDaten.php,
 // hier deshalb von Anfang an explizit.
 require_once __DIR__ . '/../Lang.php';
-require_once __DIR__ . '/../Lizenz.php';
 require_once __DIR__ . '/../Rollen.php';
 require_once __DIR__ . '/../Store.php';
 require_once __DIR__ . '/../Systemmetriken.php';
@@ -56,7 +54,7 @@ final class DashboardApi
 
     public static function entscheiden(
         PDO $pdo, array $chk, array $wer, string $siteId, string $aktion, array $daten, int $now,
-        ?string $stufe = null, ?string $matrixPfad = null, ?string $signerPub32 = null, array $cfg = array()
+        array $cfg = array()
     ): array {
         $fehl = function (string $code): array { return array('ok' => false, 'code' => $code, 'data' => array()); };
         $gut  = function (array $data = array()): array { return array('ok' => true, 'code' => '', 'data' => $data); };
@@ -78,11 +76,6 @@ final class DashboardApi
         }
         if (!Rollen::darfAmStandort($wer, $siteId, self::MIN[$aktion], $pdo)) {
             return $fehl('berechtigung');
-        }
-        $tier = $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo);
-        $pfad = $matrixPfad !== null ? $matrixPfad : Lizenz::STANDARD_PFAD;
-        if (!Dashboard::erlaubt($tier, $pfad, $signerPub32)) {
-            return $fehl('lizenz');
         }
 
         // msno fehlt oder ist null = die Standort-Ebene. 0 ist der LoxBerry
@@ -112,11 +105,8 @@ final class DashboardApi
 
         switch ($aktion) {
             case 'liste':
-                $grenze = Dashboard::wirksam($cfg, $tier, $pfad, $signerPub32);
                 return $gut(array(
                     'zeilen' => self::mitFreigabe($pdo, $siteId, Dashboard::liste($pdo, $siteId, $msno)),
-                    'anzahl' => Dashboard::anzahl($pdo, $siteId),
-                    'max'    => $grenze['max_dashboards'],
                 ));
 
             case 'lesen':
@@ -126,13 +116,8 @@ final class DashboardApi
                 ));
 
             case 'daten':
-                // $pfad/$signerPub32 reisen mit: die Kachelart 'wert' prueft
-                // in DashboardDaten die Lizenz "charts", und ohne die beiden
-                // Einhaengepunkte liesse sich der Fall nicht pruefen - die
-                // ausgelieferte Matrix traegt "charts" fuer jede Stufe.
                 return $gut(array('kacheln' => DashboardDaten::alle(
-                    $pdo, $dash, Dashboard::kacheln($pdo, $dash['id']), $now, $tier, $cfg,
-                    $pfad, $signerPub32
+                    $pdo, $dash, Dashboard::kacheln($pdo, $dash['id']), $now, $cfg
                 )));
 
             case 'seite':
@@ -142,12 +127,12 @@ final class DashboardApi
                 return $gut(array(
                     'dashboard' => $dash,
                     'kacheln'   => $kacheln,
-                    'werte'     => DashboardDaten::alle($pdo, $dash, $kacheln, $now, $tier, $cfg, $pfad, $signerPub32),
+                    'werte'     => DashboardDaten::alle($pdo, $dash, $kacheln, $now, $cfg),
                     'site_name' => (string)$site['name'],
                 ));
 
             case 'quellen':
-                return $gut(self::quellen($pdo, $siteId, $msno, $tier, $pfad, $signerPub32));
+                return $gut(self::quellen($pdo, $siteId, $msno));
 
             case 'vorschau':
                 // "Aktueller Wert" im Popup "Kachel hinzufuegen": die noch
@@ -169,7 +154,7 @@ final class DashboardApi
                     return $fehl('ungueltig');
                 }
                 return $gut(array('kachel' => DashboardDaten::eine(
-                    $pdo, $k, $siteId, $now, $tier, $cfg, DashboardDaten::geraete($pdo, $siteId), $pfad, $signerPub32
+                    $pdo, $k, $siteId, $now, $cfg, DashboardDaten::geraete($pdo, $siteId)
                 )));
 
             case 'anlegen':
@@ -179,16 +164,15 @@ final class DashboardApi
                 // Der Bereich 0-999 oben sagt nur, dass die Zahl eine
                 // Geraetenummer SEIN koennte. Ein Dashboard auf msno 500
                 // ohne Miniserver dieser Nummer listet keine Oberflaeche je
-                // (Dashboard::liste() fragt je Ebene), zaehlt aber gegen
-                // max_dashboards und belegt den Platz dauerhaft.
+                // (Dashboard::liste() fragt je Ebene) und bliebe als
+                // unsichtbare Zeile liegen.
                 if ($msno !== null && !self::geraetGibtEs($pdo, $store, $siteId, $msno)) {
                     return $fehl('ungueltig');
                 }
-                $grenze = Dashboard::wirksam($cfg, $tier, $pfad, $signerPub32);
                 Audit::log($pdo, $wer, 'dashboard_anlegen', $siteId,
                     ($msno === null ? 'standort' : 'ms' . $msno) . ': ' . $daten['name'], $now);
                 $erg = Dashboard::anlegen($pdo, $siteId, $msno, $daten['name'],
-                    isset($wer['id']) ? (int)$wer['id'] : null, $now, $grenze['max_dashboards']);
+                    isset($wer['id']) ? (int)$wer['id'] : null, $now);
                 return $erg['ok'] ? $gut(array('id' => $erg['id'])) : $fehl($erg['code']);
 
             case 'umbenennen':
@@ -241,13 +225,10 @@ final class DashboardApi
      * Was sich als Kachel hinzufuegen laesst, je Geraet: die aktivierten
      * Chart-Werte, die Systemkennzahlen, die Gauges und der Zustand.
      *
-     * Chart-Werte nur mit Lizenz "charts" - die drei anderen Arten sind
-     * Telemetrie und waren nie lizenzgesperrt (Spec 5).
+     * Chart-Werte gibt es nur an Miniservern.
      */
-    private static function quellen(
-        PDO $pdo, string $siteId, ?int $msno, string $tier, string $pfad, ?string $signer
-    ): array {
-        $chartsOk = true;
+    private static function quellen(PDO $pdo, string $siteId, ?int $msno): array
+    {
         $geraete  = array();
         foreach (DashboardDaten::geraete($pdo, $siteId) as $g) {
             $nr = (int)$g['msno'];
@@ -255,7 +236,7 @@ final class DashboardApi
                 continue;
             }
             $werte = array();
-            if ($chartsOk && empty($g['ist_loxberry'])) {
+            if (empty($g['ist_loxberry'])) {
                 foreach (Chart::darstellungListe($pdo, $siteId, $nr) as $z) {
                     $werte[] = array(
                         'ziel'  => (string)$z['block_uuid'] . '|' . (string)$z['out_name'],

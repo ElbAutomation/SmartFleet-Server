@@ -145,16 +145,6 @@ function share_entscheiden(
     }
 
     if ($zeile['art'] === 'dash') {
-        $tier = $stufe !== null ? $stufe : FM\Lizenz::stufeDesPartners($pdo);
-        $pfad = $matrixPfad !== null ? $matrixPfad : FM\Lizenz::STANDARD_PFAD;
-        // Geprueft wird "dashboards", NICHT "charts": fehlt letztere, bleibt
-        // eine einzelne Kachel der Art 'wert' ohne Daten, das uebrige
-        // Dashboard erscheint trotzdem. Ein Dashboard, das wegen EINER
-        // Kachel ganz verschwindet, waere auf einem Monitor die schlechtere
-        // Antwort (Spec Abschnitt 8).
-        if (!FM\Dashboard::erlaubt($tier, $pfad, $signerPub32)) {
-            return array('status' => 'lizenz_fehlt');
-        }
         // Das Dashboard muss es geben UND es muss zu dem Standort gehoeren,
         // der in der Freigabezeile steht. FreigabeApi laesst eine fremde id
         // gar nicht erst eintragen - das hier ist die zweite Schranke, denn
@@ -174,15 +164,6 @@ function share_entscheiden(
     }
 
     if ($zeile['art'] === 'schema') {
-        $tier = $stufe !== null ? $stufe : FM\Lizenz::stufeDesPartners($pdo);
-        $pfad = $matrixPfad !== null ? $matrixPfad : FM\Lizenz::STANDARD_PFAD;
-        // Geprueft wird "schema", NICHT "charts" - aus demselben Grund wie
-        // beim Dashboard: Fehlt letztere, bleibt ein einzelnes Wert-Element
-        // ohne Daten, der Grundriss erscheint trotzdem. Ein Schema, das wegen
-        // EINES Elements ganz verschwindet, waere die schlechtere Antwort.
-        if (!FM\Schema::erlaubt($tier, $pfad, $signerPub32)) {
-            return array('status' => 'lizenz_fehlt');
-        }
         // Zweite Schranke wie beim Dashboard: Das Schema muss es geben UND es
         // muss zu dem Standort gehoeren, der in der Freigabezeile steht. Ein
         // Systemschema buendelt Werte MEHRERER Geraete; eine Zeile mit
@@ -517,20 +498,8 @@ if (!defined('FM_SHARE_TESTMODUS')) {
     }
 
     if ($erg['zeile']['art'] === 'dash') {
-        // Die Stufe entscheidet hier zweierlei: die Spanne der groben Stufe
-        // (Chart::wirksam()) und, je Kachel der Art 'wert', die Lizenz
-        // "charts" (DashboardDaten::wert()). Der ZUGANG haengt dagegen an
-        // Dashboard::erlaubt(), und das hat share_entscheiden() geprueft -
-        // fehlt nur "charts", bleibt eine einzelne Kachel leer und das
-        // Dashboard steht.
-        //
-        // Ohne Matrixpfad und Signaturschluessel, anders als in
-        // share_entscheiden(): hier laeuft kein Test mehr mit, und die
-        // ausgelieferte, signierte Matrix ist die richtige Quelle.
         $kacheln = FM\Dashboard::kacheln($pdo, (string)$erg['dash']['id']);
-        $daten   = FM\DashboardDaten::alle(
-            $pdo, $erg['dash'], $kacheln, $now, FM\Lizenz::stufeDesPartners($pdo), $cfg
-        );
+        $daten   = FM\DashboardDaten::alle($pdo, $erg['dash'], $kacheln, $now, $cfg);
         share_dashboard_seite_rendern(
             FM\MailConfig::partnerName($pdo), (string)$erg['site']['name'], $erg['dash'], $kacheln, $daten,
             isset($erg['zeile']['theme']) ? (string)$erg['zeile']['theme'] : null
@@ -539,14 +508,8 @@ if (!defined('FM_SHARE_TESTMODUS')) {
     }
 
     if ($erg['zeile']['art'] === 'schema') {
-        // Dieselbe Aufteilung wie beim Dashboard: Der ZUGANG haengt an
-        // Schema::erlaubt() (in share_entscheiden() geprueft), die Lizenz
-        // "charts" nur an den einzelnen Wert-Elementen. Fehlt sie, bleibt
-        // ein Element leer und der Grundriss steht.
         $elemente = FM\Schema::elemente($pdo, (string)$erg['schema']['id']);
-        $daten    = FM\SchemaDaten::alle(
-            $pdo, $erg['schema'], $elemente, $now, FM\Lizenz::stufeDesPartners($pdo), $cfg
-        );
+        $daten    = FM\SchemaDaten::alle($pdo, $erg['schema'], $elemente, $now, $cfg);
         share_schema_seite_rendern(
             FM\MailConfig::partnerName($pdo), (string)$erg['site']['name'],
             $erg['schema'], $elemente, $daten, $token,

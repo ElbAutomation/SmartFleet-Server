@@ -158,8 +158,8 @@
         function fehlertext(antwort) {
             var code = (antwort && antwort.code) ? antwort.code : 'unbekannt';
             var karte = {
-                grenze: 'fehler_grenze', name: 'fehler_name', element: 'fehler_element',
-                zuviele: 'fehler_zuviele', lizenz: 'fehler_lizenz', sitzung: 'fehler_sitzung',
+                name: 'fehler_name', element: 'fehler_element',
+                zuviele: 'fehler_zuviele', sitzung: 'fehler_sitzung',
                 csrf: 'fehler_csrf', antwort: 'fehler_antwort', berechtigung: 'fehler_berechtigung',
                 unbekannt: 'fehler_unbekannt', gross: 'fehler_gross', typ: 'fehler_typ',
                 masse: 'fehler_masse', lesen: 'fehler_lesen', upload: 'fehler_upload',

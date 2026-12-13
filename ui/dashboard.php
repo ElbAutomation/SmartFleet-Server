@@ -52,7 +52,7 @@ function dashboard_texte(): array
         'art_wert', 'art_system', 'art_gauge', 'art_zustand',
         'stufe_fein', 'stufe_grob',
         'zoom_alles', 'zoom_stunden_6', 'zoom_stunden_24', 'zoom_tage_2', 'zoom_tage_7', 'zoom_tage_30',
-        'fehler_grenze', 'fehler_name', 'fehler_kachel', 'fehler_zuviele', 'fehler_lizenz',
+        'fehler_name', 'fehler_kachel', 'fehler_zuviele',
         'fehler_sitzung', 'fehler_csrf', 'fehler_antwort', 'fehler_berechtigung', 'fehler_unbekannt',
     );
     $out = array();
@@ -394,18 +394,14 @@ if (!defined('FM_UI_TESTMODUS')) {
     $dashId = isset($_GET['id']) ? (string)$_GET['id'] : '';
     $now    = time();
 
-    // Rolle, Lizenz, Standortzustand und Zugehoerigkeit des Dashboards zum
+    // Rolle, Standortzustand und Zugehoerigkeit des Dashboards zum
     // Standort entscheidet ausschliesslich DashboardApi.
     $gelesen = FM\Ui\DashboardApi::entscheiden(
-        $pdo, $session, $user, $siteId, 'seite', array('id' => $dashId), $now, null, null, null, $cfg
+        $pdo, $session, $user, $siteId, 'seite', array('id' => $dashId), $now, $cfg
     );
     if (!$gelesen['ok']) {
-        $lizenz = ($gelesen['code'] === 'lizenz');
-        http_response_code($lizenz ? 403 : 404);
-        dashboard_fehlerseite_rendern(
-            $user, $lizenz ? 'dashboard.fehler_lizenz' : 'ms.ist_unbekannt',
-            $kontoFlash, $remoteSupport, $securityCfg
-        );
+        http_response_code(404);
+        dashboard_fehlerseite_rendern($user, 'ms.ist_unbekannt', $kontoFlash, $remoteSupport, $securityCfg);
         exit;
     }
     $dash = $gelesen['data']['dashboard'];

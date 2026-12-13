@@ -89,16 +89,6 @@ final class AlarmLauf
     }
 
     /**
-     * Ohne Lizenz "alarme" laeuft keine Auswertung - der Cursor wird trotzdem
-     * nachgezogen. Sonst werteten die Regeln nach einer Lizenzpause jede
-     * Meldung seit dem Ende der letzten Auswertung auf einmal aus.
-     */
-    public static function cursorNachziehen(PDO $pdo, int $now): void
-    {
-        Meta::set($pdo, self::META_CURSOR, (string)$now);
-    }
-
-    /**
      * @return array<int,array{regel:array, site_id:string, msno:?int, ziel:string,
      *   art:string, wert:string, stumm:bool}>
      */

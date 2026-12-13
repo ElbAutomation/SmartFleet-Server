@@ -1,8 +1,8 @@
 <?php
 // Alarmmanagement: die Entscheidungen hinter ui/alarm-api.php - Sitzung,
-// Standort, Rolle, Lizenz, Grenze und die einzelnen Aktionen. Muster und
+// Standort, Rolle und die einzelnen Aktionen. Muster und
 // Abweisungsreihenfolge wie Ui\DashboardApi::entscheiden():
-// sitzung -> ungueltig -> unbekannt -> berechtigung -> lizenz.
+// sitzung -> ungueltig -> unbekannt -> berechtigung.
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -44,7 +44,7 @@ final class AlarmApi
 
     public static function entscheiden(
         PDO $pdo, array $chk, array $wer, string $siteId, string $aktion, array $daten, int $now,
-        ?string $stufe = null, ?string $matrixPfad = null, ?string $signerPub32 = null, array $cfg = array()
+        array $cfg = array()
     ): array {
         $fehl = function (string $code): array { return array('ok' => false, 'code' => $code, 'data' => array()); };
         $gut  = function (array $data = array()): array { return array('ok' => true, 'code' => '', 'data' => $data); };
@@ -64,11 +64,7 @@ final class AlarmApi
         if (!Rollen::darfAmStandort($wer, $siteId, self::MIN[$aktion], $pdo)) {
             return $fehl('berechtigung');
         }
-        $tier = $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo);
-        $pfad = $matrixPfad !== null ? $matrixPfad : Lizenz::STANDARD_PFAD;
-        if (!AlarmRegel::erlaubt($tier, $pfad, $signerPub32)) {
-            return $fehl('lizenz');
-        }
+        $tier = Lizenz::stufeDesPartners($pdo);
 
         // Aktionen mit einer id holen die Regel EINMAL und pruefen, dass sie
         // zu DIESEM Standort gehoert.
@@ -95,7 +91,6 @@ final class AlarmApi
                     }
                     $msno = $daten['msno'];
                 }
-                $grenze = AlarmRegel::wirksam($cfg, $tier, $pfad, $signerPub32);
                 $namen = self::geraeteNamen($pdo, $site);
                 $darfAendern = Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo);
                 $zeilen = array();
@@ -114,8 +109,6 @@ final class AlarmApi
                 }
                 return $gut(array(
                     'zeilen' => $zeilen,
-                    'anzahl' => AlarmRegel::anzahl($pdo, $siteId),
-                    'max'    => $grenze['max_regeln'],
                     'darf_aendern' => $darfAendern,
                 ));
 
@@ -126,19 +119,12 @@ final class AlarmApi
                 return $gut(self::optionen($pdo, $site, $tier, $now));
 
             case 'speichern':
-                $max = $regel === null ? AlarmRegel::wirksam($cfg, $tier, $pfad, $signerPub32)['max_regeln'] : null;
-                if ($max !== null && AlarmRegel::anzahl($pdo, $siteId) >= $max) {
-                    return $fehl('grenze');
-                }
                 $p = AlarmRegel::pruefen($pdo, $siteId, $daten, $tier);
                 if (!$p['ok']) {
                     return $fehl($p['code']);
                 }
                 $id = AlarmRegel::speichern($pdo, $siteId, $regel === null ? null : $regel['id'],
-                    $p['regel'], $p['empfaenger'], $werName, $now, $max);
-                if ($id === 0) {
-                    return $fehl('grenze');
-                }
+                    $p['regel'], $p['empfaenger'], $werName, $now);
                 Audit::log($pdo, $wer, 'alarm_regel_speichern', $siteId, $id . ' ' . $p['regel']['titel'], $now);
                 return $gut(array('id' => $id));
 

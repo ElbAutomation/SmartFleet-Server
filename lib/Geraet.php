@@ -6,7 +6,6 @@ namespace FM;
 require_once __DIR__ . '/Store.php';
 require_once __DIR__ . '/Sig.php';
 require_once __DIR__ . '/Request.php';
-require_once __DIR__ . '/Lizenz.php';
 
 /**
  * Ein Geraet (LoxBerry mit Plugin oder SmartFleet-Gateway) an einem Standort -
@@ -16,26 +15,6 @@ require_once __DIR__ . '/Lizenz.php';
  */
 final class Geraet
 {
-    /**
-     * Vorgaben, wenn die signierte Matrix keinen Block limits.geraete traegt
-     * (0 = unbegrenzt). Free: ein Geraet je Standort (Entscheidung
-     * 2026-10-06); bei den anderen Stufen begrenzen Speicher-, Werte- und
-     * Dashboardgrenzen ein Zusammenlegen vieler Kunden ohnehin.
-     * Bewusst NICHT ueber config.php ueberschreibbar - eine Lizenzgrenze wie
-     * max_standorte.
-     */
-    const STANDARD_MAX = array('free' => 1, 'silver' => 0, 'gold' => 0, 'enterprise' => 0);
-
-    public static function maxGeraete(string $tier, string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null): int
-    {
-        $g = Lizenz::grenzen($tier, 'geraete', $pfad, $signer);
-        if (is_array($g) && isset($g['max_geraete']) && is_int($g['max_geraete']) && $g['max_geraete'] >= 0) {
-            return $g['max_geraete'];
-        }
-        // Unbekannte Stufe: wie Free, nicht unbegrenzt.
-        return isset(self::STANDARD_MAX[$tier]) ? self::STANDARD_MAX[$tier] : 1;
-    }
-
     /**
      * Prueft Absender und Signatur einer Agent-Anfrage. null heisst
      * "abweisen" - der Aufrufer antwortet einheitlich mit 401, damit ein

@@ -1,5 +1,5 @@
 <?php
-// Entscheidungslogik des Systemschemas: Rechte-, Lizenz- und Audit-Pruefung,
+// Entscheidungslogik des Systemschemas: Rechte- und Audit-Pruefung,
 // dieselbe Struktur wie FM\Ui\DashboardApi. ui/schema-api.php ist nur die
 // duenne HTTP-Verkabelung.
 declare(strict_types=1);
@@ -11,7 +11,6 @@ use FM\Chart;
 use FM\Dashboard;
 use FM\DashboardDaten;
 use FM\Lang;
-use FM\Lizenz;
 use FM\Rollen;
 use FM\Schema;
 use FM\SchemaDaten;
@@ -28,7 +27,6 @@ require_once __DIR__ . '/../Chart.php';
 require_once __DIR__ . '/../Dashboard.php';
 require_once __DIR__ . '/../DashboardDaten.php';
 require_once __DIR__ . '/../Lang.php';
-require_once __DIR__ . '/../Lizenz.php';
 require_once __DIR__ . '/../Rollen.php';
 require_once __DIR__ . '/../Schema.php';
 require_once __DIR__ . '/../SchemaIconKatalog.php';
@@ -76,7 +74,6 @@ final class SchemaApi
      */
     public static function entscheiden(
         PDO $pdo, array $chk, array $wer, string $siteId, string $aktion, array $daten, int $now,
-        ?string $stufe = null, ?string $matrixPfad = null, ?string $signerPub32 = null,
         array $cfg = array(), ?callable $bildWeg = null
     ): array {
         $fehl = function (string $code): array { return array('ok' => false, 'code' => $code, 'data' => array()); };
@@ -99,11 +96,6 @@ final class SchemaApi
         }
         if (!Rollen::darfAmStandort($wer, $siteId, self::MIN[$aktion], $pdo)) {
             return $fehl('berechtigung');
-        }
-        $tier = $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo);
-        $pfad = $matrixPfad !== null ? $matrixPfad : Lizenz::STANDARD_PFAD;
-        if (!Schema::erlaubt($tier, $pfad, $signerPub32)) {
-            return $fehl('lizenz');
         }
 
         // msno fehlt oder ist null = die Standort-Ebene. 0 ist der LoxBerry
@@ -133,11 +125,8 @@ final class SchemaApi
 
         switch ($aktion) {
             case 'liste':
-                $grenze = Schema::wirksam($cfg, $tier, $pfad, $signerPub32);
                 return $gut(array(
                     'zeilen' => self::mitFreigabe($pdo, $siteId, Schema::liste($pdo, $siteId, $msno)),
-                    'anzahl' => Schema::anzahl($pdo, $siteId),
-                    'max'    => $grenze['max_schemas'],
                 ));
 
             case 'lesen':
@@ -147,12 +136,8 @@ final class SchemaApi
                 ));
 
             case 'daten':
-                // $pfad/$signerPub32 reisen mit: die Elementart 'wert' prueft
-                // in DashboardDaten die Lizenz "charts", und ohne die beiden
-                // Einhaengepunkte liesse sich der Fall nicht pruefen.
                 return $gut(array('elemente' => SchemaDaten::alle(
-                    $pdo, $schema, Schema::elemente($pdo, $schema['id']), $now, $tier, $cfg,
-                    $pfad, $signerPub32
+                    $pdo, $schema, Schema::elemente($pdo, $schema['id']), $now, $cfg
                 )));
 
             case 'verlauf':
@@ -180,7 +165,7 @@ final class SchemaApi
                     if ($ansicht !== null) {
                         $e['stufe'] = $ansicht;
                     }
-                    $voll = SchemaDaten::eineVoll($pdo, $schema, $e, $now, $tier, $cfg, $pfad, $signerPub32);
+                    $voll = SchemaDaten::eineVoll($pdo, $schema, $e, $now, $cfg);
                     if ($voll === null) {
                         return $fehl('ungueltig');
                     }
@@ -202,7 +187,7 @@ final class SchemaApi
                 // Element, das es (noch) nicht gibt, und durch dieselbe
                 // Anzeige-Kette geschickt wie ein echtes: So zeigt die
                 // Vorschau garantiert, was danach auf der Flaeche steht,
-                // samt Lizenzpruefung, Einheit und Wertzuordnung.
+                // samt Einheit und Wertzuordnung.
                 //
                 // Die Lage- und Stilfelder sind Platzhalter: SchemaDaten
                 // liest sie nicht, und elementGueltig() laeuft hier nicht -
@@ -235,13 +220,12 @@ final class SchemaApi
                 //
                 // In einem Aufruf, weil SchemaDaten::alle() einen
                 // gemeinsamen Zwischenspeicher haelt: Zwei getrennte
-                // Aufrufe kosteten die Lizenzpruefung und die Stufenspanne
-                // doppelt.
+                // Aufrufe kosteten die Stufenspanne doppelt.
                 $pseudoAuto = array_merge($pseudo, array(
                     'id' => 'vorschau_auto', 'einheit' => null, 'zu_0' => null, 'zu_1' => null,
                 ));
                 $liste = SchemaDaten::alle(
-                    $pdo, $schema, array($pseudo, $pseudoAuto), $now, $tier, $cfg, $pfad, $signerPub32
+                    $pdo, $schema, array($pseudo, $pseudoAuto), $now, $cfg
                 );
                 return $gut(array(
                     'wert' => $liste[0],
@@ -253,7 +237,7 @@ final class SchemaApi
 
             case 'quellen':
                 return $gut(self::quellen(
-                    $pdo, $siteId, $msno, $tier, $pfad, $signerPub32,
+                    $pdo, $siteId, $msno,
                     isset($daten['id']) && is_string($daten['id']) ? $daten['id'] : ''
                 ));
 
@@ -264,16 +248,15 @@ final class SchemaApi
                 // Der Bereich 0-999 oben sagt nur, dass die Zahl eine
                 // Geraetenummer SEIN koennte. Ein Schema auf msno 500 ohne
                 // Miniserver dieser Nummer listet keine Oberflaeche je
-                // (Schema::liste() fragt je Ebene), zaehlt aber gegen
-                // max_schemas und belegt den Platz dauerhaft.
+                // (Schema::liste() fragt je Ebene) und bliebe als
+                // unsichtbare Zeile liegen.
                 if ($msno !== null && !self::geraetGibtEs($pdo, $store, $siteId, $msno)) {
                     return $fehl('ungueltig');
                 }
-                $grenze = Schema::wirksam($cfg, $tier, $pfad, $signerPub32);
                 Audit::log($pdo, $wer, 'schema_anlegen', $siteId,
                     ($msno === null ? 'standort' : 'ms' . $msno) . ': ' . $daten['name'], $now);
                 $erg = Schema::anlegen($pdo, $siteId, $msno, $daten['name'],
-                    isset($wer['id']) ? (int)$wer['id'] : null, $now, $grenze['max_schemas']);
+                    isset($wer['id']) ? (int)$wer['id'] : null, $now);
                 return $erg['ok'] ? $gut(array('id' => $erg['id'])) : $fehl($erg['code']);
 
             case 'umbenennen':
@@ -334,7 +317,7 @@ final class SchemaApi
      * Eigener Einstieg statt eines Falls in entscheiden(): Der Upload kommt
      * als multipart/form-data, und ui/schema-api.php liest seinen Rumpf als
      * JSON. Die Pruefreihenfolge ist trotzdem dieselbe - Sitzung, Rolle,
-     * Lizenz, Zugehoerigkeit -, und sie steht hier, nicht im Endpunkt.
+     * Zugehoerigkeit -, und sie steht hier, nicht im Endpunkt.
      *
      * Das Audit steht VOR dem Ablegen, wie ueberall in diesem Projekt.
      * Die alte Datei verschwindet erst NACH dem erfolgreichen Schreiben der
@@ -345,8 +328,7 @@ final class SchemaApi
      */
     public static function bildSetzen(
         PDO $pdo, array $chk, array $wer, string $siteId, string $schemaId, array $datei,
-        \FM\BackupStore $bs, array $cfg, int $now,
-        ?string $stufe = null, ?string $matrixPfad = null, ?string $signerPub32 = null
+        \FM\BackupStore $bs, array $cfg, int $now
     ): array {
         $fehl = function (string $code): array { return array('ok' => false, 'code' => $code, 'data' => array()); };
 
@@ -361,11 +343,6 @@ final class SchemaApi
         }
         if (!Rollen::darfAmStandort($wer, $siteId, 'administrator', $pdo)) {
             return $fehl('berechtigung');
-        }
-        $tier = $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo);
-        $pfad = $matrixPfad !== null ? $matrixPfad : Lizenz::STANDARD_PFAD;
-        if (!Schema::erlaubt($tier, $pfad, $signerPub32)) {
-            return $fehl('lizenz');
         }
         $schema = Schema::lesen($pdo, $schemaId);
         if ($schema === null || $schema['site_id'] !== $siteId) {
@@ -484,17 +461,12 @@ final class SchemaApi
      * KEINE Gauges und kein Zustand, anders als beim Dashboard - auf der
      * Flaeche liegt kein Diagramm.
      *
-     * Chart-Werte nur mit Lizenz "charts"; die Systemkennzahlen sind
-     * Telemetrie und waren nie lizenzgesperrt.
-     *
      * $eigeneId faellt aus der Sprungzielliste heraus: Ein Link auf das
      * Schema, auf dem er liegt, ist ein Knopf ohne Wirkung.
      */
     private static function quellen(
-        PDO $pdo, string $siteId, ?int $msno, string $tier, string $pfad, ?string $signer,
-        string $eigeneId = ''
+        PDO $pdo, string $siteId, ?int $msno, string $eigeneId = ''
     ): array {
-        $chartsOk = true;
         $geraete  = array();
         foreach (DashboardDaten::geraete($pdo, $siteId) as $g) {
             $nr = (int)$g['msno'];
@@ -502,7 +474,7 @@ final class SchemaApi
                 continue;
             }
             $werte = array();
-            if ($chartsOk && empty($g['ist_loxberry'])) {
+            if (empty($g['ist_loxberry'])) {
                 foreach (Chart::darstellungListe($pdo, $siteId, $nr) as $z) {
                     $werte[] = array(
                         'ziel'  => (string)$z['block_uuid'] . '|' . (string)$z['out_name'],

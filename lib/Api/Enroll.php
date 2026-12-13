@@ -383,11 +383,6 @@ final class Enroll
             if ($now < (int)$ca['nbf'] || $now > (int)$ca['exp']) {
                 return array('status' => 403, 'data' => array('error' => 'lizenz_abgelaufen'));
             }
-            $tier = (isset($ca['tier']) && is_string($ca['tier'])) ? $ca['tier'] : '';
-            $max = \FM\Geraet::maxGeraete($tier);
-            if ($max > 0 && count($store->geraete($siteId)) >= $max) {
-                return array('status' => 403, 'data' => array('error' => 'geraetegrenze_erreicht'));
-            }
         }
 
         try {

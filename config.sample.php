@@ -256,18 +256,4 @@ return array(
     //     'detail_tage'  => 90,      // 5-Minuten-Detail in Tagen (1-3650)
     //     'stunden_tage' => 1095,    // Stundenwerte in Tagen (1-3650)
     // ),
-
-    // Optional: die Hoechstzahl der Dashboards (FM\Dashboard::locked()),
-    // Systemschemas (FM\Schema::locked()) und Alarmregeln
-    // (FM\AlarmRegel::locked()) je Standort fest verdrahten, dasselbe Prinzip
-    // wie 'charts' oben. Fehlt der Schluessel, gilt die Lizenzstufe. Ist er
-    // GESETZT, gewinnt er fuer JEDEN Standort. Unterhalb Enterprise kann die Datei nur
-    // EINSCHRAENKEN (eine Zahl ueber der Lizenz oder 0 wirkt nicht), bei
-    // einer unbegrenzten Stufe (Gold, Enterprise) setzt eine positive Zahl
-    // die Grenze. In Enterprise gilt der Wert der Datei, 0 = unbegrenzt.
-    // Gedacht vor allem fuer Instanzen, die ein Betreiber fuer seine Kunden
-    // hostet: der Kunde hat keinen Zugriff auf diese Datei.
-    // 'dashboards' => array('max_dashboards' => 20),
-    // 'schemas'    => array('max_schemas' => 20),
-    // 'alarme'     => array('max_regeln' => 25),
 );

@@ -146,14 +146,11 @@ final class DashboardDaten
     }
 
     /**
-     * @param ?string $pfad   Matrixpfad, null = die ausgelieferte, signierte Matrix
-     * @param ?string $signer Signaturschluessel, null = die eingebaute Wurzel
      * @param ?array  $cache  Zwischenspeicher je Dashboard, siehe gemerkt()
      * @return array Eintrag mit mindestens id, art, msno, geraet, status.
      */
     public static function eine(
-        PDO $pdo, array $kachel, string $siteId, int $now, string $tier, array $cfg, array $geraete,
-        ?string $pfad = null, ?string $signer = null, ?array &$cache = null
+        PDO $pdo, array $kachel, string $siteId, int $now, array $cfg, array $geraete, ?array &$cache = null
     ): array {
         $basis = array(
             'id' => isset($kachel['id']) ? (string)$kachel['id'] : '',
@@ -173,9 +170,9 @@ final class DashboardDaten
 
         switch ($kachel['art']) {
             case 'wert':
-                return array_merge($basis, self::wert($pdo, $kachel, $siteId, $now, $tier, $cfg, $pfad, $signer, $cache));
+                return array_merge($basis, self::wert($pdo, $kachel, $siteId, $now, $cfg, $cache));
             case 'system':
-                return array_merge($basis, self::system($pdo, $kachel, $siteId, $now, $tier, $cfg, $cache));
+                return array_merge($basis, self::system($pdo, $kachel, $siteId, $now, $cfg, $cache));
             case 'gauge':
                 return array_merge($basis, self::gauge($pdo, $kachel, $siteId, $geraet, $cache));
             case 'zustand':
@@ -186,8 +183,7 @@ final class DashboardDaten
 
     /** @return array<int,array> in derselben Reihenfolge wie $kacheln. */
     public static function alle(
-        PDO $pdo, array $dash, array $kacheln, int $now, string $tier, array $cfg,
-        ?string $pfad = null, ?string $signer = null
+        PDO $pdo, array $dash, array $kacheln, int $now, array $cfg
     ): array {
         $geraete = self::geraete($pdo, (string)$dash['site_id']);
         // EIN Zwischenspeicher fuer das ganze Dashboard - siehe gemerkt().
@@ -195,7 +191,7 @@ final class DashboardDaten
         $out = array();
         foreach ($kacheln as $k) {
             $out[] = self::eine(
-                $pdo, $k, (string)$dash['site_id'], $now, $tier, $cfg, $geraete, $pfad, $signer, $cache
+                $pdo, $k, (string)$dash['site_id'], $now, $cfg, $geraete, $cache
             );
         }
         return $out;
@@ -210,8 +206,7 @@ final class DashboardDaten
     }
 
     private static function wert(
-        PDO $pdo, array $k, string $siteId, int $now, string $tier, array $cfg,
-        ?string $pfad = null, ?string $signer = null, ?array &$cache = null
+        PDO $pdo, array $k, string $siteId, int $now, array $cfg, ?array &$cache = null
     ): array {
         // 'fehlt' ist bewusst derselbe Status wie bei einer abgewaehlten
         // Quelle: die Kachel bleibt stehen und zeigt ihren vorhandenen
@@ -268,7 +263,7 @@ final class DashboardDaten
     }
 
     private static function system(
-        PDO $pdo, array $k, string $siteId, int $now, string $tier, array $cfg, ?array &$cache = null
+        PDO $pdo, array $k, string $siteId, int $now, array $cfg, ?array &$cache = null
     ): array {
         $msno    = (int)$k['msno'];
         $katalog = Systemmetriken::fuerNummer($pdo, $siteId, $msno);

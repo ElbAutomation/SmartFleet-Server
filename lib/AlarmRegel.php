@@ -1,7 +1,6 @@
 <?php
 // Alarmmanagement: Regeln je Standort lesen, pruefen, speichern, schalten,
-// loeschen; Standortvorgaben fuer Mindestdauer und Erinnerung; Grenze der
-// Regeln je Standort nach Lizenzstufe (Spec 4, 8).
+// loeschen; Standortvorgaben fuer Mindestdauer und Erinnerung.
 //
 // pruefen() ist die EINE Stelle, an der ein Request zu einer Regel wird.
 // Jeder Wert wird gegen die Kataloge in AlarmLogik bzw. gegen den Bestand
@@ -23,18 +22,6 @@ require_once __DIR__ . '/Nummern.php';
 
 final class AlarmRegel
 {
-    const CONFIG_KEY     = 'alarme';
-    const FELDER         = array('max_regeln');
-    const MAX_OBERGRENZE = 10000;
-
-    /** Vorgaben je Stufe (0 = unbegrenzt), falls die Matrix keinen Block "limits.alarme" traegt. */
-    const STANDARD = array(
-        'free'       => array('max_regeln' => 5),
-        'silver'     => array('max_regeln' => 5),
-        'gold'       => array('max_regeln' => 0),
-        'enterprise' => array('max_regeln' => 0),
-    );
-
     const TITEL_MAX        = 190;
     const BESCHREIBUNG_MAX = 500;
     const EMPFAENGER_MAX   = 20;
@@ -46,67 +33,6 @@ final class AlarmRegel
 
     /** Liste der geloeschten Standardregeln (standard_key) in fm_site_config. */
     const STANDARD_GELOESCHT = 'alarm_standard_geloescht';
-
-    public static function erlaubt(string $tier, string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null): bool
-    {
-        return Lizenz::hat($tier, 'alarme', $pfad, $signer);
-    }
-
-    /** Ist config.php[alarme] gesetzt (auch als leeres array()), gewinnt es bedingungslos. */
-    public static function locked(array $cfg): bool
-    {
-        return array_key_exists(self::CONFIG_KEY, $cfg) && is_array($cfg[self::CONFIG_KEY]);
-    }
-
-    /** Alles-oder-nichts: bekannte Schluessel, ganze Zahlen im erlaubten Bereich. */
-    public static function gueltigeGrenze($a): bool
-    {
-        if (!is_array($a)) {
-            return false;
-        }
-        foreach ($a as $k => $v) {
-            if (!in_array($k, self::FELDER, true) || !is_int($v) || $v < 0 || $v > self::MAX_OBERGRENZE) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    public static function stufenGrenzen(string $tier, string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null): array
-    {
-        $basis = isset(self::STANDARD[$tier]) ? self::STANDARD[$tier] : self::STANDARD['silver'];
-        $m = Lizenz::grenzen($tier, 'alarme', $pfad, $signer);
-        if ($m !== null && self::gueltigeGrenze($m)) {
-            $basis = array_merge($basis, $m);
-        }
-        return $basis;
-    }
-
-    /**
-     * Wirksame Grenze - dieselbe Rangfolge wie Dashboard::wirksam():
-     * config.php (gesperrt) vor Stufenvorgabe; unterhalb Enterprise kann
-     * config.php nur einschraenken.
-     *
-     * @return array{max_regeln: ?int, gesperrt: bool} null = unbegrenzt
-     */
-    public static function wirksam(array $cfg, string $tier, string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null): array
-    {
-        $basis    = self::stufenGrenzen($tier, $pfad, $signer);
-        $gesperrt = self::locked($cfg);
-        $wert     = (int)$basis['max_regeln'];
-        if ($gesperrt) {
-            $c = $cfg[self::CONFIG_KEY];
-            if (self::gueltigeGrenze($c) && isset($c['max_regeln'])) {
-                $v = (int)$c['max_regeln'];
-                if ($tier === 'enterprise') {
-                    $wert = $v;
-                } elseif ($v > 0) {
-                    $wert = ($wert > 0) ? min($wert, $v) : $v;
-                }
-            }
-        }
-        return array('max_regeln' => $wert > 0 ? $wert : null, 'gesperrt' => $gesperrt);
-    }
 
     public static function anzahl(PDO $pdo, string $siteId): int
     {
@@ -441,27 +367,14 @@ final class AlarmRegel
     }
 
     /**
-     * Legt eine Regel an ($id === null) oder ersetzt sie. Mit $max liefert
-     * das Anlegen 0, wenn der Standort die Grenze schon erreicht hat. Empfaenger werden
+     * Legt eine Regel an ($id === null) oder ersetzt sie. Empfaenger werden
      * vollstaendig neu geschrieben, Zustaende geloescht (Spec 5.4: wer eine
      * Regel aendert, hat den Alarm vor Augen - keine Erholungsmail).
      */
-    public static function speichern(PDO $pdo, string $siteId, ?int $id, array $r, array $empfaenger, string $wer, int $now,
-        ?int $max = null): int
+    public static function speichern(PDO $pdo, string $siteId, ?int $id, array $r, array $empfaenger, string $wer, int $now): int
     {
         $pdo->beginTransaction();
         try {
-            // Grenze fuer eine NEUE Regel gesperrt gezaehlt: zwei gleichzeitige
-            // Speichervorgaenge koennten sie sonst gemeinsam um eins
-            // ueberschreiten. 0 = nichts angelegt.
-            if ($id === null && $max !== null) {
-                $st = $pdo->prepare('SELECT COUNT(*) FROM fm_alarm_regel WHERE site_id = ? FOR UPDATE');
-                $st->execute(array($siteId));
-                if ((int)$st->fetchColumn() >= $max) {
-                    $pdo->rollBack();
-                    return 0;
-                }
-            }
             $werte = array($r['titel'], $r['beschreibung'], !empty($r['aktiv']) ? 1 : 0, $r['geraet'], $r['msno'],
                 $r['quelle'], $r['quelle_key'], $r['operator'], $r['schwelle'], $r['schweregrad'],
                 $r['dauer_s'], $r['erinnern_s'], isset($r['ruhe_s']) ? $r['ruhe_s'] : null, !empty($r['erholung_melden']) ? 1 : 0);

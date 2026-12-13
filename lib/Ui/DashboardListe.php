@@ -37,9 +37,8 @@ final class DashboardListe
         // dieser Liste, seit der Knopf dazukam - t() gibt dann den
         // SCHLUESSEL zurueck, und im Titel stand roh "ansehen".
         'oeffnen', 'ansehen', 'umbenennen', 'loeschen',
-        'fehler_grenze', 'fehler_name', 'fehler_lizenz', 'fehler_sitzung', 'fehler_csrf',
+        'fehler_name', 'fehler_sitzung', 'fehler_csrf',
         'fehler_antwort', 'fehler_berechtigung', 'fehler_unbekannt',
-        'lizenz_begrenzt', 'lizenz_voll', 'lizenz_unbegrenzt',
     );
 
     /**
@@ -92,10 +91,6 @@ final class DashboardListe
         $html .= '<div class="fm-charts-werkzeug">' . "\n";
         $html .= '<div class="fm-charts-werkzeug-links"><div>' . "\n";
         $html .= '<p class="fm-charts-hinweis">' . $t('dashboard.hilfe') . '</p>' . "\n";
-        // Belegte und freie Lizenzplaetze des Standorts (Nutzerwunsch
-        // 2026-10-01, Vorbild Reiter Standorte). Den Satz setzt das Skript
-        // aus 'anzahl' und 'max' der Listenantwort.
-        $html .= '<p class="fm-form-help" data-dl="lizenz" hidden></p>' . "\n";
         $html .= '</div></div>' . "\n";
         if ($darfAendern) {
             $html .= '<div class="fm-charts-werkzeug-rechts">' . "\n";

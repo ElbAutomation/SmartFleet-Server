@@ -122,11 +122,6 @@ final class FreigabeApi
             if ($dash === null || $dash['site_id'] !== $siteId) {
                 return $fehl('unbekannt');
             }
-            $tier = $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo);
-            $pfad = $matrixPfad !== null ? $matrixPfad : Lizenz::STANDARD_PFAD;
-            if (!Dashboard::erlaubt($tier, $pfad, $signerPub32)) {
-                return $fehl('lizenz');
-            }
         }
 
         if ($art === 'schema') {
@@ -144,11 +139,6 @@ final class FreigabeApi
             $schema = Schema::lesen($pdo, $ziel);
             if ($schema === null || $schema['site_id'] !== $siteId) {
                 return $fehl('unbekannt');
-            }
-            $tier = $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo);
-            $pfad = $matrixPfad !== null ? $matrixPfad : Lizenz::STANDARD_PFAD;
-            if (!Schema::erlaubt($tier, $pfad, $signerPub32)) {
-                return $fehl('lizenz');
             }
         }
 

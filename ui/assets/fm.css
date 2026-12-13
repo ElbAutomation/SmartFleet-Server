@@ -6193,7 +6193,6 @@ code + .fm-btn-icon {
 
 .fm-alarm-meldung { margin: 0 0 12px; text-align: left; }
 .fm-alarm-meldung[hidden] { display: none; }
-.fm-alarm-grenze[hidden] { display: none; }
 .fm-alarm-neu { display: inline-flex; align-items: center; gap: 6px; }
 .fm-alarm-neu svg { width: 16px; height: 16px; }
 

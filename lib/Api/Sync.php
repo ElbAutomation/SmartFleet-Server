@@ -573,16 +573,11 @@ final class Sync
                 // ueber dem Budget" (auf testapp bis 2,99 s) zeigte in Wahrheit
                 // die Mail, nicht die Datenbank (Serveroptimierung M11).
                 $versandDauer = 0.0;
-                if (Lizenz::hat($stufe, 'alarme')) {
-                    $ereignisse = AlarmLauf::laufen($pdo, $now, $fleetRows, min(AlarmLauf::BUDGET_S, $alarmRest));
-                    $alarmDauer = microtime(true) - $alarmStart;
-                    $versandStart = microtime(true);
-                    AlarmVersand::senden($pdo, $ereignisse, $cfg, $now);
-                    $versandDauer = microtime(true) - $versandStart;
-                } else {
-                    AlarmLauf::cursorNachziehen($pdo, $now);
-                    $alarmDauer = microtime(true) - $alarmStart;
-                }
+                $ereignisse = AlarmLauf::laufen($pdo, $now, $fleetRows, min(AlarmLauf::BUDGET_S, $alarmRest));
+                $alarmDauer = microtime(true) - $alarmStart;
+                $versandStart = microtime(true);
+                AlarmVersand::senden($pdo, $ereignisse, $cfg, $now);
+                $versandDauer = microtime(true) - $versandStart;
                 if ($alarmDauer > self::ALARM_BUDGET) {
                     error_log('fm sync: Alarmlauf (Auswertung) ' . round($alarmDauer, 3)
                         . 's - ueber dem Budget von ' . self::ALARM_BUDGET . 's');

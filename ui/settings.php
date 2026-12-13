@@ -440,10 +440,7 @@ function settings_standort_anlegen(
  * Standort ($weg 'hinzufuegen', Ziel $zielSite) oder den Ersatz eines
  * Gateways ($weg 'ersetzen', Ziel $zielGeraet) - Spec
  * 2026-10-06-mehrere-geraete, 4.1. Dieselben Pruefungen wie
- * settings_standort_anlegen(); "hinzufuegen" prueft zusaetzlich vorab die
- * Gatewaygrenze der Lizenzstufe (Geraet::maxGeraete, Stufe aus demselben
- * CA-Zertifikat, das Api\Enroll beim Einloesen liest) - der Code soll gar
- * nicht erst entstehen, wenn er beim Koppeln abgewiesen wuerde.
+ * settings_standort_anlegen().
  *
  * @return array ok, fehlercode, meldung, deploy_code, expires, name (Standort
  *   bzw. Gateway fuer das Ergebnis-Popup)
@@ -493,17 +490,6 @@ function settings_gateway_code(
         return $leer;
     }
     if ($weg === 'hinzufuegen') {
-        try {
-            $ca = FM\Cert::decode($caCertAufgeloest);
-        } catch (\Throwable $e) {
-            $leer['fehlercode'] = 'kein_ca_cert';
-            return $leer;
-        }
-        $max = FM\Geraet::maxGeraete((isset($ca['tier']) && is_string($ca['tier'])) ? $ca['tier'] : '');
-        if ($max > 0 && count($store->geraete($zielSite)) >= $max) {
-            $leer['fehlercode'] = 'geraetegrenze';
-            return $leer;
-        }
         $anzeige = (string)$site['name'];
     }
 
@@ -2607,7 +2593,6 @@ function settings_msg_banner(string $code, string $zusatz = ''): array
         case 'versand':
         case 'standort':
         case 'gateway':
-        case 'geraetegrenze':
         case 'standortgrenze':
         case 'standort_lizenz_abgelaufen':
         case 'mehrere_gateways':

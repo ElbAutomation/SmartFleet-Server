@@ -162,8 +162,7 @@ final class SchemaDaten
      * @return array|null null, wenn das Element gar keine Datenquelle hat.
      */
     public static function eineVoll(
-        PDO $pdo, array $schema, array $element, int $now, string $tier, array $cfg,
-        ?string $pfad = null, ?string $signer = null
+        PDO $pdo, array $schema, array $element, int $now, array $cfg
     ): ?array {
         if (!in_array($element['art'], Schema::DATEN_ARTEN, true)) {
             return null;
@@ -171,8 +170,8 @@ final class SchemaDaten
         $geraete = DashboardDaten::geraete($pdo, (string)$schema['site_id']);
         $cache   = array();
         return DashboardDaten::eine(
-            $pdo, self::alsKachel($element), (string)$schema['site_id'], $now, $tier, $cfg,
-            $geraete, $pfad, $signer, $cache
+            $pdo, self::alsKachel($element), (string)$schema['site_id'], $now, $cfg,
+            $geraete, $cache
         );
     }
 
@@ -188,13 +187,11 @@ final class SchemaDaten
      *                         zustand:?int}>
      */
     public static function alle(
-        PDO $pdo, array $schema, array $elemente, int $now, string $tier, array $cfg,
-        ?string $pfad = null, ?string $signer = null
+        PDO $pdo, array $schema, array $elemente, int $now, array $cfg
     ): array {
         $geraete = null;
         // EIN Zwischenspeicher fuer die ganze Flaeche - siehe
-        // DashboardDaten::gemerkt(). Ohne ihn liefe je Element eine eigene
-        // Ed25519-Verifikation der Lizenzmatrix.
+        // DashboardDaten::gemerkt().
         $cache = array();
         $out   = array();
         foreach ($elemente as $e) {
@@ -212,8 +209,8 @@ final class SchemaDaten
                 $geraete = DashboardDaten::geraete($pdo, (string)$schema['site_id']);
             }
             $d = DashboardDaten::eine(
-                $pdo, self::alsKachel($e), (string)$schema['site_id'], $now, $tier, $cfg,
-                $geraete, $pfad, $signer, $cache
+                $pdo, self::alsKachel($e), (string)$schema['site_id'], $now, $cfg,
+                $geraete, $cache
             );
             $basis['status'] = isset($d['status']) ? (string)$d['status'] : 'fehlt';
             $basis['label']  = isset($d['label']) ? (string)$d['label'] : '';

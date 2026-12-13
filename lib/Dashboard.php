@@ -2,110 +2,16 @@
 // Dashboards: frei zusammengestellte Kachelansichten. Diese Klasse kennt
 // weder HTTP noch Markup - Rechte und Audit liegen in FM\Ui\DashboardApi,
 // die Ausgabe in FM\Ui\DashboardListe und ui/dashboard.php.
-//
-// Aufbau der Grenzen-Methoden bewusst Wort fuer Wort nach FM\Chart: dieselbe
-// Rangfolge, dieselbe Rueckfallvorgabe, dieselbe fail-closed-Auslegung. Zwei
-// Fassungen derselben Regel wuerden auseinanderlaufen.
 declare(strict_types=1);
 
 namespace FM;
 
 use PDO;
 
-require_once __DIR__ . '/Lizenz.php';
 require_once __DIR__ . '/ChartFreigabe.php';
 
 final class Dashboard
 {
-    const CONFIG_KEY = 'dashboards';
-    const FELDER     = array('max_dashboards');
-    const MAX_OBERGRENZE = 1000;
-
-    /**
-     * Vorgaben je Stufe; 0 = unbegrenzt. Sie gelten, wenn die signierte
-     * Matrix keinen Block "limits" fuer "dashboards" traegt, und entsprechen
-     * den Werten der Spec.
-     */
-    const STANDARD = array(
-        'free'       => array('max_dashboards' => 2),
-        'silver'     => array('max_dashboards' => 2),
-        'gold'       => array('max_dashboards' => 0),
-        'enterprise' => array('max_dashboards' => 0),
-    );
-
-    /** Ist config.php[dashboards] gesetzt (auch als leeres array()), gewinnt es bedingungslos. */
-    public static function locked(array $cfg): bool
-    {
-        return array_key_exists(self::CONFIG_KEY, $cfg) && is_array($cfg[self::CONFIG_KEY]);
-    }
-
-    /** Alles-oder-nichts: bekannte Schluessel, ganze Zahlen im erlaubten Bereich. */
-    public static function gueltigeGrenze($a): bool
-    {
-        if (!is_array($a)) {
-            return false;
-        }
-        foreach ($a as $k => $v) {
-            if (!in_array($k, self::FELDER, true) || !is_int($v)) {
-                return false;
-            }
-            if ($v < 0 || $v > self::MAX_OBERGRENZE) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    public static function erlaubt(string $tier, string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null): bool
-    {
-        return Lizenz::hat($tier, 'dashboards', $pfad, $signer);
-    }
-
-    public static function stufenGrenzen(string $tier, string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null): array
-    {
-        $basis = isset(self::STANDARD[$tier]) ? self::STANDARD[$tier] : self::STANDARD['silver'];
-        $m = Lizenz::grenzen($tier, 'dashboards', $pfad, $signer);
-        if ($m !== null && self::gueltigeGrenze($m)) {
-            $basis = array_merge($basis, $m);
-        }
-        return $basis;
-    }
-
-    /**
-     * Wirksame Grenze. Rangfolge: config.php (gesperrt) vor Stufenvorgabe.
-     * Unterhalb Enterprise kann config.php nur EINSCHRAENKEN - "unbegrenzt"
-     * (0) gibt es dort nicht, sonst waere die Sperre ein Freibrief.
-     *
-     * Kein Inhaber- und kein Standort-Formular, anders als bei den
-     * Chart-Grenzen (Spec 4.2): Stufe und config.php genuegen.
-     *
-     * @return array{max_dashboards: ?int, gesperrt: bool}
-     */
-    public static function wirksam(
-        array $cfg, string $tier, string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null
-    ): array {
-        $basis    = self::stufenGrenzen($tier, $pfad, $signer);
-        $gesperrt = self::locked($cfg);
-        $wert     = (int)$basis['max_dashboards'];
-        if ($gesperrt) {
-            $c = $cfg[self::CONFIG_KEY];
-            if (self::gueltigeGrenze($c) && isset($c['max_dashboards'])) {
-                $v = (int)$c['max_dashboards'];
-                if ($tier === 'enterprise') {
-                    $wert = $v;
-                } elseif ($v > 0) {
-                    // $basis 0 hiesse "unbegrenzt" - min(0, $v) waere dann 0
-                    // und machte aus einer Einschraenkung das Gegenteil.
-                    $wert = ($wert > 0) ? min($wert, $v) : $v;
-                }
-            }
-        }
-        return array(
-            'max_dashboards' => $wert > 0 ? $wert : null,
-            'gesperrt'       => $gesperrt,
-        );
-    }
-
     const NAME_MAX = 120;
 
     /** Wie Store::neueSiteId(): Praefix plus 16 Hex-Zeichen aus dem Zufallsgenerator. */
@@ -192,23 +98,13 @@ final class Dashboard
         return $n;
     }
 
-    /**
-     * $max null = unbegrenzt. Die Zaehlung sitzt VOR dem Insert und ist
-     * nicht sperrend: zwei gleichzeitige Anlagen koennen die Grenze knapp
-     * ueberschreiten. Als geringfuegig eingestuft, dieselbe Abwaegung wie
-     * bei Chart::auswahlAendern().
-     *
-     * @return array{ok:bool,code:string,id:string}
-     */
+    /** @return array{ok:bool,code:string,id:string} */
     public static function anlegen(
-        PDO $pdo, string $siteId, ?int $msno, string $name, ?int $userId, int $now, ?int $max
+        PDO $pdo, string $siteId, ?int $msno, string $name, ?int $userId, int $now
     ): array {
         $n = self::nameGueltig($name);
         if ($n === null) {
             return array('ok' => false, 'code' => 'name', 'id' => '');
-        }
-        if ($max !== null && self::anzahl($pdo, $siteId) >= $max) {
-            return array('ok' => false, 'code' => 'grenze', 'id' => '');
         }
         $id = self::neueId('dash');
         $pdo->prepare('INSERT INTO fm_dashboard (id, site_id, msno, name, created_at, updated_at, created_by)'
