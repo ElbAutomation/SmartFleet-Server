@@ -23,7 +23,7 @@ final class Mailcode
     // Hash der Sitzungs-ID, nicht die ID selbst - dasselbe Prinzip wie bei
     // fm_psession: wer die Tabelle liest, kommt nicht an den Klartext.
     //
-    // fm_meta.k ist VARCHAR(64) (siehe schema/001_init.sql) - ein sha256-Hash
+    // fm_meta.k ist VARCHAR(64) (siehe schema/081_grundlage.sql) - ein sha256-Hash
     // allein wuerde die Spalte exakt ausfuellen, ein Praefix davor braeuchte
     // mehr Platz als da ist. Deshalb ein kurzes Kuerzel ("mek:" - mail-einmal-
     // code) plus ein auf 60 Zeichen gekuerzter Hash, macht zusammen 64. Der

@@ -88,7 +88,7 @@
 // nicht zwei Episoden anlegen - die zuerst verschickte URL waere sofort tot,
 // und der Partner klickt aus der Mail auf eine 404, die ihm nichts erklaert.
 // ausloesen() reserviert den Platz deshalb ueber einen UNIQUE-Index
-// (aktiv_marker, schema/008_notzugang.sql) und faengt den
+// (aktiv_marker, schema/081_grundlage.sql) und faengt den
 // Duplicate-Key-Fehler (SQLSTATE 23000) ab - dasselbe Muster wie beim
 // Nonce-Replay-Schutz (CLAUDE.md).
 declare(strict_types=1);

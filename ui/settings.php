@@ -4065,7 +4065,7 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
     $cfg = FM\Config::load();
     $pdo = FM\Db::connect($cfg['db']);
     // Wendet neue schema/*.sql-Dateien an, falls noch nicht geschehen (siehe
-    // 012_deploy_code.sql) - ausserhalb von setup.php gibt es sonst keinen
+    // Db::migrateWennNoetig) - ausserhalb von setup.php gibt es sonst keinen
     // Weg, eine bereits eingerichtete Installation nachzuziehen (kein Cron
     // auf Shared Hosting). Ohne ausstehende Datei nur eine Abfrage gegen
     // fm_meta, erst dann Sperre und DDL (FM\Db::migrateWennNoetig()).

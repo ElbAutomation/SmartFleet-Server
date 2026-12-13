@@ -23,7 +23,7 @@ use Throwable;
 
 final class Audit
 {
-    // Spaltenbreiten aus schema/007_ui.sql (fm_audit) - Werte werden
+    // Spaltenbreiten aus schema/081_grundlage.sql (fm_audit) - Werte werden
     // GEKUERZT, nicht abgeschnitten bis der INSERT scheitert. MySQL und
     // MariaDB stehen beide standardmaessig auf STRICT_TRANS_TABLES; ein zu
     // langer Wert wirft dort, statt ihn stillschweigend zu kappen.

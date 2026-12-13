@@ -89,7 +89,7 @@ final class Events
      * kein Geraet beim Kunden betrifft (z.B. FM\Storage - Speicherplatz auf
      * DIESEM Server, nicht auf dem LoxBerry). msno 0 ist bereits "der
      * LoxBerry" (siehe schwereJeMsno()), ein rohes -1 passt nicht in die
-     * Spalte (INT UNSIGNED - server/schema/006_event.sql) - deshalb ein
+     * Spalte (INT UNSIGNED - schema/081_grundlage.sql) - deshalb ein
      * eigener, kleiner, garantiert kollisionsfreier Wert (kein Standort hat
      * je 9999 Miniserver).
      */

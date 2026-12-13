@@ -2,7 +2,7 @@
 // Sitzungen der Partner-UI, in einer eigenen Tabelle statt PHPs
 // Sitzungsverwaltung.
 //
-// Begruendung (siehe fm_psession in schema/007_ui.sql): PHPs session.save_path
+// Begruendung (siehe fm_psession in schema/081_grundlage.sql): PHPs session.save_path
 // zeigt beim Hoster typischerweise auf ein gemeinsames Verzeichnis, lesbar
 // fuer andere Kunden desselben Servers. Wer diese Sitzung uebernimmt, saehe
 // die Konfiguration aller Kundenanlagen samt recovery.key.

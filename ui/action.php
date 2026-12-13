@@ -201,7 +201,7 @@ function action_ausfuehren(
     // ausloesbar - das braucht der Partner, wenn der erste Versuch
     // scheiterte. substr(...,0,32) ist keine zufaellige Kuerzung, sondern
     // passt exakt auf die Spaltenbreite CHAR(32) von fm_job.idem (siehe
-    // schema/001_init.sql) - ein sha256-Hash waere mit 64 Zeichen zu lang.
+    // schema/081_grundlage.sql) - ein sha256-Hash waere mit 64 Zeichen zu lang.
     //
     // Dieses Fenster passt NICHT fuer tunnel_open/tunnel_close - siehe der
     // eigene Zweig oben, der stattdessen die Challenge-Nonce benutzt

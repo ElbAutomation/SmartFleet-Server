@@ -31,7 +31,7 @@ final class Auth
     const MIN_LEN = 12;
 
     // Eingebautes Support-Konto (Nutzerwunsch 2026-09-05, schema/
-    // 019_remotesupport.sql) - Rolle Inhaber, standardmaessig deaktiviert,
+    // 081_grundlage.sql) - Rolle Inhaber, standardmaessig deaktiviert,
     // nicht loeschbar (siehe settings_nutzer_loeschen()). Der Partner
     // aktiviert es bei Bedarf, teilt das dabei einmalig gezeigte Passwort
     // dem Support mit und deaktiviert danach wieder.

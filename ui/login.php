@@ -675,7 +675,7 @@ function login_user_roh(PDO $pdo, int $id): array
 }
 
 // Wiederherstellungscodes stehen als Hash, durch Komma getrennt, in
-// fm_puser.recovery (siehe schema/007_ui.sql). Ein verbrauchter wird
+// fm_puser.recovery (siehe schema/081_grundlage.sql). Ein verbrauchter wird
 // GELEERT, nicht entfernt, damit die Zahl der verbleibenden ablesbar
 // bleibt.
 function login_recovery_pruefen(PDO $pdo, array $user, string $eingabe): bool

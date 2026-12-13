@@ -97,7 +97,14 @@ final class Db
      * Die Buchfuehrung wird nach JEDER Datei geschrieben: Scheitert Datei 3,
      * sind 1 und 2 vermerkt und werden beim naechsten Lauf nicht wiederholt.
      *
+     * Die Grundlage (GRUNDLAGE) fasst die Migrationen bis 1.7.3 zusammen. Hat
+     * eine Datenbank schon Eintraege, laeuft sie nicht: Stehen alle alten
+     * Namen aus schema/alt/namen.txt in der Buchfuehrung, wird sie nur
+     * eingetragen; sonst bricht migrate() mit "schema_pflichtstufe:1.7.3" ab,
+     * ohne etwas zu veraendern.
+     *
      * @return array Namen der angewandten Dateien
+     * @throws RuntimeException schema_pflichtstufe:<version>
      */
     public static function migrate(PDO $pdo, int $warten = 2, ?string $schemaDir = null): array
     {
@@ -116,6 +123,12 @@ final class Db
                 if (in_array($datei, $done, true)) {
                     continue;
                 }
+                if ($datei === self::GRUNDLAGE && $done) {
+                    self::altstandPruefen($done, dirname($f));
+                    $done[] = $datei;
+                    self::buchen($pdo, $done);
+                    continue;
+                }
                 $sql = file_get_contents($f);
                 if ($sql === false) {
                     throw new RuntimeException('Schemadatei nicht lesbar: ' . $datei);
@@ -127,9 +140,7 @@ final class Db
                 }
                 $done[]    = $datei;
                 $applied[] = $datei;
-                $ins = $pdo->prepare('INSERT INTO fm_meta (k, v) VALUES (?, ?) '
-                                   . 'ON DUPLICATE KEY UPDATE v = VALUES(v)');
-                $ins->execute(array('schema_applied', json_encode(array_values($done))));
+                self::buchen($pdo, $done);
             }
             return $applied;
         } finally {
@@ -173,6 +184,28 @@ final class Db
             }
         }
         return $out;
+    }
+
+    /** Die Grundlage, die die Migrationen bis PFLICHTSTUFE zusammenfasst. */
+    const GRUNDLAGE = '081_grundlage.sql';
+
+    /** Der Stand, den eine bestehende Installation vor der Grundlage haben muss. */
+    const PFLICHTSTUFE = '1.7.3';
+
+    /** Wirft, wenn nicht alle alten Migrationen angewandt sind. */
+    private static function altstandPruefen(array $done, string $dir): void
+    {
+        $namen = @file($dir . '/alt/namen.txt', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        if (!is_array($namen) || !$namen || array_diff($namen, $done)) {
+            throw new RuntimeException('schema_pflichtstufe:' . self::PFLICHTSTUFE);
+        }
+    }
+
+    private static function buchen(PDO $pdo, array $done): void
+    {
+        $ins = $pdo->prepare('INSERT INTO fm_meta (k, v) VALUES (?, ?) '
+                           . 'ON DUPLICATE KEY UPDATE v = VALUES(v)');
+        $ins->execute(array('schema_applied', json_encode(array_values($done))));
     }
 
     /** Als gebundener Parameter - PrefixedPdo schreibt ihn nicht um. */
