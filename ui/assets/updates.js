@@ -264,6 +264,10 @@
         if (r) {
             var c = r.code || 'intern';
             banner($('fm-update-modal-meldung'), text('code.' + c, r.arg), 'danger');
+        } else if (z && z.schritt === 'fertig' && z.verwaist && z.verwaist.length) {
+            // Nicht mehr benoetigte Dateien: die Liste steht nach OK im Reiter.
+            banner($('fm-update-modal-meldung'), text('verwaist_banner').replace('%s', z.ziel_v)
+                .replace('%s', String(z.verwaist.length)), 'warn');
         } else if (z && z.schritt === 'fertig') {
             banner($('fm-update-modal-meldung'), text('schritt.fertig'), 'ok');
         } else if (z) {

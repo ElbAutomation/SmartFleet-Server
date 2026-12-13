@@ -60,9 +60,14 @@ final class Ablauf
     private $laden;
     /** @var string */
     private $flag;
+    /** @var string[] absolute Pfade, die nie als verwaist gelten (Datenverzeichnis, Ablage) */
+    private $ausnahmen;
 
-    public function __construct(string $root, string $dataDir, callable $migrieren, callable $laden, ?string $flag = null)
+    /** @param string[] $ausnahmen weitere Pfade wie storage_dir; das Datenverzeichnis zaehlt immer dazu */
+    public function __construct(string $root, string $dataDir, callable $migrieren, callable $laden, ?string $flag = null,
+                                array $ausnahmen = array())
     {
+        $this->ausnahmen = array_merge(array(rtrim($dataDir, '/')), $ausnahmen);
         $this->root = rtrim($root, '/');
         $this->dir = rtrim($dataDir, '/') . '/update';
         $this->migrieren = $migrieren;
@@ -86,7 +91,9 @@ final class Ablauf
             \FM\Db::migrate($pdo, 8);
             return \FM\Db::ausstehend($pdo);
         };
-        return new self($root, $data, $migrieren, $laden !== null ? $laden : array(Quelle::class, 'laden'));
+        $ablage = (isset($cfg['storage_dir']) && is_string($cfg['storage_dir']) && $cfg['storage_dir'] !== '')
+            ? array($cfg['storage_dir']) : array();
+        return new self($root, $data, $migrieren, $laden !== null ? $laden : array(Quelle::class, 'laden'), null, $ablage);
     }
 
     public function verzeichnis(): string
@@ -495,6 +502,12 @@ final class Ablauf
         $this->log('Maintenance mode off; temporary files removed (' . $this->dir . '/neu, /lauf, /paket.zip)');
         $this->alteSicherungenLoeschen('alt-' . $z['von']);
         $this->log('Backup of the previous version kept in ' . $this->dir . '/alt-' . $z['von']);
+        // Verwaiste Dateien werden gemeldet, nie geloescht: Was nicht im
+        // Paket steht, kann auch eine eigene Datei des Betreibers sein.
+        $z['verwaist'] = self::verwaist($this->root, $z['dateien'], $this->ausnahmen);
+        foreach ($z['verwaist'] as $p) {
+            $this->log('Orphaned (not deleted): ' . $p);
+        }
         if (count($z['weitere']) > 0) {
             $this->log('Version ' . $z['ziel_v'] . ' installed; continuing with ' . $z['weitere'][0]['v']);
             $z['stufe_nr'] = (int)($z['stufe_nr'] ?? 0) + 1;
@@ -574,7 +587,7 @@ final class Ablauf
             'lauf' => $lauf, 'schritt' => $schritt, 'start_v' => $von, 'von' => $von,
             'ziel' => $ziel, 'ziel_v' => $ziel !== null ? $ziel['v'] : '', 'weitere' => $weitere, 'repo' => '',
             'pos' => 0, 'versuche' => 0, 'praefix' => '', 'dateien' => array(), 'hashes' => array(),
-            'gesichert' => array(), 'fehler' => '', 'fehler_schritt' => '',
+            'gesichert' => array(), 'verwaist' => array(), 'fehler' => '', 'fehler_schritt' => '',
             'gemeldet' => false, 'start' => $now, 'aktualisiert' => $now,
         );
     }
@@ -626,6 +639,65 @@ final class Ablauf
                 throw new RuntimeException('datenverzeichnis_im_paket');
             }
         }
+    }
+
+    /**
+     * Dateien unter den obersten Ordnern des Pakets, die nicht im Paket
+     * stehen - sortiert, relativ zu $root. Dateien oben in $root (config.php)
+     * und alles unter $ausnahmen (absolute Pfade: Datenverzeichnis, Ablage,
+     * Laufkopie) zaehlen nie.
+     *
+     * @param string[] $dateien Pfade des Pakets, relativ
+     * @param string[] $ausnahmen absolute Pfade
+     */
+    public static function verwaist(string $root, array $dateien, array $ausnahmen): array
+    {
+        $root = rtrim($root, '/');
+        $aus = array();
+        foreach ($ausnahmen as $a) {
+            $echt = realpath((string)$a);
+            if ($echt !== false) {
+                $aus[] = rtrim($echt, '/');
+            }
+        }
+        $imPaket = array_flip($dateien);
+        $ordner = array();
+        foreach ($dateien as $p) {
+            $i = strpos((string)$p, '/');
+            if ($i !== false) {
+                $ordner[substr((string)$p, 0, $i)] = true;
+            }
+        }
+        $out = array();
+        foreach (array_keys($ordner) as $o) {
+            $basis = $root . '/' . $o;
+            if (!is_dir($basis) || is_link($basis)) {
+                continue;
+            }
+            $it = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
+                new \RecursiveDirectoryIterator($basis, \FilesystemIterator::SKIP_DOTS),
+                function (\SplFileInfo $f) use ($aus): bool {
+                    $echt = $f->getRealPath();
+                    foreach ($aus as $a) {
+                        if ($echt === $a || ($echt !== false && strpos($echt, $a . '/') === 0)) {
+                            return false;
+                        }
+                    }
+                    return !$f->isLink() || !$f->isDir();
+                }
+            ));
+            foreach ($it as $f) {
+                if (!$f->isFile()) {
+                    continue;
+                }
+                $rel = $o . '/' . str_replace('\\', '/', substr($f->getPathname(), strlen($basis) + 1));
+                if (!isset($imPaket[$rel])) {
+                    $out[] = $rel;
+                }
+            }
+        }
+        sort($out, SORT_STRING);
+        return $out;
     }
 
     /** Alles, was das Kopieren trifft und heute existiert. */

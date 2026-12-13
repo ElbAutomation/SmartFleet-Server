@@ -18,7 +18,7 @@ final class UpdatesReiter
         'update.schritt.laden', 'update.schritt.pruefen', 'update.schritt.entpacken', 'update.schritt.sichern',
         'update.schritt.wartung', 'update.schritt.kopieren', 'update.schritt.migrieren', 'update.schritt.abschluss',
         'update.schritt.fertig', 'update.schritt.fehler', 'update.schritt.zurueckgespielt',
-        'update.code.laeuft', 'update.code.aktuell',
+        'update.code.laeuft', 'update.code.aktuell', 'update.verwaist_banner',
         'update.code.fenster', 'update.code.nichts', 'update.code.rueckfall', 'update.code.sitzung',
         'update.code.berechtigung', 'update.code.intern', 'update.code.rueckfall_offen',
         'update.meldung_schliessen', 'update.pruefung_neu', 'update.pruefung_keine', 'update.code.pruefung',
@@ -59,6 +59,15 @@ final class UpdatesReiter
             . '<a class="fm-btn-icon" href="update-api.php?log=1" download aria-label="' . $t('update.log_download')
             . '" title="' . $t('update.log_download') . '">' . Layout::iconDownload() . '</a></td></tr>' . "\n";
         $h .= '</tbody></table>' . "\n";
+        // Nicht mehr benoetigte Dateien des letzten Updates: gemeldet, nicht
+        // geloescht (Entwurf Teil 2, Zustand e) - bis zum naechsten Lauf.
+        $verwaist = (is_array($d['zustand']) && !$d['laeuft'] && $d['zustand']['schritt'] === 'fertig'
+            && !empty($d['zustand']['verwaist'])) ? $d['zustand']['verwaist'] : array();
+        if (count($verwaist) > 0) {
+            $h .= '<div id="fm-update-verwaist">' . "\n" . '<hr>' . "\n" . '<h3>' . $t('update.verwaist_titel') . '</h3>' . "\n"
+                . '<p>' . $t('update.verwaist_text', (string)$d['zustand']['ziel_v']) . '</p>' . "\n"
+                . '<pre class="fm-code">' . Layout::esc(implode("\n", $verwaist)) . '</pre>' . "\n" . '</div>' . "\n";
+        }
         if ($d['pruefen_aus']) {
             $h .= '<p class="fm-form-help">' . $t('update.pruefen_aus') . '</p>' . "\n";
         }
@@ -127,7 +136,7 @@ final class UpdatesReiter
             $h .= '<p>' . $t('update.keine_neuere') . '</p>' . "\n";
         } else {
             $gesperrt = !empty($d['manuell_gesperrt']);
-            $h .= '<table class="fm-table fm-update-stand"><tbody>' . "\n"
+            $h .= '<table class="fm-table fm-table-eigenschaften"><tbody>' . "\n"
                 . '<tr><td>' . $t('update.spalte_version') . '</td><td>SmartFleet ' . Layout::esc($neu) . '</td></tr>' . "\n"
                 . '<tr><td>' . $t('update.spalte_quelle') . '</td><td><a href="' . Layout::esc($seite) . '" target="_blank" rel="noopener">'
                 . Layout::esc('github.com/' . $repo) . '</a></td></tr>' . "\n"

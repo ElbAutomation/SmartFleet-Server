@@ -360,9 +360,21 @@ final class UpdatePlaner
             // "Letztes Update" im Reiter - dauerhaft, der Laufzustand wird
             // beim naechsten Lauf ersetzt.
             self::metaSetzen($pdo, 'update_zuletzt', (string)(int)($z['aktualisiert'] ?? time()));
-            UpdateMail::senden($pdo, $cfg, function () use ($z) {
-                return array(Lang::t('update.mail.fertig_betreff', $z['ziel_v']),
-                             array(Lang::t('update.mail.fertig_text', $z['start_v'], $z['ziel_v'])));
+            $verwaist = isset($z['verwaist']) && is_array($z['verwaist']) ? $z['verwaist'] : array();
+            $basis = isset($cfg['base_url']) ? rtrim((string)$cfg['base_url'], '/') : '';
+            UpdateMail::senden($pdo, $cfg, function () use ($z, $verwaist, $basis) {
+                if (count($verwaist) === 0) {
+                    return array(Lang::t('update.mail.fertig_betreff', $z['ziel_v']),
+                                 array(Lang::t('update.mail.fertig_text', $z['start_v'], $z['ziel_v'])));
+                }
+                // Was das Paket nicht mehr enthaelt, bleibt liegen - die
+                // Inhaber entscheiden, ob es weg kann (Entwurf Teil 2, Zustand e).
+                return array(Lang::t('update.mail.verwaist_betreff', $z['ziel_v'], (string)count($verwaist)), array(
+                    Lang::t('update.mail.verwaist_fertig', $z['ziel_v']),
+                    Lang::t('update.mail.verwaist_text'),
+                    implode("\n", $verwaist),
+                    $basis !== '' ? Lang::t('update.mail.zu_updates', $basis . '/ui/settings.php?tab=updates') : Lang::t('update.mail.ort'),
+                ));
             }, $sender);
             return true;
         }
@@ -414,6 +426,7 @@ final class UpdatePlaner
                     'fehler' => $z['fehler'], 'fehler_schritt' => $z['fehler_schritt'],
                     'pos' => (int)($z['pos'] ?? 0), 'gesamt' => isset($z['dateien']) && is_array($z['dateien']) ? count($z['dateien']) : 0,
                     'fortschritt' => $ab->fortschritt(), 'log' => is_file($ab->logPfad()),
+                    'verwaist' => isset($z['verwaist']) && is_array($z['verwaist']) ? $z['verwaist'] : array(),
                 );
             }
         } catch (Throwable $e) {
