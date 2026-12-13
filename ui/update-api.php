@@ -11,7 +11,7 @@ FM\ErrorHandler::install('json');
 date_default_timezone_set('UTC');
 
 foreach (array('B64', 'Ed', 'Config', 'Db', 'Auth', 'Session', 'Rollen', 'Lang', 'Cert', 'Version',
-               'ReleaseKey', 'UpdatePlaner', 'UpdateUpload') as $m) {
+               'UpdatePlaner') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -183,21 +183,17 @@ function update_api_entscheiden(PDO $pdo, array $cfg, array $chk, string $csrfSo
     $dir = (isset($cfg['data_dir']) && is_string($cfg['data_dir'])) ? rtrim($cfg['data_dir'], '/') . '/update' : '';
 
     // Legt config.php Updates fest, spielt der Betreiber sie ein: kein
-    // Hochladen und kein Installieren von Hand (Verwerfen bleibt erlaubt).
-    if (in_array($aktion, array('upload_init', 'upload_chunk', 'upload_complete', 'installieren'), true)
-        && FM\UpdatePlaner::manuellGesperrt($cfg)) {
+    // "Jetzt aktualisieren" von Hand.
+    if ($aktion === 'installieren' && FM\UpdatePlaner::manuellGesperrt($cfg)) {
         return update_api_fehler('gesperrt', 403);
     }
 
     switch ($aktion) {
         case 'status':
-            if ($dir !== '') {
-                FM\UpdateUpload::aufraeumen($dir, $now);
-            }
             return update_api_ok(update_api_stand($pdo, $cfg, $now, $dir, $d));
         case 'pruefen':
             // Ein gescheiterter Abruf wird gemeldet - der Reiter zeigt sonst
-            // "geprueft", obwohl keine Liste ankam.
+            // "geprueft", obwohl GitHub keine Version nannte.
             // Gateway-Firmware gleich mit (Spec 2026-10-06, 2.3) - ihr Ergebnis
             // entscheidet nicht ueber die Antwort an den Reiter.
             FM\GeraeteUpdate::indexAktualisieren($pdo, $cfg, $now);
@@ -222,48 +218,10 @@ function update_api_entscheiden(PDO $pdo, array $cfg, array $chk, string $csrfSo
         case 'erneut':
             FM\UpdatePlaner::erneutVersuchen($pdo);
             return update_api_ok(FM\UpdatePlaner::uebersicht($pdo, $cfg, $now));
-        case 'upload_init':
-            if ($dir === '') {
-                return update_api_fehler('intern');
-            }
-            return update_api_gesperrt($pdo, function () use ($pdo, $cfg, $dir, $d) {
-                $ab = FM\UpdatePlaner::ablauf($cfg, $pdo);
-                if ($ab->gesperrt()) {
-                    return update_api_fehler($ab->laeuft() ? 'laeuft' : 'rueckfall_offen');
-                }
-                $r = FM\UpdateUpload::init($dir, isset($d['groesse']) ? (int)$d['groesse'] : 0,
-                    (isset($d['sha256']) && is_string($d['sha256'])) ? $d['sha256'] : '',
-                    (isset($d['name']) && is_string($d['name'])) ? $d['name'] : '');
-                return $r['ok'] ? update_api_ok(array()) : update_api_fehler($r['code']);
-            });
-        case 'upload_chunk':
-            $r = FM\UpdateUpload::chunk($dir, isset($d['offset']) ? (int)$d['offset'] : -1,
-                (isset($d['daten']) && is_string($d['daten'])) ? $d['daten'] : '');
-            return $r['ok'] ? update_api_ok(array()) : update_api_fehler($r['code']);
-        case 'upload_complete':
-            $r = FM\UpdateUpload::complete($dir);
-            if (!$r['ok']) {
-                return update_api_fehler($r['code']);
-            }
-            $p = FM\UpdatePlaner::ablauf($cfg, $pdo)->vorpruefen($r['pfad'], FM\Version::aktuell());
-            if (!$p['ok']) {
-                // Ein abgelehntes Paket bleibt nicht liegen.
-                FM\UpdateUpload::verwerfen($dir);
-                return update_api_fehler($p['code'], 200, $p['stufe']);
-            }
-            FM\UpdateUpload::geprueft($dir, $p['v']);
-            return update_api_ok(array('v' => $p['v'], 'upload' => FM\UpdateUpload::bereit($dir)));
-        case 'upload_verwerfen':
-            if ($dir !== '') {
-                FM\UpdateUpload::verwerfen($dir);
-            }
-            return update_api_ok(FM\UpdatePlaner::uebersicht($pdo, $cfg, $now));
         case 'installieren':
+            // "Jetzt aktualisieren": die zuletzt von GitHub gemerkte Version.
             return update_api_gesperrt($pdo, function () use ($pdo, $cfg, $dir, $now, $d) {
-                $r = FM\UpdatePlaner::ablauf($cfg, $pdo)->starteManuell($dir . '/upload.zip', FM\Version::aktuell(), $now);
-                if ($r['ok']) {
-                    FM\UpdateUpload::verwerfen($dir);   // das Archiv liegt jetzt als paket.zip beim Lauf
-                }
+                $r = FM\UpdatePlaner::jetztAktualisieren($pdo, $cfg, $now);
                 return $r['ok'] ? update_api_ok(update_api_stand($pdo, $cfg, $now, $dir, $d)) : update_api_fehler($r['code']);
             });
         case 'schritt':

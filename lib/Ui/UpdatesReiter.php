@@ -14,14 +14,13 @@ require_once __DIR__ . '/Popup.php';
 final class UpdatesReiter
 {
     const SKRIPT_TEXTE = array(
-        'update.pruefung_ok', 'update.gespeichert', 'update.fortschritt', 'update.geaendert',
+        'update.gespeichert', 'update.fortschritt',
         'update.schritt.laden', 'update.schritt.pruefen', 'update.schritt.entpacken', 'update.schritt.sichern',
         'update.schritt.wartung', 'update.schritt.kopieren', 'update.schritt.migrieren', 'update.schritt.abschluss',
         'update.schritt.fertig', 'update.schritt.fehler', 'update.schritt.zurueckgespielt',
-        'update.code.signatur', 'update.code.nicht_neuer', 'update.code.stufe', 'update.code.php', 'update.code.laeuft',
-        'update.code.groesse', 'update.code.offset', 'update.code.stueck', 'update.code.pruefsumme', 'update.code.upload',
+        'update.code.laeuft', 'update.code.aktuell',
         'update.code.fenster', 'update.code.nichts', 'update.code.rueckfall', 'update.code.sitzung',
-        'update.code.berechtigung', 'update.code.intern', 'update.code.rueckfall_offen', 'update.paket_version',
+        'update.code.berechtigung', 'update.code.intern', 'update.code.rueckfall_offen',
         'update.meldung_schliessen', 'update.pruefung_neu', 'update.pruefung_keine', 'update.code.pruefung',
         'update.code.gesperrt', 'update.code.statistik_gesperrt',
     );
@@ -104,47 +103,46 @@ final class UpdatesReiter
             ));
 
 
-        // Verfuegbare Versionen - eigener Block: nach "Jetzt pruefen" ersetzt
-        // updates.js nur ihn, statt die Seite neu zu laden.
-        $h .= '<div id="fm-update-verfuegbar">' . "\n" . '<hr>' . "\n" . '<h3>' . $t('update.verfuegbar_titel') . '</h3>' . "\n";
-        if (count($d['verfuegbar']) === 0) {
-            $h .= '<p>' . $t('update.keine_neuere') . '</p>' . "\n";
-        } else {
-            $h .= '<div class="fm-tabelle-wrap"><table class="fm-table"><thead><tr><th>' . $t('update.spalte_version') . '</th><th>'
-                . $t('update.spalte_datum') . '</th><th>' . $t('update.spalte_hinweis') . '</th></tr></thead><tbody>' . "\n";
-            $sprache = Lang::aktuell();
-            foreach ($d['verfuegbar'] as $e) {
-                $hinweis = (isset($e['hinweis'][$sprache]) && $e['hinweis'][$sprache] !== '') ? $e['hinweis'][$sprache] : $e['hinweis']['de'];
-                $marken = '';
-                if ($e['stufe']) {
-                    $marken .= ' <span class="fm-update-marke">' . $t('update.stufe') . '</span>';
-                }
-                if ($e['nur_manuell'] && $d['maintenance']) {
-                    $marken .= ' <span class="fm-update-marke">' . $t('update.nur_manuell') . '</span>';
-                }
-                $h .= '<tr><td>' . Layout::esc($e['v']) . $marken . '</td><td>' . Layout::zeit((int)$e['datum'], 'date')
-                    . '</td><td>' . Layout::esc((string)$hinweis) . '</td></tr>' . "\n";
-            }
-            $h .= '</tbody></table></div>' . "\n";
-        }
-        $h .= '</div>' . "\n";
-
-        // Voraussetzungen
-        $h .= '<hr>' . "\n" . '<h3>' . $t('update.voraussetzungen') . '</h3>' . "\n" . '<ul class="fm-update-vor">' . "\n";
+        // Voraussetzungen - vorab, weil "Jetzt aktualisieren" sie braucht
         $alle = true;
+        $vor = '';
         foreach (array('entpacken', 'netz', 'daten') as $k) {
             $ok = !empty($d['voraussetzungen'][$k]);
-            $alle = $alle && ($ok || $k === 'netz');
+            $alle = $alle && $ok;
             // Statuspunkt wie in Nutzer- und Standortliste (.fm-status-punkt):
             // gruen mit Haken bzw. rot mit Kreuz; das Wort bleibt Beschriftung.
             $wort = $t($ok ? 'update.vor.ja' : 'update.vor.nein');
-            $h .= '<li><span class="fm-status-punkt" data-status="' . ($ok ? 'aktiv' : 'inaktiv') . '" role="img"'
+            $vor .= '<li><span class="fm-status-punkt" data-status="' . ($ok ? 'aktiv' : 'inaktiv') . '" role="img"'
                 . ' aria-label="' . $wort . '" title="' . $wort . '"></span> ' . $t('update.vor.' . $k) . '</li>' . "\n";
         }
-        $h .= '</ul>' . "\n";
-        if (!$alle) {
-            $h .= '<p class="fm-form-help">' . $t('update.vor.ftp') . '</p>' . "\n";
+
+        // Neueste Version - eigener Block: nach "Jetzt pruefen" ersetzt
+        // updates.js nur ihn, statt die Seite neu zu laden. Die Aenderungen
+        // stehen in der Release-Beschreibung auf GitHub.
+        $repo = (string)$d['repo'];
+        $seite = (string)$d['release_url'];
+        $neu = isset($d['neueste']) && is_string($d['neueste']) ? $d['neueste'] : '';
+        $h .= '<div id="fm-update-verfuegbar">' . "\n" . '<hr>' . "\n" . '<h3>' . $t('update.neueste_titel') . '</h3>' . "\n";
+        if ($neu === '') {
+            $h .= '<p>' . $t('update.keine_neuere') . '</p>' . "\n";
+        } else {
+            $gesperrt = !empty($d['manuell_gesperrt']);
+            $h .= '<table class="fm-table fm-update-stand"><tbody>' . "\n"
+                . '<tr><td>' . $t('update.spalte_version') . '</td><td>SmartFleet ' . Layout::esc($neu) . '</td></tr>' . "\n"
+                . '<tr><td>' . $t('update.spalte_quelle') . '</td><td><a href="' . Layout::esc($seite) . '" target="_blank" rel="noopener">'
+                . Layout::esc('github.com/' . $repo) . '</a></td></tr>' . "\n"
+                . '<tr><td>' . $t('update.spalte_hinweis') . '</td><td><a href="' . Layout::esc($seite . '/tag/v' . $neu)
+                . '" target="_blank" rel="noopener">' . $t('update.release_link') . '</a></td></tr>' . "\n"
+                . '</tbody></table>' . "\n";
+            $h .= '<p class="fm-update-knoepfe"><button type="button" class="fm-btn" id="fm-update-installieren" data-v="' . Layout::esc($neu) . '"'
+                . ($gesperrt || !$alle || $d['laeuft'] ? ' disabled' : '') . '>' . $t('update.jetzt_aktualisieren') . '</button></p>' . "\n";
+            if ($gesperrt) {
+                $h .= '<p class="fm-form-help">' . $t('update.code.gesperrt') . '</p>' . "\n";
+            }
         }
+        $h .= '</div>' . "\n";
+
+        $h .= '<hr>' . "\n" . '<h3>' . $t('update.voraussetzungen') . '</h3>' . "\n" . '<ul class="fm-update-vor">' . "\n" . $vor . '</ul>' . "\n";
 
         // Automatisch
         $h .= '<hr>' . "\n" . '<h3>' . $t('update.auto_titel') . '</h3>' . "\n";
@@ -247,40 +245,12 @@ final class UpdatesReiter
             $h .= '</form>' . "\n";
         }
 
-        // Manuell
-        // Legt config.php Updates fest, bleibt der Abschnitt sichtbar, Upload
-        // und Installieren sind gesperrt (Variante C, Nutzerwahl 2026-10-01).
-        $manuellGesperrt = !empty($d['manuell_gesperrt']);
-        $hochladen = $alle && !$manuellGesperrt;
-        $h .= '<hr>' . "\n" . '<h3>' . $t('update.manuell_titel')
-            . ($manuellGesperrt ? ' (' . $t('update.manuell_gesperrt') . ')' : '') . '</h3>' . "\n";
-        // {link}: nach dem Escapen ein echter Link auf die Download-Seite.
+        // Ohne Internetverbindung: Quellarchiv von Hand per FTP einspielen.
+        // {link}: nach dem Escapen ein echter Link auf die Release-Seite.
+        $h .= '<hr>' . "\n" . '<h3>' . $t('update.offline_titel') . '</h3>' . "\n";
         $h .= '<p class="fm-form-help">' . str_replace('{link}',
-            '<a href="https://smartfleetmanager.de/download/" target="_blank" rel="noopener">smartfleetmanager.de/download</a>',
-            $t('update.manuell_hilfe')) . '</p>' . "\n";
-        // Nach erfolgreicher Pruefung ersetzt ein Kasten mit Dateiname und
-        // Haken die Upload-Flaeche (Nutzerwunsch 2026-09-28) - auch nach
-        // einem Neuladen der Seite, solange das Paket bereitliegt.
-        $bereit = (isset($d['upload']) && is_array($d['upload'])) ? $d['upload'] : null;
-        $h .= '<div class="fm-dropzone" id="fm-update-dropzone" tabindex="0"' . ($bereit !== null ? ' hidden' : '') . '>' . "\n"
-            . '<input type="file" id="fm-update-datei" accept=".zip" hidden' . ($hochladen ? '' : ' disabled') . '>' . "\n"
-            . '<button type="button" class="fm-btn fm-btn-sekundaer" id="fm-update-datei-knopf"' . ($hochladen ? '' : ' disabled') . '>'
-            . $t('update.datei_waehlen') . '</button>' . "\n"
-            . '</div>' . "\n"
-            . '<div class="fm-dropzone fm-update-bereit" id="fm-update-bereit" data-v="' . Layout::esc($bereit !== null ? $bereit['v'] : '') . '"'
-            . ($bereit !== null ? '' : ' hidden') . '>'
-            . '<span class="fm-status-punkt" data-status="aktiv" role="img" aria-label="' . $t('update.paket_geprueft')
-            . '" title="' . $t('update.paket_geprueft') . '"></span>'
-            . '<span id="fm-update-bereit-name">' . Layout::esc($bereit !== null ? $bereit['name'] : '') . '</span>'
-            . '<span class="fm-update-bereit-version" id="fm-update-bereit-version">'
-            . ($bereit !== null ? $t('update.paket_version', $bereit['v']) : '') . '</span>'
-            . '</div>' . "\n"
-            . '<div class="fm-fortschritt" id="fm-update-upload" hidden><div class="fm-fortschritt-balken"></div></div>' . "\n"
-            . '<p class="fm-update-knoepfe">'
-            . '<button type="button" class="fm-btn" id="fm-update-installieren"' . ($bereit !== null && !$manuellGesperrt ? '' : ' hidden') . '>'
-            . $t('update.installieren') . '</button>'
-            . '<button type="button" class="fm-btn fm-btn-danger" id="fm-update-abbrechen"' . ($bereit !== null ? '' : ' hidden') . '>'
-            . $t('update.abbrechen') . '</button></p>' . "\n";
+            '<a href="' . Layout::esc($seite) . '" target="_blank" rel="noopener">' . Layout::esc('github.com/' . $repo . '/releases') . '</a>',
+            $t('update.offline_hilfe')) . '</p>' . "\n";
         $h .= '</div>' . "\n";
         return $h;
     }

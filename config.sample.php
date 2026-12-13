@@ -77,7 +77,10 @@ return array(
 
     // Server-Updates (Reiter "Updates" in der Systemadministration). Alle
     // Schluessel optional.
-    //   pruefen     - false: kein Kontakt zum Download-Server (kein Hinweis
+    //   repo        - 'besitzer/name' des GitHub-Repos, aus dessen Releases
+    //                 Updates kommen (Vorgabe ElbAutomation/SmartFleet-Server);
+    //                 sperrt nichts in der Oberflaeche
+    //   pruefen     - false: kein Kontakt zu GitHub (kein Hinweis
     //                 auf neue Versionen, kein automatisches Update)
     //   auto        - true/false: sperrt den Schalter "Automatisch
     //                 aktualisieren" auf diesen Wert

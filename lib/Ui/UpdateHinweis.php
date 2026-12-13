@@ -2,7 +2,7 @@
 // Hinweis "SmartFleet X ist verfuegbar" oben auf jeder Seite, nur fuer
 // Inhaber, bis die Version installiert ist (Spec 2026-09-28-server-updates,
 // Abschnitt 7). Schliessen gilt je Version (Cookie fm_upd_weg, gesetzt von
-// fm.js). Liest nur den Cache der Versionsliste - kein Netz, keine Signatur.
+// fm.js). Liest nur die zuletzt von GitHub gemerkte Version - kein Netz.
 declare(strict_types=1);
 
 namespace FM\Ui;
@@ -26,17 +26,9 @@ final class UpdateHinweis
         if ($rolle !== 'inhaber') {
             return '';
         }
-        $liste = json_decode(\FM\Meta::get($pdo, 'update_index') ?? '[]', true);
-        if (!is_array($liste)) {
+        $neu = (string)(\FM\Meta::get($pdo, 'update_neueste') ?? '');
+        if (!Version::gueltig($neu) || Version::vergleiche($neu, Version::aktuell()) <= 0) {
             return '';
-        }
-        $inst = Version::aktuell();
-        $neu = '';
-        foreach ($liste as $e) {
-            if (isset($e['v']) && is_string($e['v']) && Version::gueltig($e['v']) && Version::vergleiche($e['v'], $inst) > 0
-                && ($neu === '' || Version::vergleiche($e['v'], $neu) > 0)) {
-                $neu = $e['v'];
-            }
         }
         if ($neu === '' || $cookie === $neu) {
             return '';

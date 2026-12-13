@@ -19,7 +19,7 @@ use Throwable;
 final class Lader
 {
     const DATEIEN = array(
-        'Umschlag.php', 'Update/Dateien.php', 'Update/Manifest.php', 'Update/Wahl.php',
+        'Update/Dateien.php', 'Update/Paketinfo.php', 'Update/Github.php', 'Update/Wahl.php',
         'Update/Fenster.php', 'Update/ZipLeser.php', 'Update/Quelle.php', 'Update/Ablauf.php',
     );
 

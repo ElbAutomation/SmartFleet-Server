@@ -4623,15 +4623,6 @@ code + .fm-btn-icon {
 /* Abschnitte wie in den anderen Reitern: die Luft kommt vom <hr> (32px
    oben und unten), die Ueberschrift darunter setzt keine eigene dazu. */
 .fm-update hr + h3 { margin-top: 0; }
-.fm-update-marke {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-size: 11px;
-  background: var(--fm-off-bg);
-  color: var(--fm-text-muted);
-}
 /* Voraussetzungen: der Statuspunkt ersetzt den Aufzaehlungspunkt. */
 .fm-update-vor { margin: 0 0 8px; padding: 0; list-style: none; }
 .fm-update-vor li { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
@@ -4656,19 +4647,6 @@ code + .fm-btn-icon {
 .fm-geraet-links .fm-btn.fm-btn-rc-abgelaufen { border-color: var(--fm-danger); color: var(--fm-danger); }
 .fm-rc-hinweis { flex-basis: 100%; margin: 6px 0 0; font-size: 13px; color: var(--fm-danger); text-align: right; }
 .fm-rc-hinweis a { color: inherit; }
-/* Geprueftes Paket: gestrichelter Kasten wie die Upload-Flaeche, darin
-   Haken und Dateiname. display:flex schluege sonst das hidden-Attribut. */
-.fm-update-bereit {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  overflow-wrap: anywhere;
-}
-.fm-update-bereit[hidden] { display: none; }
-.fm-update-bereit .fm-status-punkt { flex: none; }
-.fm-update-bereit-version { color: var(--fm-text-muted); font-size: 13px; }
 
 /* Abstand zwischen den Abschnitten des Projekt-Reiters (Nutzerwunsch
    2026-09-13: sichtbarer Abstand nach der automatischen Tabelle vor

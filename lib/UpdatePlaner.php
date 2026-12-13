@@ -9,8 +9,8 @@ namespace FM;
 
 use FM\Update\Ablauf;
 use FM\Update\Fenster;
+use FM\Update\Github;
 use FM\Update\Lader;
-use FM\Update\Manifest;
 use FM\Update\Quelle;
 use FM\Update\Wahl;
 use FM\Update\ZipLeser;
@@ -18,12 +18,10 @@ use PDO;
 use Throwable;
 
 require_once __DIR__ . '/Version.php';
-require_once __DIR__ . '/ReleaseKey.php';
 require_once __DIR__ . '/Lang.php';
 require_once __DIR__ . '/Db.php';
 require_once __DIR__ . '/UpdateMail.php';
 require_once __DIR__ . '/Wartung.php';
-require_once __DIR__ . '/UpdateUpload.php';
 require_once __DIR__ . '/Update/Lader.php';
 require_once __DIR__ . '/GeraeteUpdate.php';
 require_once __DIR__ . '/Statistik.php';
@@ -57,17 +55,18 @@ final class UpdatePlaner
         return Lader::frisch(__DIR__, $d !== '' ? $d . '/update/lauf' : __DIR__ . '/gibt-es-nicht');
     }
 
-    public static function ablauf(array $cfg, PDO $pdo, ?callable $holen = null): Ablauf
+    /** @param callable|null $laden wie Quelle::laden - nur fuer Tests */
+    public static function ablauf(array $cfg, PDO $pdo, ?callable $laden = null): Ablauf
     {
         self::laden($cfg);
-        return Ablauf::fuerInstallation(self::root(), $cfg, $pdo, $holen);
+        return Ablauf::fuerInstallation(self::root(), $cfg, $pdo, $laden);
     }
 
     /**
-     * Ist das Einspielen von Paketen von Hand gesperrt? Ja, sobald config.php
-     * Updates festlegt (einer der Schluessel pruefen, auto, fenster_utc):
-     * Dann spielt der Betreiber der Installation Updates ein, nicht der
-     * Inhaber. 'quelle' allein sperrt nicht - die nutzt der Durchstich.
+     * Ist "Jetzt aktualisieren" gesperrt? Ja, sobald config.php Updates
+     * festlegt (einer der Schluessel pruefen, auto, fenster_utc): Dann spielt
+     * der Betreiber der Installation Updates ein, nicht der Inhaber. 'repo'
+     * allein sperrt nicht - das nutzt der Durchstich.
      */
     public static function manuellGesperrt(array $cfg): bool
     {
@@ -88,17 +87,14 @@ final class UpdatePlaner
             && array_key_exists('pruefen', $cfg['update']) && $cfg['update']['pruefen'] === false;
     }
 
-    public static function indexUrl(array $cfg): ?string
-    {
-        self::laden($cfg);
-        $u = (isset($cfg['update']['quelle']) && is_string($cfg['update']['quelle']) && $cfg['update']['quelle'] !== '')
-            ? $cfg['update']['quelle'] : Quelle::INDEX;
-        return preg_match('#^https://[^/]+/.+#i', $u) === 1 ? $u : null;
-    }
-
     // ------------------------------------------------------------ Poll
 
-    public static function imPoll(PDO $pdo, array $cfg, int $now, float $pollStart, ?callable $holen = null): void
+    /**
+     * @param callable|null $holen wie Quelle::holen (Gateway-Firmware), $kopf wie
+     *        Quelle::kopf, $laden wie Quelle::laden - alle drei nur fuer Tests
+     */
+    public static function imPoll(PDO $pdo, array $cfg, int $now, float $pollStart, ?callable $holen = null,
+                                  ?callable $kopf = null, ?callable $laden = null): void
     {
         if (microtime(true) - $pollStart >= self::POLL_START_BIS || self::datenDir($cfg) === '') {
             return;
@@ -108,9 +104,7 @@ final class UpdatePlaner
             return;
         }
         try {
-            // Verwaiste Upload-Reste (abgebrochen, nie installiert) nach 24 h.
-            UpdateUpload::aufraeumen(self::datenDir($cfg) . '/update', $now);
-            $ab = self::ablauf($cfg, $pdo, $holen);
+            $ab = self::ablauf($cfg, $pdo, $laden);
             if ($ab->laeuft()) {
                 if (self::frisch($cfg) && self::sollWeiter($pdo, $cfg, $ab, $now)) {
                     $ab->schritt($now, max(1.0, self::POLL_BUDGET - (microtime(true) - $pollStart)));
@@ -126,13 +120,13 @@ final class UpdatePlaner
             if ($now >= (int)self::meta($pdo, 'update_pruefung_termin', '0')) {
                 $tag = $now - ($now % 86400);
                 self::metaSetzen($pdo, 'update_pruefung_termin', (string)random_int($tag + 86400, $tag + 2 * 86400 - 1));
-                self::indexAktualisieren($pdo, $cfg, $now, $holen);
+                self::indexAktualisieren($pdo, $cfg, $now, $kopf);
                 // Gateway-Firmware im selben Rhythmus (Spec 2026-10-06, 2.3)
                 GeraeteUpdate::indexAktualisieren($pdo, $cfg, $now, $holen);
                 self::verfuegbarMelden($pdo, $cfg);
                 return;
             }
-            self::autoPruefen($pdo, $cfg, $ab, $now, $holen);
+            self::autoPruefen($pdo, $cfg, $ab, $now, $kopf);
         } finally {
             Lader::entsperren($pdo);
         }
@@ -161,7 +155,7 @@ final class UpdatePlaner
         $pdo->exec("DELETE FROM fm_meta WHERE k IN ('update_fehlversion', 'update_termin')");
     }
 
-    private static function autoPruefen(PDO $pdo, array $cfg, Ablauf $ab, int $now, ?callable $holen): void
+    private static function autoPruefen(PDO $pdo, array $cfg, Ablauf $ab, int $now, ?callable $kopf): void
     {
         $erlaubt = self::autoErlaubt($pdo, $cfg);
         if (!$erlaubt['ok']) {
@@ -184,19 +178,12 @@ final class UpdatePlaner
         if ($now >= $ende) {
             return;   // Termin ohne Poll verstrichen - naechstes Fenster
         }
-        $liste = self::indexAktualisieren($pdo, $cfg, $now, $holen);
-        if ($liste === null) {
-            return;
-        }
-        $ziele = Wahl::auto(Version::aktuell(), $liste, self::updatesBis(), true, PHP_VERSION);
-        $fehl = self::meta($pdo, 'update_fehlversion', '');
-        foreach ($ziele as $z) {
-            if ($z['v'] === $fehl) {
-                return;   // erst eine neuere Version oder der Reiter versucht es wieder
-            }
-        }
+        // Eine gescheiterte Version kommt erst wieder, wenn eine neuere
+        // erscheint oder der Reiter es erneut versucht.
+        $ziele = Wahl::ziele(Version::aktuell(), self::indexAktualisieren($pdo, $cfg, $now, $kopf),
+                             self::meta($pdo, 'update_fehlversion', ''));
         if (count($ziele) > 0) {
-            $ab->starteAuto($ziele, Quelle::basis((string)self::indexUrl($cfg)), Version::aktuell(), $now);
+            $ab->starteAuto($ziele, Github::repo($cfg), Version::aktuell(), $now);
         }
     }
 
@@ -245,15 +232,6 @@ final class UpdatePlaner
         return array('ok' => true, 'code' => '');
     }
 
-    /**
-     * Bis wann ein Release automatisch eingespielt wird: immer.
-     * Vorlaeufig, bis der Updater auf GitHub-Releases umgestellt ist.
-     */
-    private static function updatesBis(): int
-    {
-        return PHP_INT_MAX;
-    }
-
     public static function autoErlaubt(PDO $pdo, array $cfg): array
     {
         if (self::pruefenAus($cfg)) {
@@ -281,39 +259,51 @@ final class UpdatePlaner
         );
     }
 
-    // ------------------------------------------------------------ Versionsliste
+    // ------------------------------------------------------------ Neueste Version
 
-    public static function indexAktualisieren(PDO $pdo, array $cfg, int $now, ?callable $holen = null, ?string $pub32 = null): ?array
+    /**
+     * Fragt GitHub nach der neuesten Version (Github::neueste) und merkt sie
+     * sich in fm_meta. null, wenn die Pruefung aus ist oder die Antwort nicht
+     * passt - dann bleibt die zuletzt gemerkte Version stehen.
+     *
+     * @param callable|null $kopf wie Quelle::kopf - nur fuer Tests
+     */
+    public static function indexAktualisieren(PDO $pdo, array $cfg, int $now, ?callable $kopf = null): ?string
     {
         self::laden($cfg);
-        $url = self::indexUrl($cfg);
-        if ($url === null || self::pruefenAus($cfg)) {
+        if (self::pruefenAus($cfg)) {
             return null;
         }
         self::metaSetzen($pdo, 'update_index_zeit', (string)$now);
-        $r = call_user_func($holen !== null ? $holen : array(Quelle::class, 'holen'), $url);
-        if ($r['status'] !== 200) {
+        $v = Github::neueste(Github::repo($cfg), $kopf !== null ? $kopf : array(Quelle::class, 'kopf'));
+        if ($v === null) {
             return null;
         }
-        $liste = Manifest::versionsliste($r['body'], $pub32 !== null ? $pub32 : ReleaseKey::pub());
-        if ($liste === null) {
-            error_log('fm update: Versionsliste verworfen (Signatur oder Form)');
-            return null;
+        self::metaSetzen($pdo, 'update_neueste', $v);
+        return $v;
+    }
+
+    /** Die zuletzt gemerkte neueste Version, wenn sie neuer ist als die installierte. */
+    private static function neueste(PDO $pdo): ?string
+    {
+        $v = self::meta($pdo, 'update_neueste', '');
+        return Version::gueltig($v) && Version::vergleiche($v, Version::aktuell()) > 0 ? $v : null;
+    }
+
+    /**
+     * "Jetzt aktualisieren" im Reiter: spielt die zuletzt gemerkte neueste
+     * Version ein, mit Pflichtstufe wie beim automatischen Update.
+     */
+    public static function jetztAktualisieren(PDO $pdo, array $cfg, int $now, ?callable $laden = null): array
+    {
+        if (self::manuellGesperrt($cfg)) {
+            return array('ok' => false, 'code' => 'gesperrt');
         }
-        self::metaSetzen($pdo, 'update_index', (string)json_encode($liste, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
-        return $liste;
-    }
-
-    private static function gecachteListe(PDO $pdo): array
-    {
-        $l = json_decode(self::meta($pdo, 'update_index', '[]'), true);
-        return is_array($l) ? $l : array();
-    }
-
-    private static function neueste(PDO $pdo): ?array
-    {
-        $neu = Wahl::neuere(Version::aktuell(), self::gecachteListe($pdo));
-        return count($neu) > 0 ? $neu[count($neu) - 1] : null;
+        $neu = self::neueste($pdo);
+        if ($neu === null) {
+            return array('ok' => false, 'code' => 'aktuell');
+        }
+        return self::ablauf($cfg, $pdo, $laden)->starteManuell(array(array('v' => $neu)), Github::repo($cfg), Version::aktuell(), $now);
     }
 
     // ------------------------------------------------------------ Mails
@@ -322,39 +312,37 @@ final class UpdatePlaner
     {
         self::laden($cfg);
         $neu = self::neueste($pdo);
-        if ($neu === null || self::meta($pdo, 'update_mail_verfuegbar', '') === $neu['v']) {
+        if ($neu === null || self::meta($pdo, 'update_mail_verfuegbar', '') === $neu) {
             return;
         }
-        self::metaSetzen($pdo, 'update_mail_verfuegbar', $neu['v']);
-        $upd = self::updatesBis();
-        if (self::autoErlaubt($pdo, $cfg)['ok'] && $upd !== null && $neu['datum'] <= $upd) {
+        self::metaSetzen($pdo, 'update_mail_verfuegbar', $neu);
+        if (self::autoErlaubt($pdo, $cfg)['ok']) {
             return;   // kommt ohnehin automatisch - dann meldet die Fertig-Mail
         }
-        UpdateMail::senden($pdo, $cfg, function () use ($neu) {
-            $absaetze = array(Lang::t('update.mail.verfuegbar_text', $neu['v'], Version::aktuell()));
-            if (self::hinweis($neu) !== '') {
-                $absaetze[] = self::hinweis($neu);
-            }
-            $absaetze[] = Lang::t('update.mail.ort');
-            return array(Lang::t('update.mail.verfuegbar_betreff', $neu['v']), $absaetze);
+        $seite = Github::releaseUrl(Github::repo($cfg));
+        UpdateMail::senden($pdo, $cfg, function () use ($neu, $seite) {
+            return array(Lang::t('update.mail.verfuegbar_betreff', $neu), array(
+                Lang::t('update.mail.verfuegbar_text', $neu, Version::aktuell()),
+                Lang::t('update.mail.aenderungen', $seite),
+                Lang::t('update.mail.ort'),
+            ));
         }, $sender);
     }
 
     private static function nichtMoeglichMelden(PDO $pdo, array $cfg, string $grund): void
     {
         $neu = self::neueste($pdo);
-        $upd = self::updatesBis();
-        if ($neu === null || $upd === null || $neu['datum'] > $upd) {
+        if ($neu === null) {
             return;
         }
-        $schluessel = $grund . '|' . $neu['v'];
+        $schluessel = $grund . '|' . $neu;
         if (self::meta($pdo, 'update_mail_nicht_moeglich', '') === $schluessel) {
             return;
         }
         self::metaSetzen($pdo, 'update_mail_nicht_moeglich', $schluessel);
         UpdateMail::senden($pdo, $cfg, function () use ($neu, $grund) {
             return array(Lang::t('update.mail.nicht_moeglich_betreff'), array(
-                Lang::t('update.mail.nicht_moeglich_text', $neu['v'], Lang::t('update.vor.' . $grund)),
+                Lang::t('update.mail.nicht_moeglich_text', $neu, Lang::t('update.vor.' . $grund)),
                 Lang::t('update.mail.ort'),
             ));
         });
@@ -373,11 +361,8 @@ final class UpdatePlaner
             // beim naechsten Lauf ersetzt.
             self::metaSetzen($pdo, 'update_zuletzt', (string)(int)($z['aktualisiert'] ?? time()));
             UpdateMail::senden($pdo, $cfg, function () use ($z) {
-                $absaetze = array(Lang::t('update.mail.fertig_text', $z['start_v'], $z['ziel_v']));
-                if (count($z['geaendert']) > 0) {
-                    $absaetze[] = Lang::t('update.geaendert', (string)count($z['geaendert']));
-                }
-                return array(Lang::t('update.mail.fertig_betreff', $z['ziel_v']), $absaetze);
+                return array(Lang::t('update.mail.fertig_betreff', $z['ziel_v']),
+                             array(Lang::t('update.mail.fertig_text', $z['start_v'], $z['ziel_v'])));
             }, $sender);
             return true;
         }
@@ -415,13 +400,7 @@ final class UpdatePlaner
     {
         self::laden($cfg);
         $inst = Version::aktuell();
-        $maint = true;
-        $upd = self::updatesBis();
-        $verf = array();
-        foreach (Wahl::neuere($inst, self::gecachteListe($pdo)) as $e) {
-            $e['nur_manuell'] = !$maint || $upd === null || $e['datum'] > $upd;
-            $verf[] = $e;
-        }
+        $repo = Github::repo($cfg);
         $ein = self::einstellungen($pdo, $cfg);
         $zustand = null;
         $laeuft = false;
@@ -432,8 +411,8 @@ final class UpdatePlaner
             if ($z !== null) {
                 $zustand = array(
                     'lauf' => $z['lauf'], 'schritt' => $z['schritt'], 'start_v' => $z['start_v'], 'ziel_v' => $z['ziel_v'],
-                    'fehler' => $z['fehler'], 'fehler_schritt' => $z['fehler_schritt'], 'geaendert' => $z['geaendert'],
-                    'pos' => $z['pos'], 'gesamt' => $z['manifest_neu'] !== null ? count($z['manifest_neu']['dateien']) : 0,
+                    'fehler' => $z['fehler'], 'fehler_schritt' => $z['fehler_schritt'],
+                    'pos' => (int)($z['pos'] ?? 0), 'gesamt' => isset($z['dateien']) && is_array($z['dateien']) ? count($z['dateien']) : 0,
                     'fortschritt' => $ab->fortschritt(), 'log' => is_file($ab->logPfad()),
                 );
             }
@@ -441,11 +420,11 @@ final class UpdatePlaner
             $zustand = null;
         }
         return array(
-            'installiert' => $inst, 'verfuegbar' => $verf,
+            'installiert' => $inst, 'neueste' => self::neueste($pdo),
+            'repo' => $repo, 'release_url' => Github::releaseUrl($repo),
             'letzte_pruefung' => (int)self::meta($pdo, 'update_index_zeit', '0'),
             'letztes_update' => (int)self::meta($pdo, 'update_zuletzt', '0'),
             'pruefen_aus' => self::pruefenAus($cfg), 'manuell_gesperrt' => self::manuellGesperrt($cfg),
-            'maintenance' => $maint, 'upd' => $upd,
             'auto' => $ein['auto'], 'auto_gesperrt' => $ein['auto_gesperrt'],
             'fenster' => $ein['fenster'], 'fenster_gesperrt' => $ein['fenster_gesperrt'], 'fenster_fehler' => $ein['fenster_fehler'],
             'naechster_termin' => (int)self::meta($pdo, 'update_termin', '0'),
@@ -453,7 +432,6 @@ final class UpdatePlaner
             'agenten' => self::agentenAktiv($pdo, $now),
             'zustand' => $zustand, 'laeuft' => $laeuft,
             'fehlversion' => self::meta($pdo, 'update_fehlversion', ''),
-            'upload' => self::datenDir($cfg) !== '' ? UpdateUpload::bereit(self::datenDir($cfg) . '/update') : null,
             'wartung_aktiv' => Wartung::aktiv($now),
             // Updates der Geraete (Spec 2026-10-06): eigener Abschnitt im Reiter
             'geraete' => GeraeteUpdate::anzeige($pdo, $cfg),
@@ -461,12 +439,6 @@ final class UpdatePlaner
             // der naechsten Meldung, so wie sie gesendet wuerden
             'statistik' => Statistik::einstellungen($pdo, $cfg) + array('daten' => Statistik::daten($pdo)),
         );
-    }
-
-    private static function hinweis(array $e): string
-    {
-        $h = isset($e['hinweis'][Lang::aktuell()]) ? (string)$e['hinweis'][Lang::aktuell()] : '';
-        return $h !== '' ? $h : (isset($e['hinweis']['de']) ? (string)$e['hinweis']['de'] : '');
     }
 
     private static function agentenAktiv(PDO $pdo, int $now): bool

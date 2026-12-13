@@ -5,7 +5,8 @@
 // DAS FLAG LIEGT IN lib/, nicht im Datenverzeichnis: Jeder Einstiegspunkt
 // muss es pruefen koennen, BEVOR er config.php liest oder weitere Klassen
 // laedt - die werden ja gerade ausgetauscht. lib/ ist per .htaccess gesperrt,
-// und das Flag steht in keinem Manifest, das Kopieren fasst es also nie an.
+// und kein Paket darf das Flag enthalten (Paketinfo::pfadSicher), das
+// Kopieren fasst es also nie an.
 //
 // Die Wartungsseite ist bewusst zweisprachig fest im Code und nutzt weder
 // FM\Lang noch Layout: Beide koennen in diesem Moment halb ausgetauscht sein.

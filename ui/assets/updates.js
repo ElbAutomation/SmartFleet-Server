@@ -1,5 +1,6 @@
-// Reiter "Updates" (Spec 2026-09-28-server-updates, Abschnitt 7): Upload in
-// Stuecken zu 1 MB, Antreiben der Update-Schritte, Zeitfenster in Ortszeit.
+// Reiter "Updates" (Spec 2026-09-28-server-updates, Abschnitt 7): "Jetzt
+// aktualisieren" von GitHub, Antreiben der Update-Schritte, Zeitfenster in
+// Ortszeit.
 (function () {
     'use strict';
 
@@ -264,9 +265,7 @@
             var c = r.code || 'intern';
             banner($('fm-update-modal-meldung'), text('code.' + c, r.arg), 'danger');
         } else if (z && z.schritt === 'fertig') {
-            banner($('fm-update-modal-meldung'), (z.geaendert && z.geaendert.length)
-                ? text('schritt.fertig') + ' ' + text('geaendert', String(z.geaendert.length))
-                : text('schritt.fertig'), (z.geaendert && z.geaendert.length) ? 'warn' : 'ok');
+            banner($('fm-update-modal-meldung'), text('schritt.fertig'), 'ok');
         } else if (z) {
             banner($('fm-update-modal-meldung'), schrittText(z), 'danger');
         }
@@ -297,79 +296,6 @@
             }
         }).catch(function () {
             window.setTimeout(antreiben, 3000);
-        });
-    }
-
-    // ---------------------------------------------------------- Upload
-
-    function hex(puffer) {
-        return Array.prototype.map.call(new Uint8Array(puffer), function (b) {
-            return ('0' + b.toString(16)).slice(-2);
-        }).join('');
-    }
-
-    function base64(puffer) {
-        var s = '';
-        var a = new Uint8Array(puffer);
-        for (var i = 0; i < a.length; i += 32768) {
-            s += String.fromCharCode.apply(null, a.subarray(i, i + 32768));
-        }
-        return btoa(s);
-    }
-
-    // Geprueftes Paket: Kasten mit Dateiname und Haken statt Upload-Flaeche,
-    // darunter Installieren und Abbrechen (Nutzerwunsch 2026-09-28).
-    function zeigeBereit(upload) {
-        $('fm-update-bereit-name').textContent = upload ? upload.name : '';
-        $('fm-update-bereit-version').textContent = upload ? text('paket_version', upload.v) : '';
-        $('fm-update-bereit').setAttribute('data-v', upload ? upload.v : '');
-        $('fm-update-dropzone').hidden = !!upload;
-        $('fm-update-bereit').hidden = !upload;
-        $('fm-update-installieren').hidden = !upload;
-        $('fm-update-abbrechen').hidden = !upload;
-    }
-
-    function hochladen(datei) {
-        var balkenBox = $('fm-update-upload');
-        var balken = balkenBox.querySelector('.fm-fortschritt-balken');
-        zeigeBereit(null);
-        meldung('');
-        balkenBox.hidden = false;
-        balken.style.width = '0%';
-        datei.arrayBuffer().then(function (puffer) {
-            return crypto.subtle.digest('SHA-256', puffer).then(function (h) {
-                return api('upload_init', { groesse: puffer.byteLength, sha256: hex(h), name: datei.name }).then(function (r) {
-                    if (!r.ok) {
-                        throw r;
-                    }
-                    var offset = 0;
-                    function weiter() {
-                        if (offset >= puffer.byteLength) {
-                            return api('upload_complete');
-                        }
-                        var teil = puffer.slice(offset, offset + STUECK);
-                        return api('upload_chunk', { offset: offset, daten: base64(teil) }).then(function (r2) {
-                            if (!r2.ok) {
-                                throw r2;
-                            }
-                            offset += teil.byteLength;
-                            balken.style.width = Math.round(offset / puffer.byteLength * 100) + '%';
-                            return weiter();
-                        });
-                    }
-                    return weiter();
-                });
-            });
-        }).then(function (r) {
-            balkenBox.hidden = true;
-            if (!r.ok) {
-                throw r;
-            }
-            meldung(text('pruefung_ok', r.data.v), 'ok');
-            zeigeBereit(r.data.upload);
-        }).catch(function (r) {
-            balkenBox.hidden = true;
-            fehler(r);
         });
     }
 
@@ -486,53 +412,29 @@
 
     // ---------------------------------------------------------- Knoepfe
 
-    var dateiFeld = $('fm-update-datei');
-    $('fm-update-datei-knopf').addEventListener('click', function () { dateiFeld.click(); });
-    dateiFeld.addEventListener('change', function () {
-        if (dateiFeld.files.length) {
-            hochladen(dateiFeld.files[0]);
+    // Der Button sitzt im Block der neuesten Version, den "Jetzt pruefen"
+    // austauscht - deshalb am Reiter angemeldet, nicht am Button.
+    $('fm-update').addEventListener('click', function (ev) {
+        var knopf = ev.target.closest ? ev.target.closest('#fm-update-installieren') : null;
+        if (!knopf || knopf.disabled) {
+            return;
         }
-        dateiFeld.value = '';
-    });
-    var zone = $('fm-update-dropzone');
-    zone.addEventListener('dragover', function (ev) { ev.preventDefault(); });
-    zone.addEventListener('drop', function (ev) {
-        ev.preventDefault();
-        if (!dateiFeld.disabled && ev.dataTransfer.files.length) {
-            hochladen(ev.dataTransfer.files[0]);
-        }
-    });
-    $('fm-update-abbrechen').addEventListener('click', function () {
-        api('upload_verwerfen').then(function (r) {
-            if (!r.ok) {
-                fehler(r);
-                return;
-            }
-            meldung('');
-            zeigeBereit(null);
-        });
-    });
-    $('fm-update-installieren').addEventListener('click', function () {
-        $('fm-update-installieren').hidden = true;
-        $('fm-update-abbrechen').hidden = true;
-        popupOeffnen($('fm-update-bereit').getAttribute('data-v'));
+        knopf.disabled = true;
+        popupOeffnen(knopf.getAttribute('data-v'));
         api('installieren', { log_ab: 0 }).then(function (r) {
             if (!r.ok) {
                 popupSchliessen();
                 fehler(r);
-                $('fm-update-installieren').hidden = false;
-                $('fm-update-abbrechen').hidden = false;
+                knopf.disabled = false;
                 return;
             }
-            $('fm-update-bereit').hidden = true;
             popupStand(r.data);
             zeigeLauf(r.data);
             antreiben();
         }).catch(function () {
             popupSchliessen();
             fehler(null);
-            $('fm-update-installieren').hidden = false;
-            $('fm-update-abbrechen').hidden = false;
+            knopf.disabled = false;
         });
     });
     $('fm-update-fortsetzen').addEventListener('click', function () {
@@ -567,8 +469,8 @@
     // "Jetzt pruefen": ohne Neuladen der Seite (Nutzermeldung 2026-09-28).
     // Das Symbol dreht sich, bis die Antwort da ist - mindestens eine
     // Umdrehung, sonst ist ein schneller Abruf nicht zu sehen. Danach
-    // "Letzte Pruefung" direkt setzen und nur den Block der verfuegbaren
-    // Versionen aus der frisch geholten Seite uebernehmen; die Stand-Tabelle
+    // "Letzte Pruefung" direkt setzen und nur den Block der neuesten
+    // Version aus der frisch geholten Seite uebernehmen; die Stand-Tabelle
     // bleibt stehen, weil dieser Knopf in ihr sitzt.
     if (pruefen) {
         pruefen.addEventListener('click', function () {
@@ -587,8 +489,8 @@
                 span.setAttribute('data-utc-ts', String(r.data.letzte_pruefung));
                 span.textContent = zeitText(r.data.letzte_pruefung, false);
                 zeit.appendChild(span);
-                var v = r.data.verfuegbar || [];
-                meldung(v.length ? text('pruefung_neu', v[v.length - 1].v) : text('pruefung_keine'), v.length ? 'info' : 'ok');
+                var v = r.data.neueste;
+                meldung(v ? text('pruefung_neu', v) : text('pruefung_keine'), v ? 'info' : 'ok');
                 return fetch(window.location.href, { credentials: 'same-origin' }).then(function (res) {
                     return res.text();
                 }).then(function (html) {

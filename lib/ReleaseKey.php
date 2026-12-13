@@ -1,10 +1,9 @@
 <?php
 // Oeffentlicher Release-Schluessel (Spec 2026-09-28-server-updates, Abschnitt 4).
+// Signiert die Versionsliste der Gateway-Firmware und die Pakete fuer die
+// Geraete; der Server selbst aktualisiert sich ohne Signatur von GitHub.
 //
-// DIESE DATEI SCHREIBT tools/pki/fm-release init. Der Schluessel steht mit
-// Absicht NICHT in Roots.php: Cert::verifyChain() nimmt jeden Eintrag aus
-// Roots::all() als Vertrauenswurzel fuer Lizenzketten - der
-// Release-Schluessel darf keine Lizenzen ausstellen koennen.
+// DIESE DATEI SCHREIBT tools/pki/fm-release init.
 declare(strict_types=1);
 
 namespace FM;

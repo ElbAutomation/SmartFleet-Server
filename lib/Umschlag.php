@@ -1,7 +1,6 @@
 <?php
-// Signierter Umschlag "b64url(json).b64url(sig)" - dasselbe Format wie
-// lib/lizenz-matrix.txt, hier fuer Manifest und Versionsliste der
-// Server-Updates (Spec 2026-09-28-server-updates, Abschnitte 4 und 5).
+// Signierter Umschlag "b64url(json).b64url(sig)" - fuer die Versionsliste der
+// Geraete-Updates (Spec 2026-09-28-server-updates, Abschnitte 4 und 5).
 //
 // Die Signatur deckt den b64url-TEXT ab, nicht das dekodierte JSON: So muss
 // niemand JSON zwischen Perl und PHP kanonisch gleich serialisieren.
