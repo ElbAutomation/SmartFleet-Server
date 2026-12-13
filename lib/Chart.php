@@ -52,8 +52,8 @@ final class Chart
             if (!in_array($k, self::FELDER, true) || !is_int($v)) {
                 return false;
             }
-            // Jede ganze Zahl ab 1. Ein alter Wert 0 ("unbegrenzt" aus der
-            // frueheren Enterprise-Stufe) ist damit ungueltig, und die
+            // Jede ganze Zahl ab 1. Ein alter Wert 0 ("unbegrenzt" aus
+            // frueheren Versionen) ist damit ungueltig, und die
             // naechste Ebene bzw. die Vorgabe greift.
             $max = ($k === 'max_werte') ? self::MAX_WERTE_OBERGRENZE : self::MAX_TAGE;
             if ($v < 1 || $v > $max) {
@@ -243,7 +243,7 @@ final class Chart
                 'wert_modus' => (string)$r['wert_modus'],
                 // 'einheit' ist die UEBERSCHREIBUNG dieses Charts, nie der
                 // wirksame Wert - dasselbe Muster wie die Grenzen-Box im
-                // Reiter "Lizenz". Stuende hier der wirksame Wert, machte ein
+                // Reiter "Server". Stuende hier der wirksame Wert, machte ein
                 // Klick auf Speichern aus einer geerbten Einheit
                 // stillschweigend eine feste.
                 'einheit' => $sel,

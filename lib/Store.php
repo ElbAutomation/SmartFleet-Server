@@ -74,7 +74,7 @@ final class Store
 
     /**
      * Liest NUR den Standortnamen eines Tokens, OHNE es einzuloesen - fuer
-     * Api\Enroll::handle(), das vor der Lizenzpruefung wissen muss, ob dieser
+     * Api\Enroll::handle(), das vor dem Einloesen wissen muss, ob dieser
      * Versuch ueberhaupt einen NEUEN Standort braucht (siehe dortiger
      * Kommentar). Ein unbekanntes Token liefert null; ob es ausserdem
      * verbraucht oder abgelaufen ist, entscheidet weiterhin ausschliesslich
@@ -470,7 +470,7 @@ final class Store
      * state, ein geloeschter Standort gibt seinen Platz deshalb wirklich
      * frei; ein nur DEAKTIVIERTER (setSiteState()) nicht - das ist Absicht,
      * kein Versehen: Deaktivieren und Wiederaktivieren darf keine Standorte
-     * "erzeugen", die die Lizenz gar nicht hergibt.
+     * "erzeugen".
      *
      * Was mitgeloescht wird: alles, was ohne den Standort keinen eigenen
      * Wert mehr hat - Nonces, Auftraege, Sollzustand/Konfiguration,

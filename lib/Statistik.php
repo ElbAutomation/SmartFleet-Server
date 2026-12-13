@@ -6,7 +6,6 @@ namespace FM;
 use PDO;
 
 require_once __DIR__ . '/Version.php';
-require_once __DIR__ . '/Lizenz.php';
 
 /**
  * Installationsstatistik (Spec 2026-10-30-installationsstatistik): einmal am
@@ -69,7 +68,6 @@ final class Statistik
         return array(
             'id'         => $id,
             'version'    => Version::aktuell(),
-            'lizenz'     => Lizenz::stufeDesPartners($pdo),
             'standorte'  => $zahl("SELECT COUNT(*) FROM fm_site WHERE state = 'active'"),
             'gateways'   => $zahl("SELECT COUNT(*) FROM fm_device d JOIN fm_site s ON s.id = d.site_id"
                 . " WHERE d.state = 'active' AND s.state = 'active'"),

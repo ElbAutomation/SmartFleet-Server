@@ -1,8 +1,8 @@
 <?php
 // Die Anzeigewerte der Elemente EINES Systemschemas.
 //
-// Diese Klasse rechnet NICHT selbst: Woher ein Chart-Wert kommt, welche
-// Lizenz er braucht, wie die Einheit aufgeloest wird und wie weit die
+// Diese Klasse rechnet NICHT selbst: Woher ein Chart-Wert kommt, wie die
+// Einheit aufgeloest wird und wie weit die
 // Historie reicht, steht in FM\DashboardDaten - und genau dort wird es
 // gelesen. Eine zweite Fassung liefe mit der ersten geaenderten Regel
 // auseinander (dieselbe Ueberlegung wie bei STALE_S zwischen Alarm und

@@ -1146,7 +1146,7 @@ final class Dokumentation
      */
     /**
      * $ablage: zustand ('verschluesselt' | 'altbestand' | 'keine', siehe
-     * FM\ProjektAblage::ablage(), ohne Angabe Altbestand), siegel, lizenz,
+     * FM\ProjektAblage::ablage(), ohne Angabe Altbestand), siegel,
      * aktiv (Tresor), inhaber, ort und geraet (Untertitel des Popups).
      */
     public static function rendern(?array $projekt, ?array $modell, string $partnerName, string $siteId, int $msno, ?array $fehler = null,

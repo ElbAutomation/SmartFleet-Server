@@ -5,7 +5,7 @@
 // FM_UI_TESTMODUS, damit der Markup-Test sie ohne HTTP und ohne Datenbank
 // aufrufen kann.
 //
-// KEIN eigener Rechte- oder Lizenzcode: die Entscheidung faellt in
+// KEIN eigener Rechtecode: die Entscheidung faellt in
 // FM\Ui\DashboardApi::entscheiden(), damit Seite und Endpunkt nie
 // auseinanderlaufen koennen. Hier steht nur, was die Seite ZUSAETZLICH
 // braucht: der Anzeigename des Geraets fuer die Brotkrumen und die Frage,
@@ -24,7 +24,7 @@ date_default_timezone_set('UTC');
 // require_once ist idempotent, und ein transitiver Pfad, der sich einmal
 // aendert, nimmt sonst diese Seite mit.
 foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen',
-               'Lizenz', 'ChartFreigabe', 'Dashboard', 'Metrics', 'Lang') as $m) {
+               'ChartFreigabe', 'Dashboard', 'Metrics', 'Lang') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';

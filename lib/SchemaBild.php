@@ -7,7 +7,7 @@
 // verschmelzen - und ein Test der Elementpruefung braeuchte plotzlich ein
 // Verzeichnis.
 //
-// Rechte, Lizenz und Audit liegen wie immer eine Ebene hoeher
+// Rechte und Audit liegen wie immer eine Ebene hoeher
 // (FM\Ui\SchemaApi); hier steht nur, was eine Datei zu einem gueltigen
 // Hintergrundbild macht.
 declare(strict_types=1);

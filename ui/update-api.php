@@ -10,7 +10,7 @@ require_once __DIR__ . '/../lib/ErrorHandler.php';
 FM\ErrorHandler::install('json');
 date_default_timezone_set('UTC');
 
-foreach (array('B64', 'Ed', 'Config', 'Db', 'Auth', 'Session', 'Rollen', 'Lang', 'Cert', 'Lizenz', 'Version',
+foreach (array('B64', 'Ed', 'Config', 'Db', 'Auth', 'Session', 'Rollen', 'Lang', 'Cert', 'Version',
                'ReleaseKey', 'UpdatePlaner', 'UpdateUpload') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
@@ -210,8 +210,7 @@ function update_api_entscheiden(PDO $pdo, array $cfg, array $chk, string $csrfSo
                 (isset($d['fenster']) && is_string($d['fenster'])) ? $d['fenster'] : '', $now);
             return $r['ok'] ? update_api_ok(FM\UpdatePlaner::uebersicht($pdo, $cfg, $now)) : update_api_fehler($r['code']);
         case 'geraete_einstellungen':
-            // Updates der Geraete (Spec 2026-10-06, 2.1) - eigene Einstellung,
-            // wie die Server-Updates an die Lizenzfunktion "maintenance" gebunden.
+            // Updates der Geraete (Spec 2026-10-06, 2.1) - eigene Einstellung.
             $r = FM\GeraeteUpdate::speichern($pdo, $cfg, !empty($d['auto']),
                 (isset($d['fenster']) && is_string($d['fenster'])) ? $d['fenster'] : '');
             return $r['ok'] ? update_api_ok(FM\GeraeteUpdate::anzeige($pdo, $cfg)) : update_api_fehler($r['code']);

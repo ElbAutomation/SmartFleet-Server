@@ -14,7 +14,7 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen', 'Events', 'Lizenz', 'Nummern') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen', 'Events', 'Nummern') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';

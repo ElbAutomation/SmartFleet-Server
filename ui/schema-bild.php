@@ -18,7 +18,7 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'B64', 'Ed', 'Auth', 'Session', 'Store', 'Rollen', 'Lizenz', 'Audit',
+foreach (array('Config', 'Db', 'B64', 'Ed', 'Auth', 'Session', 'Store', 'Rollen', 'Audit',
                'BackupStore', 'Storage', 'Events', 'Chart', 'ChartFreigabe',
                'Dashboard', 'DashboardDaten', 'Schema', 'SchemaBild', 'SchemaDaten',
                'Systemmetriken') as $m) {
@@ -40,8 +40,8 @@ require_once __DIR__ . '/../lib/Ui/SchemaApi.php';
  * leere Flaeche zeigte - das Bild IST die Freigabe. Er ist eng gefasst:
  * Das Token eines anderen Schemas oeffnet dieses nicht.
  *
- * Bewusst KEINE Lizenzpruefung: Fehlt "schema", kommt niemand mehr auf eine
- * Seite, die dieses Bild einbindet - weder share.php noch ui/schema.php.
+ * Bewusst keine eigene Pruefung ausser den Rechten: wer die Seite nicht
+ * sieht, kommt nicht an das Bild - weder ueber share.php noch ui/schema.php.
  * Eine zweite Sperre an der Bilddatei brauchte eine zweite Stelle, an der
  * sie richtig sein muss.
  *

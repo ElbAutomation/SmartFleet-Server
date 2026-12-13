@@ -6,7 +6,7 @@ require_once __DIR__ . '/../../lib/Wartung.php';
 FM\Wartung::sperre('api');
 date_default_timezone_set('UTC');
 
-foreach (array('B64','Ed','Cert','Roots','Sig','Config','Request','Reply','Db','Store','BackupStore','Storage','Backup','Projekt') as $m) {
+foreach (array('B64','Ed','Cert','Sig','Config','Request','Reply','Db','Store','BackupStore','Storage','Backup','Projekt') as $m) {
     require_once __DIR__ . '/../../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../../lib/Api/ProjektInit.php';

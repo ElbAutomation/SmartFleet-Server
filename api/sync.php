@@ -36,9 +36,9 @@ if (FM\Wartung::aktiv(time())) {
 // bis dahin laeuft alles, danach stirbt der sync-Endpunkt fuer diesen
 // Standort. Die Unit-Tests bemerken es nicht, weil tests/php/run.php alle
 // Klassen ohnehin laedt.
-foreach (array('B64','Ed','Cert','Roots','Sig','Config','Request','Reply','Db','Store',
+foreach (array('B64','Ed','Cert','Sig','Config','Request','Reply','Db','Store',
                'Metrics','Events','BackupStore','Backup','Session','Audit','Auth','Challenge',
-               'AlarmPruefung','AlarmLauf','AlarmVersand','AlarmStandard','MailConfig','Mailer','Vault','Lizenz','Chart','ChartKatalog',
+               'AlarmPruefung','AlarmLauf','AlarmVersand','AlarmStandard','MailConfig','Mailer','Vault','Chart','ChartKatalog',
                'ElementkatalogUpdate','ElementAnalyse','Version','GeraeteUpdate','Statistik','LoxoneFirmware') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }

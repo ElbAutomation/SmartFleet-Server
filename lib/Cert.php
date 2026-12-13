@@ -13,7 +13,7 @@ namespace FM;
 use Exception;
 
 // Harte Abhaengigkeiten selbst laden statt auf die Require-Liste des
-// Aufrufers zu vertrauen (Fund 2026-09-05, siehe Lizenz::hat()-Kommentar):
+// Aufrufers zu vertrauen (Fund 2026-09-05):
 // jede Funktion hier benutzt B64, encode()/verifyOne() zusaetzlich Ed - ein
 // Aufrufer, der zufaellig keine der beiden vorher geladen hatte, bekam
 // "Class 'FM\B64' not found" statt eines ordentlichen Fehlers.
@@ -126,71 +126,4 @@ final class Cert
         return Ed::verify($issuerPub32, $parts[0], $sig);
     }
 
-    /**
-     * Prueft eine Kette aus genau zwei Gliedern (Blatt und Partner-CA) bis zu
-     * einer eingebauten Wurzel und gibt das Blatt-Payload zurueck.
-     *
-     * Reihenfolge: erst Struktur, dann Signaturen, dann Zeit. Die Zeit kommt
-     * bewusst zuletzt, damit ein abgelaufenes echtes Zertifikat von einem
-     * gefaelschten unterscheidbar protokolliert werden kann.
-     *
-     * @param array $opts expect_typ (Pflicht), expect_sub, now, roots
-     * @throws CertException
-     */
-    public static function verifyChain(string $chain, array $opts): array
-    {
-        if (!isset($opts['expect_typ'])) {
-            throw new CertException('expect_typ ist Pflicht');
-        }
-        $expectTyp = $opts['expect_typ'];
-        $now       = isset($opts['now']) ? (int)$opts['now'] : time();
-        $roots     = isset($opts['roots']) ? $opts['roots'] : Roots::all();
-        if (count($roots) === 0) {
-            throw new CertException('keine Vertrauenswurzel bekannt');
-        }
-        if ($chain === '') {
-            throw new CertException('leere Kette');
-        }
-
-        $parts = explode('~', $chain);
-        if (count($parts) !== 2) {
-            throw new CertException('Kette muss genau zwei Glieder haben, hat ' . count($parts));
-        }
-
-        $leaf = self::decode($parts[0]);
-        $ca   = self::decode($parts[1]);
-
-        if ($ca['typ'] !== 'ca') {
-            throw new CertException("zweites Glied hat typ '" . $ca['typ'] . "', erwartet 'ca'");
-        }
-        if ($leaf['typ'] !== $expectTyp) {
-            throw new CertException("Blatt hat typ '" . $leaf['typ'] . "', erwartet '" . $expectTyp . "'");
-        }
-        if ($leaf['iss'] !== $ca['sub']) {
-            throw new CertException("Blatt nennt Aussteller '" . $leaf['iss']
-                . "', die CA heisst '" . $ca['sub'] . "'");
-        }
-        if (!isset($roots[$ca['iss']])) {
-            throw new CertException("unbekannte Wurzel '" . $ca['iss'] . "'");
-        }
-        if (!self::verifyOne($parts[1], $roots[$ca['iss']])) {
-            throw new CertException('Signatur der CA ist ungueltig');
-        }
-        if (!self::verifyOne($parts[0], B64::decode($ca['pub']))) {
-            throw new CertException('Signatur des Blatts ist ungueltig');
-        }
-        foreach (array('CA' => $ca, 'Blatt' => $leaf) as $what => $p) {
-            if ($now < (int)$p['nbf']) {
-                throw new CertException($what . ' ist noch nicht gueltig (nbf)');
-            }
-            if ($now > (int)$p['exp']) {
-                throw new CertException($what . ' ist abgelaufen (exp)');
-            }
-        }
-        if (isset($opts['expect_sub']) && $leaf['sub'] !== $opts['expect_sub']) {
-            throw new CertException("Blatt gehoert zu '" . $leaf['sub']
-                . "', erwartet '" . $opts['expect_sub'] . "'");
-        }
-        return $leaf;
-    }
 }

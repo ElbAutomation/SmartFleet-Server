@@ -21,7 +21,7 @@ final class UpdatesReiter
         'update.code.signatur', 'update.code.nicht_neuer', 'update.code.stufe', 'update.code.php', 'update.code.laeuft',
         'update.code.groesse', 'update.code.offset', 'update.code.stueck', 'update.code.pruefsumme', 'update.code.upload',
         'update.code.fenster', 'update.code.nichts', 'update.code.rueckfall', 'update.code.sitzung',
-        'update.code.berechtigung', 'update.code.intern', 'update.code.lizenz', 'update.code.rueckfall_offen', 'update.paket_version',
+        'update.code.berechtigung', 'update.code.intern', 'update.code.rueckfall_offen', 'update.paket_version',
         'update.meldung_schliessen', 'update.pruefung_neu', 'update.pruefung_keine', 'update.code.pruefung',
         'update.code.gesperrt', 'update.code.statistik_gesperrt',
     );
@@ -148,53 +148,46 @@ final class UpdatesReiter
 
         // Automatisch
         $h .= '<hr>' . "\n" . '<h3>' . $t('update.auto_titel') . '</h3>' . "\n";
-        if (!$d['maintenance']) {
-            $h .= '<div class="fm-banner fm-banner-info fm-banner-fest">' . $t('update.auto_lizenz') . '</div>' . "\n";
-        } elseif ($d['upd'] === null) {
-            $h .= '<p>' . $t('update.auto_upd_fehlt') . '</p>' . "\n";
-        } else {
-            $h .= '<p>' . str_replace('%s', Layout::zeit((int)$d['upd'], 'date'), $t('update.auto_bis'))
-                . ' ' . $t('update.auto_empfehlung') . '</p>' . "\n";
-            if ($d['fenster_fehler'] !== '') {
-                $h .= '<div class="fm-banner fm-banner-warn">' . $t('update.fenster_config_fehler') . '</div>' . "\n";
-            }
-            if (!$d['agenten']) {
-                $h .= '<div class="fm-banner fm-banner-warn">' . $t('update.keine_agenten') . '</div>' . "\n";
-            }
-            if (isset($d['fehlversion']) && $d['fehlversion'] !== '') {
-                $h .= '<div class="fm-banner fm-banner-warn">' . $t('update.fehlversion', $d['fehlversion']) . '</div>' . "\n"
-                    . '<p class="fm-update-knoepfe"><button type="button" class="fm-btn fm-btn-sekundaer" id="fm-update-erneut">'
-                    . $t('update.erneut') . '</button></p>' . "\n";
-            }
-            $gesperrtA = $d['auto_gesperrt'] ? ' disabled' : '';
-            $gesperrtF = $d['fenster_gesperrt'] ? ' disabled' : '';
-            $h .= '<form class="fm-update-auto" id="fm-update-auto">' . "\n";
-            $h .= '<div class="fm-form-row"><label class="fm-form-label"><span class="fm-form-label-text">' . $t('update.auto_schalter')
-                . ($d['auto_gesperrt'] ? ' (' . $t('update.gesperrt_config') . ')' : '') . '</span><span class="fm-form-control">'
-                . '<label class="fm-switch"><input type="checkbox" id="fm-update-auto-an"' . ($d['auto'] ? ' checked' : '') . $gesperrtA . '>'
-                . '<span class="fm-switch-track"></span></label></span></label></div>' . "\n";
-            // Vier feste Sechs-Stunden-Fenster in Ortszeit (Nutzerwunsch
-            // 2026-09-28); updates.js waehlt das gespeicherte (UTC) aus und
-            // rechnet beim Speichern zurueck. Ein Fenster ausserhalb der vier
-            // (config.php, aelterer Stand) haengt das Skript als eigene
-            // Option an.
-            $h .= '<div class="fm-form-row" data-fenster-utc="' . Layout::esc($d['fenster']) . '">'
-                . '<label class="fm-form-label" for="fm-update-fenster"><span class="fm-form-label-text">' . $t('update.fenster')
-                . ($d['fenster_gesperrt'] ? ' (' . $t('update.gesperrt_config') . ')' : '') . '</span><span class="fm-form-control">'
-                . '<select class="fm-input" id="fm-update-fenster"' . $gesperrtF . '>';
-            foreach (array(0, 6, 12, 18) as $von) {
-                $h .= '<option value="' . $von . '">' . $t('update.fenster_option', $von, $von + 6) . '</option>';
-            }
-            $h .= '</select></span></label></div>' . "\n";
-            // Immer im Markup: updates.js setzt die Zeile nach dem Speichern.
-            $termin = ($d['naechster_termin'] > 0 && $d['auto']) ? (int)$d['naechster_termin'] : 0;
-            $h .= '<p id="fm-update-termin"' . ($termin > 0 ? '' : ' hidden') . '>' . $t('update.naechster_termin') . ': '
-                . Layout::zeit($termin) . '</p>' . "\n";
-            if (!$d['auto_gesperrt'] || !$d['fenster_gesperrt']) {
-                $h .= '<p class="fm-update-knoepfe"><button type="submit" class="fm-btn">' . $t('update.speichern') . '</button></p>' . "\n";
-            }
-            $h .= '</form>' . "\n";
+        $h .= '<p>' . $t('update.auto_empfehlung') . '</p>' . "\n";
+        if ($d['fenster_fehler'] !== '') {
+            $h .= '<div class="fm-banner fm-banner-warn">' . $t('update.fenster_config_fehler') . '</div>' . "\n";
         }
+        if (!$d['agenten']) {
+            $h .= '<div class="fm-banner fm-banner-warn">' . $t('update.keine_agenten') . '</div>' . "\n";
+        }
+        if (isset($d['fehlversion']) && $d['fehlversion'] !== '') {
+            $h .= '<div class="fm-banner fm-banner-warn">' . $t('update.fehlversion', $d['fehlversion']) . '</div>' . "\n"
+                . '<p class="fm-update-knoepfe"><button type="button" class="fm-btn fm-btn-sekundaer" id="fm-update-erneut">'
+                . $t('update.erneut') . '</button></p>' . "\n";
+        }
+        $gesperrtA = $d['auto_gesperrt'] ? ' disabled' : '';
+        $gesperrtF = $d['fenster_gesperrt'] ? ' disabled' : '';
+        $h .= '<form class="fm-update-auto" id="fm-update-auto">' . "\n";
+        $h .= '<div class="fm-form-row"><label class="fm-form-label"><span class="fm-form-label-text">' . $t('update.auto_schalter')
+            . ($d['auto_gesperrt'] ? ' (' . $t('update.gesperrt_config') . ')' : '') . '</span><span class="fm-form-control">'
+            . '<label class="fm-switch"><input type="checkbox" id="fm-update-auto-an"' . ($d['auto'] ? ' checked' : '') . $gesperrtA . '>'
+            . '<span class="fm-switch-track"></span></label></span></label></div>' . "\n";
+        // Vier feste Sechs-Stunden-Fenster in Ortszeit (Nutzerwunsch
+        // 2026-09-28); updates.js waehlt das gespeicherte (UTC) aus und
+        // rechnet beim Speichern zurueck. Ein Fenster ausserhalb der vier
+        // (config.php, aelterer Stand) haengt das Skript als eigene
+        // Option an.
+        $h .= '<div class="fm-form-row" data-fenster-utc="' . Layout::esc($d['fenster']) . '">'
+            . '<label class="fm-form-label" for="fm-update-fenster"><span class="fm-form-label-text">' . $t('update.fenster')
+            . ($d['fenster_gesperrt'] ? ' (' . $t('update.gesperrt_config') . ')' : '') . '</span><span class="fm-form-control">'
+            . '<select class="fm-input" id="fm-update-fenster"' . $gesperrtF . '>';
+        foreach (array(0, 6, 12, 18) as $von) {
+            $h .= '<option value="' . $von . '">' . $t('update.fenster_option', $von, $von + 6) . '</option>';
+        }
+        $h .= '</select></span></label></div>' . "\n";
+        // Immer im Markup: updates.js setzt die Zeile nach dem Speichern.
+        $termin = ($d['naechster_termin'] > 0 && $d['auto']) ? (int)$d['naechster_termin'] : 0;
+        $h .= '<p id="fm-update-termin"' . ($termin > 0 ? '' : ' hidden') . '>' . $t('update.naechster_termin') . ': '
+            . Layout::zeit($termin) . '</p>' . "\n";
+        if (!$d['auto_gesperrt'] || !$d['fenster_gesperrt']) {
+            $h .= '<p class="fm-update-knoepfe"><button type="submit" class="fm-btn">' . $t('update.speichern') . '</button></p>' . "\n";
+        }
+        $h .= '</form>' . "\n";
 
         // Updates der Geraete (Spec 2026-10-06-geraete-updates, 2.1): Gateways und
         // LoxBerry-Plugins dieser Installation; vier Fenster wie oben (UTC
@@ -206,10 +199,7 @@ final class UpdatesReiter
             $h .= '<hr>' . "\n" . '<h3>' . $t('geraeteupdate.titel') . '</h3>' . "\n";
             $h .= '<p>' . $t('geraeteupdate.hinweis') . '</p>' . "\n";
         }
-        if (isset($d['geraete']) && is_array($d['geraete']) && empty($d['geraete']['lizenz'])) {
-            // Ohne "maintenance" wie beim Server: Hinweis statt Formular.
-            $h .= '<div class="fm-banner fm-banner-info fm-banner-fest">' . $t('update.auto_lizenz') . '</div>' . "\n";
-        } elseif (isset($d['geraete']) && is_array($d['geraete'])) {
+        if (isset($d['geraete']) && is_array($d['geraete'])) {
             $h .= '<form class="fm-update-auto" id="fm-geraete-update">' . "\n";
             $h .= '<div class="fm-form-row"><label class="fm-form-label"><span class="fm-form-label-text">' . $t('geraeteupdate.schalter')
                 . ($sperrA !== '' ? ' (' . $t('update.gesperrt_config') . ')' : '') . '</span><span class="fm-form-control">'
@@ -246,7 +236,7 @@ final class UpdatesReiter
             }
             $h .= '<p><strong>' . $t('statistik.werte_titel') . '</strong></p>' . "\n"
                 . '<table class="fm-table fm-table-eigenschaften fm-statistik-werte">' . "\n";
-            foreach (array('id', 'version', 'lizenz', 'standorte', 'gateways', 'miniserver', 'php') as $feld) {
+            foreach (array('id', 'version', 'standorte', 'gateways', 'miniserver', 'php') as $feld) {
                 $wert = isset($s['daten'][$feld]) ? (string)$s['daten'][$feld] : '';
                 $h .= '<tr><td>' . $t('statistik.feld.' . $feld) . '</td><td><code>' . Layout::esc($wert) . '</code></td></tr>' . "\n";
             }

@@ -5,7 +5,7 @@
 // der Server weiss: Standort, Ebene, CSRF-Token, Recht und die uebersetzten
 // Texte; die Zeilen holt ui/assets/schema-liste.js ueber ui/schema-api.php.
 //
-// KEIN eigener Rechte- oder Lizenzcode: $darfAendern reicht der Aufrufer
+// KEIN eigener Rechtecode: $darfAendern reicht der Aufrufer
 // durch, alles andere entscheidet FM\Ui\SchemaApi::entscheiden() beim Abruf.
 declare(strict_types=1);
 

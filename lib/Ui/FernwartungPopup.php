@@ -87,7 +87,7 @@ final class FernwartungPopup
     }
 
     /**
-     * Das Popup. $mitTresor: Tresor-Symbol am Passwortfeld (Lizenz, Leserecht
+     * Das Popup. $mitTresor: Tresor-Symbol am Passwortfeld (Leserecht
      * und ein eingerichteter Tresor - der Aufrufer entscheidet).
      */
     public static function popup(string $siteId, string $siteName, string $csrf, bool $mitTresor, int $msno = 0, ?string $geraet = null,

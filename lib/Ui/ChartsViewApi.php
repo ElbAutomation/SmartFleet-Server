@@ -1,5 +1,5 @@
 <?php
-// Entscheidungslogik des Reiters "Charts": Rechte-, Lizenz- und
+// Entscheidungslogik des Reiters "Charts": Rechte- und
 // Audit-Pruefung, dieselbe Struktur wie FM\Ui\ChartsApi (Auswahl in
 // "Systemwerte"). ui/charts-view.php ist nur die duenne HTTP-Verkabelung.
 declare(strict_types=1);

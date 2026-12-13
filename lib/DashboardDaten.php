@@ -17,7 +17,6 @@ require_once __DIR__ . '/Chart.php';
 require_once __DIR__ . '/ChartFreigabe.php';
 require_once __DIR__ . '/Events.php';
 require_once __DIR__ . '/Lang.php';
-require_once __DIR__ . '/Lizenz.php';
 require_once __DIR__ . '/Metrics.php';
 require_once __DIR__ . '/Store.php';
 require_once __DIR__ . '/Systemmetriken.php';
@@ -111,9 +110,7 @@ final class DashboardDaten
 
     /**
      * Zwischenspeicher fuer alles, was je DASHBOARD gleich ist, aber je
-     * KACHEL gebraucht wird: die Lizenzpruefung "charts" (eine Ed25519-
-     * Verifikation samt Dateizugriff, FM\Lizenz hat keinen Cache), die
-     * wirksamen Chart-Grenzen (eine zweite Verifikation), der Live-Stand und
+     * KACHEL gebraucht wird: die wirksamen Chart-Grenzen, der Live-Stand und
      * die beiden Ereignis-Aggregationen ueber fm_event.
      *
      * Ohne ihn loeste ein oeffentlich geteiltes Dashboard an der Obergrenze
@@ -127,7 +124,7 @@ final class DashboardDaten
      * er nicht uebergeben (eine() ist oeffentlich und wird auch einzeln
      * aufgerufen), bleibt er null und jeder Wert wird wie zuvor einzeln
      * gerechnet. Gefuellt wird TRAEGE, erst beim ersten Bedarf - ein
-     * Dashboard aus lauter Zustandskacheln loest so keine Lizenzpruefung aus,
+     * Dashboard aus lauter Zustandskacheln loest so keine Abfrage aus,
      * die es vorher auch nicht hatte.
      *
      * @param mixed $rechnen callable ohne Argumente
@@ -212,7 +209,7 @@ final class DashboardDaten
         // Quelle: die Kachel bleibt stehen und zeigt ihren vorhandenen
         // Hinweistext, das uebrige Dashboard erscheint unveraendert. Und
         // 'system', 'gauge' und 'zustand' laufen hier gar nicht durch - die
-        // drei sind Telemetrie und waren nie lizenzgesperrt.
+        // drei sind Telemetrie.
         $teile = explode('|', (string)$k['ziel'], 2);
         if (count($teile) !== 2) {
             return array('status' => 'fehlt');

@@ -751,7 +751,7 @@
      * Kopieren-Knoepfe: ein Element mit [data-copy-target="<id>"] kopiert den
      * Text des Elements mit dieser ID in die Zwischenablage. Rueckmeldung nur
      * ueber Farbe (Klasse fm-btn-icon-ok, 500ms) - ein Icon-Wechsel auf einen
-     * Haken und zurueck wirkte in einer frueheren Fassung (tools/free-issuer)
+     * Haken und zurueck wirkte in einer frueheren Fassung
      * wie ein Flackern statt einer Bestaetigung.
      */
     function initCopyButtons() {
@@ -1710,7 +1710,7 @@
     function initDismissableBanners() {
         var banner = document.querySelectorAll('.fm-banner');
         Array.prototype.forEach.call(banner, function (b) {
-            // fm-banner-fest: Lizenz- und Rollenhinweise beschreiben den
+            // fm-banner-fest: Rollenhinweise beschreiben den
             // Zustand eines Reiters statt etwas zu melden - ohne Kreuz, sonst
             // bliebe nach dem Schliessen ein leerer Reiter.
             if (b.querySelector('.fm-banner-close') || b.classList.contains('fm-banner-fest')) {
@@ -2378,8 +2378,8 @@
                     feldEmail.readOnly = istRemoteSupport;
 
                     // Die aktuell gespeicherte Rolle bleibt immer waehlbar,
-                    // auch wenn die Lizenzstufe sie fuer eine NEUE Zuweisung
-                    // nicht mehr anbietet (Ruckstufungsfall) - dieselbe
+                    // auch wenn die Auswahl sie fuer eine NEUE Zuweisung
+                    // nicht anbietet - dieselbe
                     // Ueberlegung wie vorher in settings_seite_rendern() je
                     // Zeile, hier fuer das EINE gemeinsame Auswahlfeld
                     // nachgebaut.

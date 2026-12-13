@@ -615,7 +615,7 @@ if ($icon !== false) {
       <p><?= h(FM\Lang::t('setup.statistik.text')) ?></p>
       <p><?= h(FM\Lang::t('setup.statistik.liste_titel')) ?></p>
       <ul class="fm-statistik-liste">
-        <?php foreach (array('id', 'version', 'lizenz', 'anzahl', 'php') as $punkt): ?>
+        <?php foreach (array('id', 'version', 'anzahl', 'php') as $punkt): ?>
         <li><?= h(FM\Lang::t('setup.statistik.punkt_' . $punkt)) ?></li>
         <?php endforeach; ?>
       </ul>

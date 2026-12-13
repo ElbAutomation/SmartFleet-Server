@@ -153,7 +153,6 @@
   });
 
   // Passwoerter beim Client erneut anfordern (Auftrag vault_resend), nur Inhaber.
-  // Fehlt beim Tresor nur fuer Projektdateien (Lizenz ohne 'tresor').
   var anfordern = modal.querySelector('[data-vault-anfordern]');
   if (anfordern) anfordern.addEventListener('click', function () {
     anfordern.disabled = true;

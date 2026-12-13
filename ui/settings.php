@@ -1,6 +1,6 @@
 <?php
 // Einstellungen: Standort anlegen (Bereitstellungscode), Nutzer, Mailversand,
-// Lizenz (Anzeige und Aktivierung einer neuen).
+// Server (Kennung, Fingerabdruck, Chart-Grenzen), Updates.
 //
 // Sicherheitskritischer Teil der Partner-UI wie action.php/download.php
 // (Task-10-Brief): Sitzung zuerst, CSRF mit hash_equals bei jeder
@@ -18,7 +18,7 @@ date_default_timezone_set('UTC');
 // ACHTUNG: kein Autoloader - jede hier benutzte Klasse wird explizit
 // geladen (siehe login.php: in Subsystem 3 sind an dieser Stelle schon
 // zwei Fatal Errors entstanden).
-foreach (array('Config', 'Db', 'Auth', 'Session', 'Totp', 'Mailer', 'MailConfig', 'SecurityConfig', 'Audit', 'Store', 'B64', 'Cert', 'Notzugang', 'Rollen', 'Roots', 'BackupStore', 'Lizenz', 'Chart', 'ChartKatalog', 'Version', 'ReleaseKey', 'UpdatePlaner', 'Geraet', 'Nummern', 'Ed', 'Vault') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'Totp', 'Mailer', 'MailConfig', 'SecurityConfig', 'Audit', 'Store', 'B64', 'Cert', 'Notzugang', 'Rollen', 'BackupStore', 'Chart', 'ChartKatalog', 'Version', 'ReleaseKey', 'UpdatePlaner', 'Geraet', 'Nummern', 'Ed', 'Vault') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/UpdatesReiter.php';
@@ -43,7 +43,7 @@ require_once __DIR__ . '/../lib/Mailcode.php';
 // Reiterschluessel der Seite - eine Weissliste, von Dispatcher UND
 // Ausgabefunktion benutzt, damit ein Query-Parameter niemals einen
 // beliebigen Wert in data-tab/data-tabpanel eintragen kann.
-const SETTINGS_REITER = array('standort', 'nutzer', 'mail', 'lizenz', 'sicherheit', 'updates');
+const SETTINGS_REITER = array('standort', 'nutzer', 'mail', 'server', 'sicherheit', 'updates');
 
 // ============================================================
 // Kleine Bausteine, mehrfach gebraucht.
@@ -103,9 +103,13 @@ function settings_auf_loxberry(): bool
  * gezeigt wird - ein dann unvollstaendig angezeigter Code waere der Standort
  * unwiederbringlich los.
  */
-function settings_bereitstellungscode_bauen(string $baseUrl, string $caCert, string $token): string
+/**
+ * SHA-256-Fingerabdruck des CA-Schluessels (Base64), wie er als "f" in jedem
+ * Bereitstellungscode steht. Leer, wenn das Zertifikat nicht lesbar ist.
+ */
+function settings_fingerabdruck(string $caCert): string
 {
-    if ($baseUrl === '' || $caCert === '' || $token === '') {
+    if ($caCert === '') {
         return '';
     }
     try {
@@ -114,7 +118,18 @@ function settings_bereitstellungscode_bauen(string $baseUrl, string $caCert, str
     } catch (\Throwable $e) {
         return '';
     }
-    $fingerprint = FM\B64::encode(hash('sha256', $pub, true));
+    return FM\B64::encode(hash('sha256', $pub, true));
+}
+
+function settings_bereitstellungscode_bauen(string $baseUrl, string $caCert, string $token): string
+{
+    if ($baseUrl === '' || $caCert === '' || $token === '') {
+        return '';
+    }
+    $fingerprint = settings_fingerabdruck($caCert);
+    if ($fingerprint === '') {
+        return '';
+    }
     $felder = array('u' => $baseUrl, 't' => $token, 'f' => $fingerprint);
     // "l":1 - der Server laeuft auf einem LoxBerry (LoxBerry-Server-Plugin,
     // nur fuer interne Tests) mit selbst signiertem Zertifikat. Der Client
@@ -190,8 +205,8 @@ function settings_vorpruefung(array $chk, string $csrfSoll, string $csrfIst): st
 }
 
 /**
- * Chart-Grenzen fuer alle Standorte (Reiter "Lizenz", nur Enterprise, nur
- * Inhaber). Duenner Wrapper: Rechte, Lizenz, Sperre durch config.php und
+ * Chart-Grenzen fuer alle Standorte (Reiter "Server", nur Inhaber).
+ * Duenner Wrapper: Rechte, Sperre durch config.php und
  * Wertepruefung stehen in FM\Ui\ChartsEinstellungen::globalSpeichern(). Ein
  * leeres Feld wird nicht gesetzt.
  *
@@ -278,31 +293,6 @@ function settings_vorpruefung_eigenes_konto(
  * @return array ['ok'=>bool,'fehlercode'=>string,'meldung'=>string,
  *   'deploy_code'=>string,'expires'=>int]
  */
-/**
- * Darf ein NEUER Standort entstehen? Dieselbe Pruefung wie
- * Api\Enroll::pruefeLizenz() beim Koppeln, hier schon fuer das Popup und
- * beim Erzeugen des Codes: Bis zum Lizenztest 2026-10-19 entstand der Code
- * auch bei voller Lizenz, und erst das Gateway scheiterte beim Koppeln.
- * $belegt zaehlt wie dort ALLE Standorte, auch deaktivierte.
- *
- * @param array|null $ca Nutzlast des Lizenzzertifikats; null = nicht lesbar
- *   (entscheidet hier nicht - kein_ca_cert bzw. das Koppeln greifen)
- * @return string '' frei, sonst 'standort_lizenz_abgelaufen' oder 'standortgrenze'
- */
-function settings_standort_sperre(?array $ca, int $belegt, int $now): string
-{
-    if ($ca === null) {
-        return '';
-    }
-    if ((isset($ca['nbf']) && $now < (int)$ca['nbf']) || (isset($ca['exp']) && $now > (int)$ca['exp'])) {
-        return 'standort_lizenz_abgelaufen';
-    }
-    if (isset($ca['max_standorte']) && $belegt >= (int)$ca['max_standorte']) {
-        return 'standortgrenze';
-    }
-    return '';
-}
-
 function settings_standort_anlegen(
     PDO $pdo,
     array $chk,
@@ -329,7 +319,7 @@ function settings_standort_anlegen(
     // Nutzerwunsch 2026-09-06 Inhaber-only (vorher Administrator, Task-14-
     // Brief/Spec 7.0.2) - Standorte aktivieren/deaktivieren beeinflusst, ob
     // ein Geraet ueberhaupt noch Daten senden darf, das ist dieselbe
-    // Tragweite wie Nutzerverwaltung und Lizenz.
+    // Tragweite wie die Nutzerverwaltung.
     if (!FM\Rollen::darf($wer, 'inhaber')) {
         $leer['fehlercode'] = 'berechtigung';
         $leer['meldung']    = 'Dafür fehlt die Berechtigung.';
@@ -377,21 +367,6 @@ function settings_standort_anlegen(
         $leer['fehlercode'] = 'kein_ca_cert';
         $leer['meldung']    = 'Weder ca_cert noch eine lesbare srv_chain in config.php - der Agent würde den Code ablehnen.';
         return $leer;
-    }
-
-    // Nur ein wirklich neuer Name belegt einen Standort; ein vergebener ist
-    // ein Ersatzcode (siehe oben), den Api\Enroll ebenfalls nicht zaehlt.
-    if (!$nameVergeben) {
-        try {
-            $caPayload = FM\Cert::decode($caCertAufgeloest);
-        } catch (\Throwable $e) {
-            $caPayload = null;
-        }
-        $sperre = settings_standort_sperre($caPayload, (int)$pdo->query('SELECT COUNT(*) FROM fm_site')->fetchColumn(), $now);
-        if ($sperre !== '') {
-            $leer['fehlercode'] = $sperre;
-            return $leer;
-        }
     }
 
     // Audit VOR der Wirkung (U3) - siehe action.php/download.php.
@@ -567,9 +542,7 @@ function settings_bereitstellungscode_erzeugen(
  * neues Enrollment aus, sondern einen Rebind (Api\Enroll::handle() erkennt
  * den Namen ueber fm_enroll_token.site_name wieder, siehe dortiger
  * Kommentar) - die Historie (Metriken, Inventar, Backups) bleibt unter
- * demselben site_id erhalten, nur das Schluesselpaar wechselt, und es
- * kostet KEINEN zusaetzlichen Lizenzplatz (Api\Enroll::pruefeLizenz() wird
- * fuer einen Rebind gar nicht erst aufgerufen).
+ * demselben site_id erhalten, nur das Schluesselpaar wechselt.
  *
  * @return array ['ok'=>bool,'fehlercode'=>string,'meldung'=>string,'deploy_code'=>string,'expires'=>int]
  */
@@ -2179,22 +2152,11 @@ function settings_offene_bereitstellungscodes(PDO $pdo, int $now): array
     return $aus;
 }
 
-/**
- * Der einzige Partner-Datensatz dieses Servers - fuer den Reiter "Lizenz".
- *
- * Die belegte Standortzahl reist als Zusatzfeld mit ('_standorte'), weil die
- * Anzeigefunktion kein PDO bekommt und auch keines bekommen soll - sie
- * rendert, sie fragt nicht ab. Der Unterstrich sagt: nicht aus fm_partner,
- * sondern hier drangehaengt.
- */
+/** Der einzige Partner-Datensatz dieses Servers - fuer den Reiter "Server". */
 function settings_partner_laden(PDO $pdo): array
 {
     $row = $pdo->query('SELECT * FROM fm_partner LIMIT 1')->fetch();
-    if (!$row) {
-        return array();
-    }
-    $row['_standorte'] = (int)$pdo->query('SELECT COUNT(*) FROM fm_site')->fetchColumn();
-    return $row;
+    return $row ? $row : array();
 }
 
 /**
@@ -2237,297 +2199,6 @@ function settings_notzugang_beenden(
     return array('ok' => true, 'fehlercode' => '');
 }
 
-/**
- * Baut aus der bestehenden srv_chain (<srv-zertifikat>~<ca-zertifikat>) und
- * einem neu aktivierten CA-Zertifikat die neue Kette - das Server-Zertifikat
- * bleibt unveraendert, nur die Huelle der Lizenz dahinter wechselt
- * (Spec Lizenzmodell, Abschnitt 7: "ein Upgrade erzeugt niemals ein neues
- * Schluesselpaar"). Liefert null bei einer nicht in zwei Teile zerlegbaren
- * Kette - dann ist config.php bereits vorher kaputt, kein Fall fuer diese
- * Aktion.
- */
-function settings_lizenz_neue_srv_chain(string $srvChainAlt, string $caCertNeu): ?string
-{
-    $teile = explode('~', $srvChainAlt, 2);
-    if (count($teile) !== 2 || $teile[0] === '') {
-        return null;
-    }
-    return $teile[0] . '~' . $caCertNeu;
-}
-
-/**
- * Ersetzt in einer bereits geladenen config.php NUR die Werte von 'ca_cert'
- * und 'srv_chain' - textuell, nicht durch eine komplette Neuerzeugung wie
- * config_inhalt() in setup.php. Grund: Ein Partner kann seit der
- * Ersteinrichtung von Hand Zusatzfelder eingetragen haben (gesperrter
- * Mailversand, Sicherheitseinstellungen, table_prefix) - eine Neuerzeugung
- * nach demselben festen Schema wie setup.php wuerde die stillschweigend
- * verwerfen.
- *
- * preg_replace_callback statt preg_replace: die Ersetzung wird aus den
- * Teilen selbst zusammengesetzt, damit ein "$" oder "\" im Wert (kommt bei
- * einem b64u-Zertifikat ohnehin nie vor, siehe B64::decode()) nicht als
- * Ruecksubstitution missverstanden werden kann.
- *
- * Liefert null, wenn ein Feld nicht GENAU EINMAL gefunden wurde - lieber gar
- * nichts schreiben als eine Datei mit zwei Treffern (zweimal vorhanden) oder
- * keinem (Schema veraendert) blind anfassen.
- */
-function settings_lizenz_config_patchen(string $inhalt, string $caCertNeu, string $srvChainNeu): ?string
-{
-    foreach (array('ca_cert' => $caCertNeu, 'srv_chain' => $srvChainNeu) as $feld => $wert) {
-        $muster = '/([\'"])' . preg_quote($feld, '/') . '\1(\s*=>\s*)\'(?:[^\'\\\\]|\\\\.)*\'/';
-        // ERST zaehlen, DANN ersetzen: preg_replace_callback()s eigener
-        // $count-Rueckgabewert waere mit einem limit von 1 IMMER hoechstens
-        // 1 - ein zweites Vorkommen bliebe unbemerkt stehen, genau der Fall,
-        // den diese Pruefung abfangen soll.
-        if (preg_match_all($muster, $inhalt) !== 1) {
-            return null;
-        }
-        $ersatzWert = var_export($wert, true);
-        $inhalt = preg_replace_callback(
-            $muster,
-            function (array $treffer) use ($feld, $ersatzWert) {
-                return "'" . $feld . "'" . $treffer[2] . $ersatzWert;
-            },
-            $inhalt
-        );
-        if ($inhalt === null) {
-            return null;
-        }
-    }
-    return $inhalt;
-}
-
-/**
- * Entpackt einen kompletten Bereitstellungscode (PM1-...) auf das darin
- * enthaltene ca_cert - dieselbe Verpackung wie partner_code_entpacken() in
- * setup.php (und tools/free-issuer), hier bewusst NICHT dieselbe Funktion
- * aufgerufen: sie liegt in setup.php (ohne Autoloader von hier aus nicht
- * erreichbar) und verlangt zusaetzlich partner_id/ca_seed/name - hier wird
- * ausschliesslich ca_cert gebraucht, der Rest (insbesondere ca_seed, das
- * private Schluesselmaterial) bleibt unangetastet und wird nicht einmal
- * gelesen.
- *
- * Liefert null bei jedem Fehler (kaputtes Base64, kein JSON-Objekt, kein
- * nicht-leeres String-Feld ca_cert) - der Aufrufer behandelt das wie ein
- * unlesbares Zertifikat.
- */
-function settings_lizenz_aus_bereitstellungscode(string $code): ?string
-{
-    try {
-        $json = FM\B64::decode(substr($code, 4));
-    } catch (\Throwable $e) {
-        return null;
-    }
-    $daten = json_decode($json, true);
-    if (!is_array($daten) || !isset($daten['ca_cert']) || !is_string($daten['ca_cert']) || $daten['ca_cert'] === '') {
-        return null;
-    }
-    return $daten['ca_cert'];
-}
-
-/**
- * Prueft ein von Hand eingefuegtes Lizenz-Zertifikat, bevor es irgendetwas
- * veraendert - reine Funktion, kein Datenbank- oder Dateizugriff.
- *
- * Reihenfolge wie ueberall sonst bei einer Kette (Cert.php-Kopfkommentar):
- * erst Struktur/Typ, dann Signatur gegen eine bekannte Wurzel, dann Zeit,
- * erst danach die inhaltlichen Erwartungen (Partner, Schluessel) - ein
- * abgelaufenes echtes Zertifikat soll sich von einem gefaelschten
- * unterscheiden lassen.
- *
- * $pubAlt ist der pub-Wert des BISHERIGEN CA-Zertifikats: eine Lizenz-
- * aenderung ist laut Spec (Lizenzmodell, Abschnitt 7) niemals ein neues
- * Schluesselpaar, nur eine neue Huelle darum - ein Zertifikat mit
- * abweichendem pub wird deshalb abgelehnt, auch wenn Signatur und Partner
- * an sich stimmen.
- *
- * $roots ueberschreibt die eingebauten Vertrauenswurzeln (Vorgabe null =
- * FM\Roots::all()) - dasselbe Testausweich-Muster wie Lizenz::hat()s
- * $signerPub32 und Cert::verifyChain()s 'roots'-Option: die echten privaten
- * Wurzelschluessel liegen nur beim Projekt, ein Test braucht ein eigenes,
- * unbedeutendes Schluesselpaar.
- */
-function settings_lizenz_pruefen(
-    string $eingefuegt, string $partnerId, string $pubAlt, int $now, ?array $roots = null
-): array {
-    // Alle Leerzeichen entfernen, nicht nur an den Raendern trimmen: eine
-    // b64u-Zeichenkette enthaelt nie Leerraum, ein Zeilenumbruch beim
-    // Einfuegen aus einer umgebrochenen Mail waere sonst ein Formfehler statt
-    // eines harmlosen Kopiervorgangs.
-    $cert = preg_replace('/\s+/', '', $eingefuegt) ?? '';
-    if ($cert === '') {
-        return array('ok' => false, 'fehlercode' => 'lizenz_leer', 'cert' => '', 'stufe' => '');
-    }
-
-    // Nutzerwunsch 2026-09-06: ein kompletter Bereitstellungscode (PM1-...)
-    // statt nur des Zertifikats ist ein naheliegender Irrtum - es ist das
-    // EINZIGE, was ein Partner bisher je bekommen hat (Ersteinrichtung,
-    // Free-Selbstbedienung ueber tools/free-issuer). "PM1-" ist dabei ein
-    // eindeutiges Erkennungszeichen (ein echtes Zertifikat beginnt als
-    // b64u(JSON, sortierte Schluessel ab "exp") immer mit "eyJ" - siehe
-    // Cert::encode()), deshalb keine Verwechslungsgefahr mit einem echten
-    // Zertifikat, das zufaellig so anfinge.
-    if (strpos($cert, 'PM1-') === 0) {
-        $entpackt = settings_lizenz_aus_bereitstellungscode($cert);
-        if ($entpackt === null) {
-            return array('ok' => false, 'fehlercode' => 'lizenz_ungueltig', 'cert' => $cert, 'stufe' => '');
-        }
-        $cert = $entpackt;
-    }
-
-    try {
-        $payload = FM\Cert::decode($cert);
-    } catch (\Throwable $e) {
-        return array('ok' => false, 'fehlercode' => 'lizenz_ungueltig', 'cert' => $cert, 'stufe' => '');
-    }
-    if ($payload['typ'] !== 'ca') {
-        return array('ok' => false, 'fehlercode' => 'lizenz_ungueltig', 'cert' => $cert, 'stufe' => '');
-    }
-    $roots = $roots ?? FM\Roots::all();
-    if (!isset($roots[$payload['iss']]) || !FM\Cert::verifyOne($cert, $roots[$payload['iss']])) {
-        return array('ok' => false, 'fehlercode' => 'lizenz_signatur', 'cert' => $cert, 'stufe' => '');
-    }
-    if ($now < (int)$payload['nbf']) {
-        return array('ok' => false, 'fehlercode' => 'lizenz_noch_nicht_gueltig', 'cert' => $cert, 'stufe' => '');
-    }
-    if ($now > (int)$payload['exp']) {
-        return array('ok' => false, 'fehlercode' => 'lizenz_abgelaufen', 'cert' => $cert, 'stufe' => '');
-    }
-    if ($payload['sub'] !== $partnerId) {
-        return array('ok' => false, 'fehlercode' => 'lizenz_partner', 'cert' => $cert, 'stufe' => '');
-    }
-    if ($payload['pub'] !== $pubAlt) {
-        return array('ok' => false, 'fehlercode' => 'lizenz_schluessel', 'cert' => $cert, 'stufe' => '');
-    }
-    return array(
-        'ok' => true, 'fehlercode' => '', 'cert' => $cert,
-        'stufe' => isset($payload['tier']) ? (string)$payload['tier'] : '',
-    );
-}
-
-/**
- * Aktiviert eine neu eingefuegte Lizenz: prueft sie (settings_lizenz_pruefen),
- * schreibt config.php (nur ca_cert/srv_chain, settings_lizenz_config_patchen)
- * und zieht fm_partner nach - in dieser Reihenfolge, weil config.php die
- * tatsaechlich wirksame Kette ist (Enroll/Hello lesen von dort, nie aus der
- * Datenbank) und fm_partner nur die Anzeige speist (siehe
- * settings_partner_laden()).
- *
- * Schreibt ueber eine Temp-Datei im selben Verzeichnis und laedt sie testweise
- * mit FM\Config::load() (wirft bei jeder Strukturverletzung), bevor sie an die
- * Stelle von config.php rueckt - eine kaputt geschriebene config.php legt die
- * GANZE Installation lahm, nicht nur diese eine Aktion. Eine Sicherungskopie
- * (config.bak-<zeitstempel>.php) entsteht daneben, best effort.
- *
- * Lässt sich config.php nicht schreiben (FTP-Installation ohne Schreibrecht,
- * derselbe Fall wie in setup.php), kommt im Rueckgabewert 'manuell' der
- * Text der zwei zu ersetzenden Zeilen zum Selbst-Einfuegen - die bereits
- * geprüfte Lizenz geht dabei NICHT verloren, der Partner muss die Pruefung
- * nicht wiederholen.
- */
-function settings_lizenz_aktivieren(
-    PDO $pdo,
-    array $chk,
-    string $csrfSoll,
-    string $csrfIst,
-    array $wer,
-    string $eingefuegt,
-    array $cfg,
-    string $configPfad,
-    int $now,
-    ?array $roots = null
-): array {
-    $vor = settings_vorpruefung($chk, $csrfSoll, $csrfIst);
-    if ($vor !== '') {
-        return array('ok' => false, 'fehlercode' => $vor, 'manuell' => null);
-    }
-    // Rollen (Spec 7.0.2): eine Lizenzaenderung wirkt auf die ganze
-    // Installation, nicht auf einen einzelnen Standort - dieselbe Stufe wie
-    // Nutzerverwaltung und Servereinstellungen (CLAUDE.md-Rollentabelle).
-    if (!FM\Rollen::darf($wer, 'inhaber')) {
-        return array('ok' => false, 'fehlercode' => 'berechtigung', 'manuell' => null);
-    }
-
-    $srvChainAlt = isset($cfg['srv_chain']) ? (string)$cfg['srv_chain'] : '';
-    $caCertAlt   = settings_ca_cert_ermitteln(
-        isset($cfg['ca_cert']) ? (string)$cfg['ca_cert'] : '', $srvChainAlt
-    );
-    $partnerId = isset($cfg['partner_id']) ? (string)$cfg['partner_id'] : '';
-    $pubAlt    = '';
-    try {
-        $altPayload = FM\Cert::decode($caCertAlt);
-        $pubAlt     = isset($altPayload['pub']) ? (string)$altPayload['pub'] : '';
-    } catch (\Throwable $e) {
-        // bleibt leer - settings_lizenz_pruefen() weist dann jedes neue
-        // Zertifikat ab (kein bekannter Schluessel zum Vergleich vorhanden).
-    }
-
-    $pruef = settings_lizenz_pruefen($eingefuegt, $partnerId, $pubAlt, $now, $roots);
-    if (!$pruef['ok']) {
-        return array('ok' => false, 'fehlercode' => $pruef['fehlercode'], 'manuell' => null);
-    }
-    $caCertNeu = $pruef['cert'];
-
-    $srvChainNeu = settings_lizenz_neue_srv_chain($srvChainAlt, $caCertNeu);
-    if ($srvChainNeu === null) {
-        return array('ok' => false, 'fehlercode' => 'lizenz_kette', 'manuell' => null);
-    }
-
-    $inhaltAlt = @file_get_contents($configPfad);
-    if ($inhaltAlt === false) {
-        return array('ok' => false, 'fehlercode' => 'lizenz_datei_lesen', 'manuell' => null);
-    }
-    $inhaltNeu = settings_lizenz_config_patchen($inhaltAlt, $caCertNeu, $srvChainNeu);
-    if ($inhaltNeu === null) {
-        return array('ok' => false, 'fehlercode' => 'lizenz_datei_muster', 'manuell' => null);
-    }
-
-    $manuellText = "    'ca_cert'    => " . var_export($caCertNeu, true) . ",\n"
-                 . "    'srv_chain'  => " . var_export($srvChainNeu, true) . ",\n";
-
-    FM\Audit::log(
-        $pdo, $wer, 'lizenz_aktivieren', '',
-        $pruef['stufe'] !== '' ? ('neue Stufe: ' . $pruef['stufe']) : '', $now
-    );
-
-    // Temp- und Sicherungsdatei enden auf .php: Sie liegen in der Web-Wurzel
-    // und tragen Datenbankpasswort und Schluessel. "config.php.bak-<zeit>"
-    // lieferte ein Server, der nur Namen auf .php ausfuehrt, als Klartext aus,
-    // und htaccess.root sperrte nur genau config.php (Befund 2026-10-19).
-    $basisPfad = preg_replace('/\.php$/', '', $configPfad);
-    $tmpPfad   = $basisPfad . '.tmp-' . bin2hex(random_bytes(4)) . '.php';
-    if (@file_put_contents($tmpPfad, $inhaltNeu) === false) {
-        return array('ok' => false, 'fehlercode' => 'lizenz_nicht_schreibbar', 'manuell' => $manuellText);
-    }
-    try {
-        FM\Config::load($tmpPfad);
-    } catch (\Throwable $e) {
-        @unlink($tmpPfad);
-        return array('ok' => false, 'fehlercode' => 'lizenz_datei_ungueltig', 'manuell' => $manuellText);
-    }
-    // Sicherungskopie der bisherigen Datei, best effort - ein Fehlschlag hier
-    // darf die eigentliche Aktivierung nicht verhindern.
-    @copy($configPfad, $basisPfad . '.bak-' . date('YmdHis') . '.php');
-    if (!@rename($tmpPfad, $configPfad)) {
-        @unlink($tmpPfad);
-        return array('ok' => false, 'fehlercode' => 'lizenz_nicht_schreibbar', 'manuell' => $manuellText);
-    }
-    @chmod($configPfad, 0640);
-
-    try {
-        $st = $pdo->prepare('UPDATE fm_partner SET ca_cert = ?, srv_chain = ? WHERE id = ?');
-        $st->execute(array($caCertNeu, $srvChainNeu, $partnerId));
-    } catch (\Throwable $e) {
-        // best effort wie beim INSERT in setup.php - fm_partner ist nur die
-        // Anzeige, kein Sicherheitsmerkmal. Die wirksame Kette steht bereits
-        // in config.php.
-    }
-
-    return array('ok' => true, 'fehlercode' => '', 'manuell' => null);
-}
-
 // ============================================================
 // Ausgabe. Reine Funktion (kein Datenbankzugriff, kein header()/exit) - wie
 // site_seite_rendern() in site.php, deshalb mit ob_start() testbar
@@ -2561,13 +2232,11 @@ function settings_msg_banner(string $code, string $zusatz = ''): array
         case 'bereitstellungscode_geloescht':
         case 'mail_ok':
         case 'security_config_gespeichert':
-        case 'lizenz_aktiviert':
         case 'charts_ok':
         case 'standort_bearbeitet':
         case 'standort_geloescht':
             return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('einstellungen.banner.' . $code));
         case 'standort_name_vergeben':
-        case 'lizenz_nicht_schreibbar':
             return array('klasse' => 'fm-banner-warn', 'text' => FM\Lang::t('einstellungen.banner.' . $code));
         case 'passwort_wiederholung':
         case 'remotesupport':
@@ -2590,8 +2259,6 @@ function settings_msg_banner(string $code, string $zusatz = ''): array
         case 'versand':
         case 'standort':
         case 'gateway':
-        case 'standortgrenze':
-        case 'standort_lizenz_abgelaufen':
         case 'mehrere_gateways':
         case 'berechtigung':
         case 'gesperrt':
@@ -2604,17 +2271,6 @@ function settings_msg_banner(string $code, string $zusatz = ''): array
         case 'zwei_faktor_erzwungen':
         case 'zwei_faktor_noetig':
         case 'code':
-        case 'lizenz_leer':
-        case 'lizenz_ungueltig':
-        case 'lizenz_signatur':
-        case 'lizenz_noch_nicht_gueltig':
-        case 'lizenz_abgelaufen':
-        case 'lizenz_partner':
-        case 'lizenz_schluessel':
-        case 'lizenz_kette':
-        case 'lizenz_datei_lesen':
-        case 'lizenz_datei_muster':
-        case 'lizenz_datei_ungueltig':
             return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('einstellungen.banner.' . $code));
         default:
             return array('klasse' => '', 'text' => '');
@@ -2658,25 +2314,16 @@ function settings_nutzer_aktiviert_popup(string $passwort, string $email): strin
  * unsichtbaren Pflichtfelds. data-pop-pflicht wertet nur sichtbare aus;
  * der Server prueft ohnehin.
  *
- * $sperre (settings_standort_sperre() mit Satz): Laesst die Lizenz keinen
- * neuen Standort zu, ist dieser Weg gesperrt und nennt statt seines
- * Hinweises den Grund; das Popup oeffnet dann auf "Gateway hinzufuegen"
- * (Lizenztest 2026-10-19, Variante A). Die beiden anderen Wege belegen
- * keinen Standort.
- *
  * @param array $standorte site_id => Name (aktive Standorte)
  * @param array $gateways  site_id => [['id' => ..., 'name' => ...], ...]
  */
-function settings_code_neu_popup(string $csrf, ?array $fehler, array $standorte = array(), array $gateways = array(), ?array $vorwahl = null, string $sperre = '',
+function settings_code_neu_popup(string $csrf, ?array $fehler, array $standorte = array(), array $gateways = array(), ?array $vorwahl = null,
     ?array $alleNamen = null): string
 {
     $esc = function (string $t): string { return FM\Ui\Layout::esc($t); };
     $t = function (string $k): string { return FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.' . $k)); };
     $quelle = $fehler !== null ? $fehler : ($vorwahl !== null ? $vorwahl : array());
     $weg = isset($quelle['weg']) && in_array($quelle['weg'], array('standort', 'hinzufuegen', 'ersetzen'), true) ? (string)$quelle['weg'] : 'standort';
-    if ($sperre !== '' && $weg === 'standort') {
-        $weg = 'hinzufuegen';
-    }
     $name = isset($quelle['name']) ? (string)$quelle['name'] : '';
     $zielSite = isset($quelle['ziel_site']) ? (string)$quelle['ziel_site'] : '';
     $zielGeraet = isset($quelle['ziel_geraet']) ? (string)$quelle['ziel_geraet'] : '';
@@ -2684,10 +2331,8 @@ function settings_code_neu_popup(string $csrf, ?array $fehler, array $standorte 
     $wege = '<div class="fm-code-wege" role="group" aria-label="' . $t('weg_label') . '">'
         . '<input type="hidden" id="fm-code-weg" name="weg" value="' . $esc($weg) . '">';
     foreach (array('standort' => 'neu', 'hinzufuegen' => 'hinzufuegen', 'ersetzen' => 'ersetzen') as $w => $k) {
-        $gesperrt = $w === 'standort' && $sperre !== '';
-        $wege .= '<button type="button" data-pop-segment="fm-code-weg" data-wert="' . $w . '" aria-pressed="' . ($w === $weg ? 'true' : 'false') . '"'
-            . ($gesperrt ? ' disabled' : '') . '>'
-            . '<strong>' . $t('weg_' . $k) . '</strong><span>' . ($gesperrt ? $esc($sperre) : $t('weg_' . $k . '_hinweis')) . '</span></button>';
+        $wege .= '<button type="button" data-pop-segment="fm-code-weg" data-wert="' . $w . '" aria-pressed="' . ($w === $weg ? 'true' : 'false') . '">'
+            . '<strong>' . $t('weg_' . $k) . '</strong><span>' . $t('weg_' . $k . '_hinweis') . '</span></button>';
     }
     $wege .= '</div>';
 
@@ -2763,8 +2408,8 @@ function settings_code_neu_popup(string $csrf, ?array $fehler, array $standorte 
         'overlayAttr' => $overlay,
     ));
     // Feste Hoehe wie bei Popup::formularKlein(): drei Wege plus ein Feld
-    // (470 px) plus eine zweizeilige Meldung oben (70 px) - so lang sind
-    // Lizenzgrenze und fehlender Name. Mit 470 bekam die Karte bei der
+    // (470 px) plus eine zweizeilige Meldung oben (70 px) - so lang ist
+    // etwa der fehlende Name. Mit 470 bekam die Karte bei der
     // Gateway-Grenze eine Bildlaufleiste (gemessen 540/470, 2026-10-19).
     return str_replace('fm-pop-kleinform" role="dialog" aria-modal="true">',
         'fm-pop-kleinform" role="dialog" aria-modal="true" style="height: 540px">', $karte);
@@ -2888,7 +2533,7 @@ function settings_nutzer_neu_popup(string $csrf, array $rollenAuswahl, ?array $f
 /**
  * Kleiner Knopf, der den Text des Elements mit der uebergebenen ID in die
  * Zwischenablage kopiert (initCopyButtons() in fm.js). Reine Ausgabe, keine
- * eigene Logik - dieselbe Interaktion wie in tools/free-issuer, hier als
+ * eigene Logik, hier als
  * wiederverwendbarer Baustein statt inline HTML an jeder Aufrufstelle.
  */
 function settings_kopieren_knopf(string $zielId, string $attr = 'data-copy-target'): string
@@ -2902,50 +2547,6 @@ function settings_kopieren_knopf(string $zielId, string $attr = 'data-copy-targe
         . '<rect x="9" y="9" width="13" height="13" rx="2"></rect>'
         . '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>'
         . '</svg></button>' . "\n";
-}
-
-/**
- * Dekodiert fm_partner.ca_cert - eine Stelle statt der drei bisherigen
- * Kopien (Reiter Nutzer, fuer die Stufe/Rollenauswahl; Reiter Lizenz, fuer
- * die volle Anzeige; Reiter Standort Management, fuer die Standortzahl).
- * Liefert null bei fehlendem/kaputtem Zertifikat - reine Anzeige, kein
- * Sicherheitsentscheid (der laeuft ausschliesslich ueber FM\Lizenz, siehe
- * dortigen Klassenkommentar), deshalb genuegt "null" als Fehlerfall statt
- * einer Ausnahme.
- */
-function settings_partner_ca_payload(array $partner): ?array
-{
-    if (empty($partner['ca_cert'])) {
-        return null;
-    }
-    try {
-        return FM\Cert::decode((string)$partner['ca_cert']);
-    } catch (\Throwable $e) {
-        return null;
-    }
-}
-
-/**
- * CSS-Klasse fuer das Stufen-Abzeichen im Reiter "Lizenz" - dieselbe
- * Weissliste wie fm-pki (_need_tier: free|silver|gold|enterprise). Eine
- * unbekannte oder fehlende Stufe bekommt dieselbe neutrale Klasse wie
- * "Free": reine Anzeige, keine Berechtigungspruefung, deshalb kein
- * Abbruch noetig, aber trotzdem keine ausgezeichnete Farbe fuer etwas
- * Unbekanntes.
- */
-function settings_lizenz_stufe_badge_klasse(string $stufe): string
-{
-    switch ($stufe) {
-        case 'silver':
-            return 'fm-badge-tier-silver';
-        case 'gold':
-            return 'fm-badge-tier-gold';
-        case 'enterprise':
-            return 'fm-badge-tier-enterprise';
-        case 'free':
-        default:
-            return 'fm-badge-tier-free';
-    }
 }
 
 /**
@@ -3049,8 +2650,8 @@ function settings_vault_notfallblatt(string $partnerName): string
 }
 
 /**
- * Popup "Tresor einrichten" (Reiter "Standort Management", nur Inhaber mit
- * Lizenz). Reines Geruest: die Logik steht in assets/vault-einrichten.js,
+ * Popup "Tresor einrichten" (Reiter "Standort Management", nur Inhaber).
+ * Reines Geruest: die Logik steht in assets/vault-einrichten.js,
  * die Staerkepruefung in assets/vault-zxcvbn.js (lokal gebuendelt). Die
  * Passwortfelder tragen bewusst KEIN name-Attribut - das Formular wird nie
  * abgeschickt, das Passwort verlaesst den Browser nicht. Beschriftungen
@@ -3073,10 +2674,7 @@ function settings_tresor_einrichten_popup(string $csrf, bool $voll = true): void
     // Weitergabe, Masterpasswort mit Wuerfel und Kopieren im Feld, Staerke
     // darunter, Wiederholen gesperrt bis das Masterpasswort gefuellt ist.
     // Feste Hoehe statt Meldungsreserve; Einrichten im Fuss.
-    // Lizenz ohne 'tresor' (S1, Wahl 2026-10-20): derselbe Tresor, nur fuer
-    // Projektdateien, ohne eigene Hinweiszeile (Nutzerwunsch 2026-10-21:
-    // weniger Hinweise, das erklaert das Handbuch). $voll bleibt fuer die
-    // Aufrufer gleich.
+    // $voll bleibt fuer die Aufrufer gleich; sie geben immer true.
     // Nach dem Einrichten folgt im selben Popup der Schritt
     // "Wiederherstellungscode" (Spec 2026-10-21-backup-tresor, 6); "Fertig"
     // erst mit dem Haken.
@@ -3106,8 +2704,8 @@ function settings_tresor_einrichten_popup(string $csrf, bool $voll = true): void
 }
 
 /**
- * Popup "Tresor verwalten" (Reiter "Standort Management", nur Inhaber mit
- * Lizenz): Masterpasswort neu setzen und Tresor loeschen - ausschliesslich
+ * Popup "Tresor verwalten" (Reiter "Standort Management", nur Inhaber):
+ * Masterpasswort neu setzen und Tresor loeschen - ausschliesslich
  * hier, nicht mehr im Standort. Reines Geruest; die Logik steht in
  * assets/vault-verwalten.js. Die Passwortfelder tragen kein name-Attribut,
  * das Formular wird nie abgeschickt.
@@ -3147,8 +2745,7 @@ function settings_tresor_verwalten_popup(string $csrf, bool $voll = true): void
         . '</form>' . "\n"
         // Wiederherstellung mit dem Code (Spec 2026-10-21-backup-tresor, 6).
         . '<p class="fm-form-help"><a href="#" role="button" class="fm-link-knopf" data-vault-vergessen>' . $t('wh_vergessen') . '</a></p>' . "\n";
-    // Ohne Lizenzfunktion 'tresor' keine Eintraege: weder Stand noch Neu
-    // anfordern, nur das Loeschen bleibt.
+    // $voll = false (kein Aufrufer mehr): weder Stand noch Neu anfordern.
     $wartung = ($voll ? '<div class="fm-form-row">'
         . FM\Ui\Popup::zeile(FM\Lang::t('einstellungen.vault_stand'), FM\Ui\Popup::wertliste(array(
             array(FM\Lang::t('einstellungen.vault_stand_eintraege'), '<span data-vv-wert="eintraege"></span>'),
@@ -3280,8 +2877,7 @@ function settings_seite_rendern(
     // FM\UpdatePlaner::uebersicht() fuer den Reiter "Updates" - null, wenn
     // der Nutzer kein Inhaber ist oder die Uebersicht scheiterte.
     ?array $updatesAnzeige = null,
-    // Lizenzfunktion 'tresor'; ohne sie dient der Tresor nur den
-    // Projektdateien (Hinweiszeile, Wartung ohne Stand und Neu anfordern).
+    // Tresor mit Eintraegen; der Aufrufer gibt immer true.
     bool $tresorVoll = true,
     // Ursache zum Banner $msg (bisher nur bei 'versand', siehe
     // settings_msg_banner()).
@@ -3352,16 +2948,6 @@ function settings_seite_rendern(
             }
         }
         echo settings_nutzer_aktiviert_popup((string)$einmalig['passwort'], $aktEmail);
-    } elseif ($einmalig !== null && $einmalig['art'] === 'lizenz_manuell') {
-        // Derselbe Ausweg wie beim FTP-Fall in setup.php: PHP darf config.php
-        // nicht schreiben, die beiden neuen Zeilen werden zum Selbst-
-        // Einfuegen gezeigt - die Pruefung der Lizenz ist bereits gelungen,
-        // nur das Schreiben nicht. Ein Neuladen der Seite zeigt es kein
-        // zweites Mal, wie bei jedem anderen $einmalig-Fall.
-        echo '<div class="fm-banner fm-banner-warn">' . "\n";
-        echo '<p>' . FM\Lang::t('einstellungen.einmalig.lizenz_manuell') . '</p>' . "\n";
-        echo '<pre class="fm-code">' . FM\Ui\Layout::esc($einmalig['text']) . '</pre>' . "\n";
-        echo '</div>' . "\n";
     }
 
     // Notzugang aktiv: gut sichtbar, unabhaengig vom gewaehlten Reiter -
@@ -3396,7 +2982,7 @@ function settings_seite_rendern(
         'nutzer'     => FM\Lang::t('einstellungen.reiter.nutzer'),
         'sicherheit' => FM\Lang::t('einstellungen.reiter.sicherheit'),
         'mail'       => FM\Lang::t('einstellungen.reiter.mail'),
-        'lizenz'     => FM\Lang::t('einstellungen.reiter.lizenz'),
+        'server'     => FM\Lang::t('einstellungen.reiter.server'),
         'updates'    => FM\Lang::t('einstellungen.reiter.updates'),
     );
     // Nutzerwunsch 2026-09-06: "Mail" existiert fuer eine Rolle unterhalb
@@ -3404,7 +2990,7 @@ function settings_seite_rendern(
     // Systemadministrations-Menuepunkt selbst (FM\Ui\Layout::nav(), "ein
     // Administrator soll nicht einmal SEHEN, dass es diesen Reiter gibt"),
     // nicht nur eine gesperrte Anzeige INNERHALB des Reiters wie bisher bei
-    // "Standort Management"/"Nutzer"/"Lizenz". $tab faellt automatisch auf
+    // "Standort Management"/"Nutzer"/"Server". $tab faellt automatisch auf
     // 'standort' zurueck, wenn 'mail' hier fehlt (siehe die Pruefung direkt
     // darunter) - kein separater Sonderfall noetig.
     if (!FM\Rollen::darf($user, 'inhaber')) {
@@ -3434,8 +3020,8 @@ function settings_seite_rendern(
     // ---------------- Mailversand ----------------
     settings_reiter_mail($user, $csrf, $tab, $mailCfg, $mailGesperrt, $reiter);
 
-    // ---------------- Lizenz ----------------
-    settings_reiter_lizenz($user, $csrf, $tab, $partner, $aktivesZertifikat, $chartsAnzeige);
+    // ---------------- Server ----------------
+    settings_reiter_server($user, $csrf, $tab, $partner, $aktivesZertifikat, $chartsAnzeige);
 
     // ---------------- Updates (Spec 2026-09-28-server-updates, Abschnitt 7) ----------------
     settings_reiter_updates($csrf, $tab, $reiter, $updatesAnzeige);
@@ -3454,47 +3040,18 @@ function settings_reiter_standort(
     // Nutzerwunsch 2026-09-06: der GESAMTE Reiter ist Inhaber-only (vorher
     // durfte ein Administrator einen Standort anlegen) - Standorte
     // aktivieren/deaktivieren entscheidet, ob ein Geraet ueberhaupt noch
-    // Daten senden darf, dieselbe Tragweite wie Nutzerverwaltung und
-    // Lizenz. settings_standort_anlegen()/-bearbeiten()/-loeschen() pruefen
+    // Daten senden darf, dieselbe Tragweite wie die Nutzerverwaltung.
+    // settings_standort_anlegen()/-bearbeiten()/-loeschen() pruefen
     // dieselbe Rolle serverseitig noch einmal nach (Verteidigung in der
     // Tiefe).
     if (!FM\Rollen::darf($user, 'inhaber')) {
         echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.berechtigung')) . '</p>' . "\n";
     } else {
         // Werkzeugzeile wie bei "Neues Dashboard" (Popup-Redesign,
-        // 2026-09-30): Einleitung und Lizenzstand links, der Knopf rechts
+        // 2026-09-30): Einleitung links, der Knopf rechts
         // oeffnet das Popup zum Anlegen (settings_code_neu_popup()).
         echo '<div class="fm-charts-werkzeug">' . "\n" . '<div class="fm-charts-werkzeug-links"><div>' . "\n";
         echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.standort.hinweis')) . '</p>' . "\n";
-
-        // Nutzerwunsch 2026-09-06 (Nachbesserung: Position UND Formulierung):
-        // wie viele Standorte die aktuelle Lizenz noch hergibt, direkt hinter
-        // der Einleitung und VOR dem Anlegen-Formular (vorher stand der
-        // Hinweis danach) - dieselbe Berechnung wie im Reiter "Lizenz"
-        // (settings_partner_ca_payload()), hier als einzelner Hinweissatz
-        // statt einer Tabellenzeile. $belegt zaehlt ALLE Standorte (aktive
-        // UND deaktivierte) - genau wie Api\Enroll::pruefeLizenz(), ein
-        // deaktivierter Standort gibt seinen Platz nicht zurueck (nur eine
-        // echte Loeschung tut das, siehe Store::deleteSite()).
-        $caStandort = settings_partner_ca_payload($partner);
-        $standortSperre = '';
-        if ($caStandort !== null) {
-            $belegtStandort = isset($partner['_standorte']) ? (int)$partner['_standorte'] : 0;
-            $standorteText = isset($caStandort['max_standorte'])
-                ? FM\Lang::t('einstellungen.standort.lizenz_aktuell_begrenzt', $belegtStandort, (int)$caStandort['max_standorte'])
-                : FM\Lang::t('einstellungen.standort.lizenz_aktuell_unbegrenzt', $belegtStandort);
-            // Kein neuer Standort mehr moeglich: der Satz sagt es, und im
-            // Popup ist der Weg "Neuer Standort" mit demselben Grund gesperrt.
-            $sperreCode = settings_standort_sperre($caStandort, $belegtStandort, time());
-            if ($sperreCode === 'standortgrenze') {
-                $standorteText .= ' ' . FM\Lang::t('einstellungen.standort.lizenz_voll');
-                $standortSperre = FM\Lang::t('einstellungen.standort.weg_neu_voll', $belegtStandort, (int)$caStandort['max_standorte']);
-            } elseif ($sperreCode !== '') {
-                $standortSperre = FM\Lang::t('einstellungen.banner.standort_lizenz_abgelaufen');
-                $standorteText .= ' ' . $standortSperre;
-            }
-            echo '<p class="fm-form-help">' . FM\Ui\Layout::esc($standorteText) . '</p>' . "\n";
-        }
 
         echo '</div></div>' . "\n";
         echo '<div class="fm-charts-werkzeug-rechts">' . "\n"
@@ -3525,7 +3082,7 @@ function settings_reiter_standort(
             }
         }
         echo settings_code_neu_popup($csrf, ($einmalig !== null && $einmalig['art'] === 'code_neu_fehler') ? $einmalig : null,
-            $codeStandorte, $codeGateways, ($einmalig !== null && $einmalig['art'] === 'code_vorwahl') ? $einmalig : null, $standortSperre,
+            $codeStandorte, $codeGateways, ($einmalig !== null && $einmalig['art'] === 'code_vorwahl') ? $einmalig : null,
             $alleNamen);
         // Vorlage des Notfallblatts fuer alle Tresor-Popups dieses Reiters.
         if ($tresorErlaubt) {
@@ -3641,8 +3198,8 @@ function settings_reiter_standort(
                     . ' role="img" aria-label="' . FM\Ui\Layout::esc($sStatusWort) . '" title="' . FM\Ui\Layout::esc($sStatusWort) . '"></span></td>';
                 echo '<td class="fm-col-miniserver">' . (int)$s['miniserver_anzahl'] . '</td>';
                 echo '<td>';
-                // Das Schloss steht bei JEDEM Standort (nur Inhaber mit
-                // Lizenz): offen und ohne Farbe = kein Tresor, ein Klick
+                // Das Schloss steht bei JEDEM Standort (nur Inhaber):
+                // offen und ohne Farbe = kein Tresor, ein Klick
                 // richtet ihn ein; geschlossen und gruen = Tresor
                 // eingerichtet, ein Klick oeffnet die Verwaltung
                 // (Masterpasswort neu setzen, Tresor loeschen).
@@ -3701,7 +3258,7 @@ function settings_reiter_standort(
                     . '<span id="fm-sb-aktiv-label" class="fm-switch-label"></span>', array('tag' => 'div'))
                 . '</form>' . "\n";
             // Frischer Bereitstellungscode fuer GENAU diesen Standort (Rebind
-            // beim naechsten Enrollment, kein neuer Lizenzplatz) - eigenes
+            // beim naechsten Enrollment) - eigenes
             // <form>, der Knopf in der Gefahrenzone schickt es per form= ab.
             $inhalt .= '<form id="fm-sb-code-form" method="post" action="settings.php">'
                 . '<input type="hidden" name="aktion" value="standort_code_neu">'
@@ -3780,7 +3337,7 @@ function settings_reiter_nutzer(
     // Nutzerwunsch 2026-09-06: die BENUTZERVERWALTUNG selbst (Rollen-Hinweis,
     // Anlegen-Formular, Tabelle der vorhandenen Nutzer samt Bearbeiten-/
     // Loeschen-Popups) ist Inhaber-only, dasselbe Muster wie die Reiter
-    // "Lizenz" und "Standort Management". settings_nutzer_anlegen() und die
+    // "Server" und "Standort Management". settings_nutzer_anlegen() und die
     // uebrigen settings_nutzer_*()-Funktionen pruefen dieselbe Rolle
     // serverseitig ohnehin schon (Verteidigung in der Tiefe) - das war also
     // nie eine Luecke, mit der sich fremde Konten anlegen/aendern liessen,
@@ -3864,8 +3421,8 @@ function settings_reiter_nutzer(
         echo '</div>' . "\n";
 
         // Fuer das Bearbeiten-Popup: die aktuell gespeicherte Rolle einer
-        // Zeile bleibt IMMER waehlbar, auch wenn die Lizenzstufe sie fuer
-        // eine NEUE Zuweisung nicht mehr anbietet (Ruckstufungsfall) - das
+        // Zeile bleibt IMMER waehlbar, auch wenn die Auswahl sie fuer
+        // eine NEUE Zuweisung nicht anbietet - das
         // Popup ist EIN gemeinsames Formular fuer alle Zeilen, deshalb
         // ergaenzt initNutzerModal() (fm.js) die fehlende Option bei Bedarf
         // aus dieser Beschriftungstabelle.
@@ -4411,134 +3968,57 @@ function settings_reiter_mail(
     }
 }
 
-/** Reiter "Lizenz" der Einstellungsseite, aus settings_seite_rendern(). */
-function settings_reiter_lizenz(
+/**
+ * Reiter "Server" der Einstellungsseite: Kennung, Name und Fingerabdruck
+ * dieser Installation, darunter die Chart-Grenzen. Nur fuer den Inhaber.
+ */
+function settings_reiter_server(
     array $user, string $csrf, string $tab, array $partner, string $aktivesZertifikat, ?array $chartsAnzeige
 ): void
 {
-    echo '<div class="fm-tabpanel' . ($tab === 'lizenz' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="lizenz">' . "\n";
-    // Nutzerwunsch 2026-09-06: der GESAMTE Reiter ist Inhaber-only, nicht
-    // nur das Aktivieren-Formular - unterhalb dieser Rolle ist er komplett
-    // gesperrt (dasselbe Muster wie der Reiter "Sicherheit"), auch die
-    // reine ANZEIGE (Stufe, Standortzahl, aktueller Schluessel) bleibt sonst
-    // fuer jede angemeldete Rolle sichtbar, obwohl eine Lizenzaenderung
-    // Schluesselmaterial der ganzen Installation betrifft.
-    // settings_lizenz_aktivieren() prueft dieselbe Rolle serverseitig noch
-    // einmal nach (Verteidigung in der Tiefe).
+    echo '<div class="fm-tabpanel' . ($tab === 'server' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="server">' . "\n";
     if (!FM\Rollen::darf($user, 'inhaber')) {
         echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.berechtigung')) . '</p>' . "\n";
-    } else {
-        echo '<form method="post" action="settings.php" class="fm-form-row">' . "\n";
-        echo '<input type="hidden" name="aktion" value="lizenz_aktivieren">' . "\n";
-        echo '<input type="hidden" name="csrf" value="' . FM\Ui\Layout::esc($csrf) . '">' . "\n";
-        echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.einfuegen_label')) . '</span>'
-            . '<span class="fm-form-control"><textarea class="fm-code fm-textarea-breit" name="lizenz_zertifikat" rows="3" required></textarea></span></label>' . "\n";
-        // Hilfetext statt Platzhalter (Nutzerwunsch) - derselbe Ansatz wie
-        // beim Bereitstellungscode in setup.php: ein Platzhalter verschwindet
-        // beim Tippen, ein Hilfetext bleibt stehen.
-        echo '<span class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.hilfetext')) . '</span>' . "\n";
-        echo '<button type="submit" class="fm-btn">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.aktivieren_knopf')) . '</button>' . "\n";
-        echo '</form>' . "\n";
-
-        // <hr> vor der Anzeigetabelle, dasselbe Muster wie beim Reiter
-        // "Standort Management" vor der Liste aktiver Bereitstellungscodes
-        // (fm.css) - ohne sie klebte die Tabelle direkt am Formular.
+        echo '</div>' . "\n";
+        return;
+    }
+    echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.server.titel')) . '</h3>' . "\n";
+    echo '<table class="fm-table fm-table-eigenschaften"><tbody>' . "\n";
+    echo '<tr><td>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.server.kennung')) . '</td><td>'
+        . FM\Ui\Layout::esc(isset($partner['id']) ? (string)$partner['id'] : '') . '</td></tr>' . "\n";
+    echo '<tr><td>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.name')) . '</td><td>'
+        . FM\Ui\Layout::esc(isset($partner['name']) ? (string)$partner['name'] : '') . '</td></tr>' . "\n";
+    $fingerabdruck = settings_fingerabdruck($aktivesZertifikat);
+    if ($fingerabdruck !== '') {
+        echo '<tr><td>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.server.fingerabdruck')) . '</td><td>'
+            . '<div class="fm-code-zeile"><pre class="fm-code" id="fm-fingerabdruck">' . FM\Ui\Layout::esc($fingerabdruck) . '</pre>'
+            . settings_kopieren_knopf('fm-fingerabdruck') . '</div>'
+            . '<span class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.server.fingerabdruck_hilfe')) . '</span>'
+            . '</td></tr>' . "\n";
+    }
+    echo '</tbody></table>' . "\n";
+    if ($chartsAnzeige !== null) {
+        $cGesperrt = !empty($chartsAnzeige['gesperrt']);
+        $cW = isset($chartsAnzeige['werte']) && is_array($chartsAnzeige['werte']) ? $chartsAnzeige['werte'] : array();
         echo '<hr>' . "\n";
-        if (empty($partner)) {
-            echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.kein_partner')) . '</p>' . "\n";
-        } else {
-            echo '<table class="fm-table fm-table-eigenschaften"><tbody>' . "\n";
-            echo '<tr><td>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.partner_kennung_label')) . '</td><td>' . FM\Ui\Layout::esc((string)$partner['id']) . '</td></tr>' . "\n";
-            echo '<tr><td>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.name')) . '</td><td>' . FM\Ui\Layout::esc((string)$partner['name']) . '</td></tr>' . "\n";
-            if (!empty($partner['ca_cert'])) {
-                $ca = settings_partner_ca_payload($partner);
-                if ($ca === null) {
-                    echo '<tr><td>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.reiter.lizenz')) . '</td><td>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.nicht_lesbar')) . '</td></tr>' . "\n";
-                } else {
-                    // OHNE DIESE DREI ZEILEN GIBT ES KEINEN WEG, EIN
-                    // "standortgrenze_erreicht" ZU VERSTEHEN: Der Standort
-                    // bekommt beim Koppeln nur diesen Fehlercode, und der
-                    // Partner sah hier bisher ausschliesslich das Ablaufdatum.
-                    // Er haette anrufen muessen, um zu erfahren, dass seine
-                    // Stufe schlicht voll ist.
-                    $stufe = isset($ca['tier']) ? (string)$ca['tier'] : 'unbekannt';
-                    echo '<tr><td>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.stufe_label')) . '</td><td><span class="fm-badge ' . settings_lizenz_stufe_badge_klasse($stufe) . '">'
-                       . FM\Ui\Layout::esc($stufe === 'free' ? FM\Lang::t('einstellungen.lizenz.stufe_free') : ucfirst($stufe)) . '</span></td></tr>' . "\n";
-
-                    $belegt = isset($partner['_standorte']) ? (int)$partner['_standorte'] : 0;
-                    if (isset($ca['max_standorte'])) {
-                        $max = (int)$ca['max_standorte'];
-                        echo '<tr><td>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.standorte_label')) . '</td><td>'
-                           . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.standorte_genutzt', $belegt, $max))
-                           . '</td></tr>' . "\n";
-                    } else {
-                        // Ein fehlendes max_standorte heisst UNBEGRENZT, nicht
-                        // null (Spec, Abschnitt 1). "0 von 0" waere die
-                        // schlechteste denkbare Anzeige fuer genau die Stufe,
-                        // die gar keine Grenze hat.
-                        echo '<tr><td>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.standorte_label')) . '</td><td>'
-                           . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.standorte_unbegrenzt', $belegt))
-                           . '</td></tr>' . "\n";
-                    }
-
-                    // Unbefristet = exp im Jahr 9999 (fm-cert-manager); als
-                    // Datum in Ortszeit stand dort sonst "01.01.10000".
-                    $lizenzBis = (int)$ca['exp'] >= 253370764800
-                        ? FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.unbefristet'))
-                        : FM\Ui\Layout::zeit((int)$ca['exp'], 'date');
-                    echo '<tr><td>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.gueltig_bis_label')) . '</td><td>' . $lizenzBis . '</td></tr>' . "\n";
-                    // Automatische Updates (Spec 2026-09-28-server-updates, Abschnitt 6).
-                    $updBis = (isset($ca['upd']) && (is_int($ca['upd']) || is_float($ca['upd']))) ? (int)$ca['upd'] : null;
-                    echo '<tr><td>' . FM\Ui\Layout::esc(FM\Lang::t('update.lizenz_bis')) . '</td><td>'
-                        . ($updBis !== null ? FM\Ui\Layout::zeit($updBis, 'date') : FM\Ui\Layout::esc(FM\Lang::t('update.lizenz_nur_manuell')))
-                        . '</td></tr>' . "\n";
-                }
-            }
-            // Nutzerwunsch 2026-09-06: derselbe Tabellenzeile wie die uebrigen
-            // Lizenzdaten, nicht ein eigener Block darunter. Zeigt den
-            // WIRKSAMEN Schluessel (aus config.php, nicht die Datenbank-Kopie in
-            // fm_partner - beide sollten zwar uebereinstimmen, aber config.php
-            // ist die tatsaechlich von Enroll/Hello benutzte Quelle), damit der
-            // Partner ihn leicht an den eigenen Ansprechpartner weitergeben
-            // kann, wenn ein Upgrade gewuenscht ist - fm-cert-manager (Reissue)
-            // braucht dafuer nur diesen einen Wert. Unabhaengig vom
-            // Ergebnis der Zertifikatsdekodierung oben: gilt auch, wenn sich
-            // die Datenbank-Kopie einmal nicht lesen liesse.
-            if ($aktivesZertifikat !== '') {
-                echo '<tr><td>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.aktueller_schluessel_label')) . '</td><td>'
-                    . '<div class="fm-code-zeile">'
-                    . '<pre class="fm-code" id="fm-aktueller-schluessel">' . FM\Ui\Layout::esc($aktivesZertifikat) . '</pre>'
-                    . settings_kopieren_knopf('fm-aktueller-schluessel')
-                    . '</div>'
-                    . '<span class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.aktueller_schluessel_hilfetext')) . '</span>'
-                    . '</td></tr>' . "\n";
-            }
-            echo '</tbody></table>' . "\n";
+        echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.server.charts_titel')) . '</h3>' . "\n";
+        if ($cGesperrt) {
+            echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('chart.gesperrt')) . '</p>' . "\n";
         }
-        // Chart-Grenzen (nur Inhaber; $chartsAnzeige ist sonst null).
-        if ($chartsAnzeige !== null) {
-            $cGesperrt = !empty($chartsAnzeige['gesperrt']);
-            $cW = isset($chartsAnzeige['werte']) && is_array($chartsAnzeige['werte']) ? $chartsAnzeige['werte'] : array();
-            echo '<hr>' . "\n";
-            echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.lizenz.charts_titel')) . '</h3>' . "\n";
-            if ($cGesperrt) {
-                echo '<p class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('chart.gesperrt')) . '</p>' . "\n";
-            }
-            echo '<form method="post" action="settings.php" class="fm-form-row">' . "\n";
-            echo '<input type="hidden" name="aktion" value="charts_speichern">' . "\n";
-            echo '<input type="hidden" name="csrf" value="' . FM\Ui\Layout::esc($csrf) . '">' . "\n";
-            foreach (array('max_werte' => 'chart.grenze_max_vorgabe', 'detail_tage' => 'chart.grenze_detail', 'stunden_tage' => 'chart.grenze_stunden') as $f => $lk) {
-                $v = $cW[$f] ?? null;
-                echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t($lk)) . '</span>'
-                    . '<span class="fm-form-control"><input type="number" name="' . $f . '" min="1" value="'
-                    . FM\Ui\Layout::esc((string)(int)$v) . '"' . ($cGesperrt ? ' disabled' : '') . '></span></label>' . "\n";
-            }
-            if (!$cGesperrt) {
-                echo '<span class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('chart.grenze_hilfe')) . '</span>' . "\n";
-                echo '<button type="submit" class="fm-btn">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.speichern')) . '</button>' . "\n";
-            }
-            echo '</form>' . "\n";
+        echo '<form method="post" action="settings.php" class="fm-form-row">' . "\n";
+        echo '<input type="hidden" name="aktion" value="charts_speichern">' . "\n";
+        echo '<input type="hidden" name="csrf" value="' . FM\Ui\Layout::esc($csrf) . '">' . "\n";
+        foreach (array('max_werte' => 'chart.grenze_max_vorgabe', 'detail_tage' => 'chart.grenze_detail', 'stunden_tage' => 'chart.grenze_stunden') as $f => $lk) {
+            $v = $cW[$f] ?? null;
+            echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t($lk)) . '</span>'
+                . '<span class="fm-form-control"><input type="number" name="' . $f . '" min="1" value="'
+                . FM\Ui\Layout::esc((string)(int)$v) . '"' . ($cGesperrt ? ' disabled' : '') . '></span></label>' . "\n";
         }
+        if (!$cGesperrt) {
+            echo '<span class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('chart.grenze_hilfe')) . '</span>' . "\n";
+            echo '<button type="submit" class="fm-btn">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.speichern')) . '</button>' . "\n";
+        }
+        echo '</form>' . "\n";
     }
     echo '</div>' . "\n";
 }
@@ -5016,7 +4496,7 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
             case 'charts_speichern':
                 $msg = settings_charts_speichern($pdo, $chk, $csrf, $csrfIst, $wer, $cfg, $_POST, $now);
                 FM\Session::setFlash($pdo, $sid, array('banner_msg' => $msg));
-                header('Location: settings.php?tab=lizenz');
+                header('Location: settings.php?tab=server');
                 exit;
 
             case 'mail_config_speichern':
@@ -5053,7 +4533,7 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
                 settings_prg($pdo, $sid, $r, 'standort_geloescht', 'standort');
 
             case 'standort_code_neu':
-                // KEIN Redirect (wie standort_anlegen/lizenz_aktivieren): der
+                // KEIN Redirect (wie standort_anlegen): der
                 // frische Bereitstellungscode ist einmalig gezeigt ($einmalig)
                 // und ginge bei einem Redirect verloren.
                 $baseUrl  = isset($cfg['base_url']) ? (string)$cfg['base_url'] : '';
@@ -5073,27 +4553,6 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
                     );
                 } else {
                     $msg = ($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler';
-                }
-                break;
-
-            case 'lizenz_aktivieren':
-                // KEIN Redirect (Post-Redirect-Get) hier, anders als bei den
-                // Aktionen oben: schlaegt das Schreiben von config.php fehl,
-                // muss der Partner die zwei Ersatzzeilen zum Selbst-Einfuegen
-                // sehen ($einmalig, dasselbe Muster wie beim
-                // Bereitstellungscode) - ein Redirect wuerde sie verlieren.
-                $r = settings_lizenz_aktivieren(
-                    $pdo, $chk, $csrf, $csrfIst, $wer,
-                    (string)($_POST['lizenz_zertifikat'] ?? ''), $cfg, __DIR__ . '/../config.php', $now
-                );
-                $tab = 'lizenz';
-                if ($r['ok']) {
-                    $msg = 'lizenz_aktiviert';
-                } else {
-                    $msg = ($r['fehlercode'] !== '') ? $r['fehlercode'] : 'fehler';
-                    if (!empty($r['manuell'])) {
-                        $einmalig = array('art' => 'lizenz_manuell', 'text' => $r['manuell']);
-                    }
                 }
                 break;
 
@@ -5135,11 +4594,8 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
     // Datenbankzustand - konsistent mit login_haupt()s Sperrentscheidung.
     $notzugangAktiv  = FM\Notzugang::aktiv($pdo, $now, $cfg);
 
-    // Frisch von der Platte, NICHT das zu Beginn dieser Anfrage geladene
-    // (und seither zwischengespeicherte) $cfg: 'lizenz_aktivieren' schreibt
-    // config.php und rendert die Seite danach OHNE Redirect (siehe dortigen
-    // Fallkommentar) - mit dem alten $cfg zeigte die Anzeige direkt nach
-    // einer erfolgreichen Aktivierung noch den VORHERIGEN Schluessel.
+    // Frisch von der Platte gelesen, nicht das zu Beginn dieser Anfrage
+    // geladene $cfg.
     $aktivesZertifikat = '';
     try {
         $cfgFrisch = FM\Config::load(__DIR__ . '/../config.php');

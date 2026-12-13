@@ -5,8 +5,8 @@
 // noch Systemwert sind - Backup veraltet, LoxBerry-Platte voll, Zertifikat
 // laeuft ab -, schreibt der Server als Meldungen in den Systemstatus
 // (fm_event). Eine Systemstatus-Regel erfasst sie dann wie jede andere
-// Meldung (Spec 5.1, Schritt 1). Laeuft auch ohne Lizenz "alarme": die
-// Meldungen gehoeren zum Systemstatus, den jeder sieht.
+// Meldung (Spec 5.1, Schritt 1). Die Meldungen gehoeren zum Systemstatus,
+// den jeder sieht.
 //
 // Die Texte sind fest und ohne veraenderliche Zahlen, wie die Meldungen aus
 // Metrics und Storage: dieselbe Meldung landet so im selben Stundeneimer von

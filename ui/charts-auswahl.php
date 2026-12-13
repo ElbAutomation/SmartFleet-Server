@@ -18,7 +18,7 @@ date_default_timezone_set('UTC');
 // ACHTUNG: kein Autoloader - jede benutzte Klasse wird ausdruecklich
 // geladen (siehe challenge.php: Unit-Testlaeufer laden ohnehin alles, ein
 // fehlender Eintrag faellt erst beim ersten echten Aufruf auf).
-foreach (array('Config', 'Db', 'B64', 'Ed', 'Auth', 'Session', 'Store', 'Rollen', 'Lizenz', 'Audit', 'Lang', 'BackupStore', 'Elementkatalog', 'ChartProjekt', 'Chart', 'ChartKatalog', 'ChartNamen') as $m) {
+foreach (array('Config', 'Db', 'B64', 'Ed', 'Auth', 'Session', 'Store', 'Rollen', 'Audit', 'Lang', 'BackupStore', 'Elementkatalog', 'ChartProjekt', 'Chart', 'ChartKatalog', 'ChartNamen') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';

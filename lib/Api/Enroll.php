@@ -130,8 +130,8 @@ final class Enroll
         // ueberhaupt ein Bestand gefunden wurde - ein wirklich NEUER
         // Standort hat noch keinen Zustand, den man pruefen koennte.
         //
-        // Steht bewusst VOR Schritt 3 (Lizenzpruefung) und VOR dem Einloesen
-        // des Tokens: derselbe Grund wie dort - ein Versuch, der ohnehin
+        // Steht bewusst VOR dem Einloesen
+        // des Tokens: ein Versuch, der ohnehin
         // abgewiesen wird, soll keinen gueltigen Bereitstellungscode
         // verbrauchen.
         if (!$brauchtNeuenStandort && $vorabSiteId !== null) {
@@ -148,40 +148,13 @@ final class Enroll
             }
         }
 
-        // 3. Eigene Lizenz pruefen - VOR dem Einloesen des Tokens, aber NUR,
-        //    wenn dieser Versuch tatsaechlich eine neue Zeile in fm_site
-        //    anlegen wuerde. Ein Rebind verbraucht keinen zusaetzlichen
-        //    Platz und darf deshalb nicht an einer erreichten
-        //    Standortgrenze scheitern (Fehlersuche 2026-09-03: genau das
-        //    geschah real - ein zweiter Code fuer einen bereits
-        //    vorhandenen Standortnamen wurde als 'standortgrenze_erreicht'
-        //    abgewiesen, obwohl er gar keinen neuen Platz gebraucht haette).
-        //
-        // DIE REIHENFOLGE IST SONST DER PUNKT: takeToken() verbraucht den
-        // Bereitstellungscode endgueltig. Lief die Lizenzpruefung danach,
-        // verbrannte ein Standort, der auf eine abgelaufene Lizenz oder eine
-        // volle Standortzahl trifft, sein Einmal-Token fuer nichts - und
-        // braeuchte danach ein voellig neues, ohne dass die Fehlermeldung
-        // das auch nur andeutete. Die Pruefung ist billig (rein lokal, eine
-        // COUNT-Abfrage) und hat keinen Grund, hinten zu stehen.
-        //
-        // Sie steht trotzdem NACH der Selbstsignatur: Wer den privaten
-        // Schluessel nicht besitzt, soll nicht erfahren, wie es um die
-        // Lizenz dieses Servers steht.
-        if ($brauchtNeuenStandort) {
-            $lizenzFehler = self::pruefeLizenz($cfg, $pdo, $now);
-            if ($lizenzFehler !== '') {
-                return array('status' => 403, 'data' => array('error' => $lizenzFehler));
-            }
-        }
-        // Das Standortzertifikat laeuft mit der Partner-Lizenz ab (Schritt 6).
-        // Gelesen wird hier, vor dem Einloesen des Tokens: Auch ein Rebind,
-        // der die Lizenz sonst nicht prueft, soll bei unlesbarem ca_cert
-        // seinen Code behalten.
+        // 3. Das Standortzertifikat laeuft mit dem CA-Zertifikat ab
+        //    (Schritt 6). Gelesen wird hier, vor dem Einloesen des Tokens:
+        //    bei unlesbarem ca_cert behaelt der Code seine Gueltigkeit.
         try {
             $caExp = (int)Cert::decode(self::resolveCaCert($cfg))['exp'];
         } catch (Throwable $e) {
-            return array('status' => 403, 'data' => array('error' => 'lizenz_unlesbar'));
+            return array('status' => 403, 'data' => array('error' => 'ca_unlesbar'));
         }
 
         // 4. Token einloesen, atomar.
@@ -235,8 +208,8 @@ final class Enroll
             }
         }
 
-        // 6. Site-Zertifikat ausstellen. Es laeuft mit der Partner-Lizenz
-        //    ab (bei einer unbefristeten also nie): Der Abgleich prueft das
+        // 6. Site-Zertifikat ausstellen. Es laeuft mit dem CA-Zertifikat
+        //    ab: Der Abgleich prueft das
         //    Datum nicht - gesperrt wird ueber den Status des Standorts, und
         //    das wirkt sofort. Ein eigenes, kuerzeres Ablaufdatum liesse nur
         //    den Alarm zert_laeuft_ab grundlos ausloesen.
@@ -318,9 +291,8 @@ final class Enroll
     }
 
     /**
-     * "Gateway hinzufuegen" prueft die Geraetegrenze und legt das Geraet
-     * unter einer Sperre je Standort an - zwei gleichzeitige Kopplungen
-     * kaemen sonst beide unter der Grenze durch (Free: 1). GET_LOCK gibt es
+     * "Gateway hinzufuegen" legt das Geraet unter einer Sperre je Standort
+     * an - zwei gleichzeitige Kopplungen liefen sonst durcheinander. GET_LOCK gibt es
      * in MySQL und MariaDB. Ist die Sperre belegt, wird abgewiesen, ohne den
      * Code zu verbrauchen.
      */
@@ -346,11 +318,6 @@ final class Enroll
      * Code "Geraet hinzufuegen" oder "Geraet ersetzen". Reihenfolge wie im
      * Hauptweg: alles, was abweisen kann, VOR dem Einloesen des Tokens -
      * ein abgewiesener Versuch verbraucht den Code nicht.
-     *
-     * Hinzufuegen verbraucht keinen Standortplatz, zaehlt aber gegen
-     * max_geraete der Lizenzstufe und verlangt eine gueltige Lizenz (wie ein
-     * neuer Standort). Ersetzen zaehlt nie und prueft die Lizenz nicht (wie
-     * der Ersatzcode alter Art).
      */
     private static function geraetKoppelnKern(array $in, array $cfg, PDO $pdo, Store $store, string $pub, array $tok, int $now): array
     {
@@ -377,12 +344,7 @@ final class Enroll
             $caCert = self::resolveCaCert($cfg);
             $ca = Cert::decode($caCert);
         } catch (Throwable $e) {
-            return array('status' => 403, 'data' => array('error' => 'lizenz_unlesbar'));
-        }
-        if ($hinzu) {
-            if ($now < (int)$ca['nbf'] || $now > (int)$ca['exp']) {
-                return array('status' => 403, 'data' => array('error' => 'lizenz_abgelaufen'));
-            }
+            return array('status' => 403, 'data' => array('error' => 'ca_unlesbar'));
         }
 
         try {
@@ -447,55 +409,12 @@ final class Enroll
     /**
      * Loest das eigene CA-Zertifikat dieses Servers aus der Konfiguration -
      * entweder direkt aus `ca_cert`, sonst aus `srv_chain`. Eine einzige
-     * Stelle fuer diese Berechnung, benutzt von `handle()` und von
-     * `pruefeLizenz()`, damit die beiden nicht auseinanderdriften.
+     * Stelle fuer diese Berechnung.
      */
     private static function resolveCaCert(array $cfg): string
     {
         return isset($cfg['ca_cert']) && $cfg['ca_cert'] !== ''
             ? (string)$cfg['ca_cert']
             : self::caCertFromChain((string)$cfg['srv_chain']);
-    }
-
-    /**
-     * Prueft VOR jeder Zertifikatsausstellung, ob dieser Server (anhand
-     * seiner eigenen, in config.php liegenden Kette) ueberhaupt noch neue
-     * Standorte anlegen darf. Rein lokal - keine Kettenverifikation gegen
-     * eine fremde Wurzel, der Server prueft nur sich selbst.
-     *
-     * Drei getrennte Gruende, drei Fehlercodes - ein Partner soll sehen,
-     * WARUM es nicht geht (Lizenz abgelaufen vs. Standortzahl voll vs.
-     * Zertifikat unlesbar), nicht nur DASS es nicht geht.
-     *
-     * @return string '' bei Erfolg, sonst 'lizenz_unlesbar',
-     *   'lizenz_abgelaufen' oder 'standortgrenze_erreicht'
-     */
-    public static function pruefeLizenz(array $cfg, PDO $pdo, int $now): string
-    {
-        $caCert = self::resolveCaCert($cfg);
-
-        // Cert::decode() wirft bei allem, was kein wohlgeformtes Zertifikat
-        // ist - eine leere, abgeschnittene oder von Hand verunstaltete
-        // config.php eingeschlossen. Ungefangen kaeme das als nackter 500
-        // beim Standort an, und der Betreiber suchte den Fehler beim Agent
-        // statt bei sich. Ein eigener Code sagt, wo er wirklich liegt.
-        try {
-            $payload = Cert::decode($caCert);
-        } catch (Throwable $e) {
-            return 'lizenz_unlesbar';
-        }
-
-        if ($now < (int)$payload['nbf'] || $now > (int)$payload['exp']) {
-            return 'lizenz_abgelaufen';
-        }
-
-        if (isset($payload['max_standorte'])) {
-            $anzahl = (int)$pdo->query('SELECT COUNT(*) FROM fm_site')->fetchColumn();
-            if ($anzahl >= (int)$payload['max_standorte']) {
-                return 'standortgrenze_erreicht';
-            }
-        }
-
-        return '';
     }
 }

@@ -23,7 +23,7 @@
 //     soll keine schon offene fremde Sitzung ueberleben lassen) und der
 //     Nutzer auf login.php verwiesen.
 //
-// Wie login.php vorab gesperrt bei ungueltiger Lizenz ODER aktivem Notzugang
+// Wie login.php vorab gesperrt bei aktivem Notzugang
 // (FM\Notzugang::aktiv()) - eine laufende Notzugang-Episode schaltet auch
 // diesen Weg zurueck ins Konto vollstaendig ab, nicht nur die normale
 // Anmeldung. Deshalb zeigt login.php den "Passwort vergessen?"-Link auch
@@ -39,7 +39,7 @@ date_default_timezone_set('UTC');
 
 // Kein Autoloader (siehe login.php) - jede hier benutzte Klasse wird
 // ausdruecklich geladen.
-foreach (array('Config', 'Db', 'Auth', 'Session', 'Mailer', 'MailConfig', 'Audit', 'Notzugang', 'Lizenz', 'Lang', 'Meta') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'Mailer', 'MailConfig', 'Audit', 'Notzugang', 'Lang', 'Meta') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -54,12 +54,12 @@ function pwv_token_key(string $token): string
 }
 
 /**
- * Gesamtentscheidung fuer einen Request - dieselben zwei Vorab-Sperren wie
- * login_haupt() in login.php (Lizenz, Notzugang), danach je nach Vorhandensein
+ * Gesamtentscheidung fuer einen Request - dieselbe Vorab-Sperre wie
+ * login_haupt() in login.php (Notzugang), danach je nach Vorhandensein
  * eines Tokens in der URL "anfordern" oder "einloesen".
  *
  * @return array ['weiter'=>string,'fehler'=>string,'email'=>string]
- *   weiter: 'lizenz_ungueltig'|'gesperrt'|'anfordern'|'angefordert'|
+ *   weiter: 'gesperrt'|'anfordern'|'angefordert'|
  *   'ungueltig'|'neu'|'fertig'
  */
 function pwv_haupt(
@@ -67,13 +67,8 @@ function pwv_haupt(
     array $get,
     array $post,
     array $cfg,
-    int $now,
-    string $lizenzPfad = FM\Lizenz::STANDARD_PFAD,
-    ?string $lizenzSignerPub32 = null
+    int $now
 ): array {
-    if (!FM\Lizenz::gueltig($lizenzPfad, $lizenzSignerPub32)) {
-        return array('weiter' => 'lizenz_ungueltig', 'fehler' => '', 'email' => '');
-    }
     if (FM\Notzugang::aktiv($pdo, $now, $cfg)) {
         return array('weiter' => 'gesperrt', 'fehler' => '', 'email' => '');
     }
@@ -249,10 +244,7 @@ function pwv_seite_ausgeben(array $ergebnis, array $post, string $token = ''): v
         echo '<div class="fm-banner fm-banner-danger">' . $fehler . '</div>' . "\n";
     }
 
-    if ($ergebnis['weiter'] === 'lizenz_ungueltig') {
-        echo '<h1>' . FM\Ui\Layout::esc(FM\Lang::t('login.nicht_moeglich_titel')) . '</h1>' . "\n";
-        echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('login.lizenz_ungueltig_text')) . '</p>' . "\n";
-    } elseif ($ergebnis['weiter'] === 'gesperrt') {
+    if ($ergebnis['weiter'] === 'gesperrt') {
         echo '<h1>' . FM\Ui\Layout::esc(FM\Lang::t('login.nicht_moeglich_titel')) . '</h1>' . "\n";
         echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('login.gesperrt_text')) . '</p>' . "\n";
     } elseif ($ergebnis['weiter'] === 'angefordert') {

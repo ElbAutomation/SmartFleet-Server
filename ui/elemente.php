@@ -22,7 +22,7 @@ FM\Wartung::sperre('ui');
 date_default_timezone_set('UTC');
 
 // ACHTUNG: kein Autoloader - jede benutzte Klasse wird ausdruecklich geladen.
-foreach (array('Config', 'Db', 'B64', 'Ed', 'Auth', 'Session', 'Rollen', 'Lizenz', 'Lang', 'Audit',
+foreach (array('Config', 'Db', 'B64', 'Ed', 'Auth', 'Session', 'Rollen', 'Lang', 'Audit',
                'Elementkatalog', 'Chart', 'ChartProjekt', 'ChartKatalog', 'ElementAnalyse', 'Version',
                'MailConfig', 'Mailer') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';

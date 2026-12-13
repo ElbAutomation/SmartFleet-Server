@@ -1,6 +1,6 @@
 <?php
 // Reiter "Charts": duenne HTTP-Verkabelung um FM\Ui\ChartsViewApi::
-// entscheiden(). Die gesamte Rechte-, Lizenz- und Audit-Logik steht dort;
+// entscheiden(). Die gesamte Rechte- und Audit-Logik steht dort;
 // hier nur Sitzung laden, CSRF pruefen, JSON lesen, Status zuordnen,
 // JSON senden; die Verkabelung steht in FM\Ui\Anfrage.
 //
@@ -15,7 +15,7 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'B64', 'Ed', 'Auth', 'Session', 'Store', 'Rollen', 'Lizenz', 'Audit', 'Chart') as $m) {
+foreach (array('Config', 'Db', 'B64', 'Ed', 'Auth', 'Session', 'Store', 'Rollen', 'Audit', 'Chart') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';

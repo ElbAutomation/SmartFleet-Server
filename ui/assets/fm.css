@@ -43,13 +43,6 @@
   --fm-off-bg: #eef1ef;
   /* Zielfeld beim Ziehen einer Dashboard-Kachel (Gridstack-Platzhalter). */
   --fm-gs-platzhalter: rgba(0, 0, 0, 0.1);
-  /* Lizenzstufen-Abzeichen (Reiter "Lizenz"): Silber und Gold haben keine
-     Entsprechung unter den vier Zustandsfarben oben, Free/Enterprise nutzen
-     bewusst --fm-off-bg/--fm-info weiter unten mit. */
-  --fm-tier-silver: #5f6b76;
-  --fm-tier-silver-bg: #eef1f4;
-  --fm-tier-gold: #8a6a00;
-  --fm-tier-gold-bg: #fbf1d3;
   /* Eigene Farbe fuer "Fernwartung gerade aktiv" (Systemstatus-Kachel) -
      bewusst NICHT eine der vier Zustandsfarben (rot/gelb/gruen/blau sind
      bereits an Fehler/Warnung/OK/Neu vergeben): eine offene Fernwartung
@@ -87,10 +80,6 @@ body.fm-dark {
   --fm-info-bg: #1c2c3d;
   --fm-off-bg: #1b2921;
   --fm-gs-platzhalter: rgba(255, 255, 255, 0.1);
-  --fm-tier-silver: #b7c1c9;
-  --fm-tier-silver-bg: #232c33;
-  --fm-tier-gold: #e6c15a;
-  --fm-tier-gold-bg: #3d3315;
   --fm-tunnel: #9d6bf0;
   --fm-tunnel-text: #140a2e;
   --fm-alarm-hoch: #f08a58;
@@ -1839,10 +1828,10 @@ body.fm-dark #fm-theme-toggle .fm-theme-sonne {
 }
 
 /* Zwei-Spalten "Eigenschaft: Wert"-Tabellen (die schreibgeschuetzten
-   Anzeigen in den Reitern Lizenz/Sicherheit/Mailversand) - table-layout:auto
+   Anzeigen in den Reitern Server/Sicherheit/Mailversand) - table-layout:auto
    (die Vorgabe von .fm-table) liess die Beschriftungsspalte einbrechen,
-   sobald ein einzelner Wert sehr lang war (Reiter "Lizenz", der lange
-   Lizenzschluessel, Nutzerwunsch): eine lange, technisch umbrechbare
+   sobald ein einzelner Wert sehr lang war (ein langer Schluessel,
+   Nutzerwunsch): eine lange, technisch umbrechbare
    Zeichenkette zaehlt beim automatischen Spaltenlayout trotzdem mit ihrer
    VOLLEN Breite. table-layout:fixed nimmt die erste Spalte auf ein festes
    Mass, der Rest bekommt den uebrigen Platz - unabhaengig vom Inhalt.
@@ -2413,15 +2402,6 @@ button:not([class]):hover {
 .fm-form-control textarea {
   width: 100%;
   max-width: 360px;
-}
-
-/* Ein eingefuegter Lizenzschluessel (Reiter "Lizenz") ist eine lange
-   b64u-Zeichenkette - die allgemeine 360px-Deckelung oben liesse ihn ueber
-   viele schmale, umgebrochene Zeilen zerfallen. .fm-textarea-breit nimmt
-   diese eine Deckelung zurueck, die Zeile bleibt trotzdem innerhalb des
-   Formulars (kein Ausbrechen aus der Karte). */
-.fm-form-control textarea.fm-textarea-breit {
-  max-width: none;
 }
 
 /* Ein Zahlenfeld mit angehaengter Einheit (z.B. "Tage" bei den Aufbewahrungs-
@@ -3370,38 +3350,6 @@ tr:hover .fm-meldung-link {
 /* Spalte "Ablage" (Projektdateien, Backups): Abzeichen mit Schloss. */
 .fm-badge-schloss svg { width: 13px; height: 13px; flex: none; }
 
-/* Lizenzstufen-Abzeichen (Reiter "Lizenz") - eigene Farben statt der
-   Zustandsfarben oben: eine Stufe ist kein Ist-Zustand ("ok"/"warn"/...),
-   sie soll unter jedem Theme sofort als "diese Farbe = diese Stufe"
-   erkennbar sein. Free und Enterprise nutzen bewusst dieselben Tokens wie
-   .fm-badge-off/.fm-badge-info - Silber und Gold sind eigene Custom
-   Properties (--fm-tier-*), damit eine spaetere Aenderung an Warnfarbe oder
-   Grau nicht zufaellig die Lizenzanzeige mitverschiebt. Kein pulsierender
-   Punkt wie bei .fm-badge-ok - eine Stufe "lebt" nicht, sie gilt.*/
-.fm-badge-tier-free {
-  background: var(--fm-off-bg);
-  color: var(--fm-text-muted);
-  border-color: var(--fm-border);
-}
-
-.fm-badge-tier-silver {
-  background: var(--fm-tier-silver-bg);
-  color: var(--fm-tier-silver);
-  border-color: var(--fm-tier-silver);
-}
-
-.fm-badge-tier-gold {
-  background: var(--fm-tier-gold-bg);
-  color: var(--fm-tier-gold);
-  border-color: var(--fm-tier-gold);
-}
-
-.fm-badge-tier-enterprise {
-  background: var(--fm-info-bg);
-  color: var(--fm-info);
-  border-color: var(--fm-info);
-}
-
 /* ---------- Hinweisbaender ---------- */
 
 /* Nutzerwunsch 2026-09-06: der Abstand zum Speichern-/Bestaetigen-Knopf im
@@ -3546,7 +3494,7 @@ code + .fm-btn-icon {
 
 /* Klick-Feedback am Kopieren-Knopf: nur Farbe, kein Icon-Wechsel - ein
    Haken-Icon, das nach 500ms zurueck auf das Kopieren-Icon springt, wirkte
-   in tools/free-issuer wie ein Flackern, keine Bestaetigung. */
+   wie ein Flackern, keine Bestaetigung. */
 .fm-btn-icon.fm-btn-icon-ok {
   background: var(--fm-ok, var(--fm-info));
   border-color: var(--fm-ok, var(--fm-info));
@@ -4487,7 +4435,7 @@ code + .fm-btn-icon {
    (Nutzerwunsch 2026-09-22). accent-color ist die einzige breit
    unterstuetzte Art, die Fuellfarbe einer nativen Checkbox zu aendern. */
 #systemwerte-tabelle .fm-checkbox-abgeleitet { accent-color: var(--fm-info); }
-/* Die Grenzen-Box (nur Enterprise, nur Inhaber): drei Zahlenfelder und zwei
+/* Die Grenzen-Box (nur Inhaber): drei Zahlenfelder und zwei
    Knoepfe, von charts-auswahl.js unter die Tabelle gehaengt. Sie hatte bis
    2026-09-21 ueberhaupt keine Regel - Beschriftung und Feld klebten
    aneinander, und auf einem schmalen Bildschirm stand alles in einer Zeile.
@@ -4597,10 +4545,10 @@ code + .fm-btn-icon {
      Status-Symbol beim Passwortfeld rutschte mit riesigem Abstand unter das
      Eingabefeld (Partner-Rueckmeldung, "Neuen Nutzer anlegen"). */
   .fm-form-row .fm-eingabe-mit-status { flex-basis: auto; }
-  /* .fm-table-eigenschaften (Reiter Lizenz/Sicherheit/Mailversand in
+  /* .fm-table-eigenschaften (Reiter Server/Sicherheit/Mailversand in
      settings.php) hat table-layout:fixed mit einer FESTEN ersten Spalte von
-     260px (s.o.) - die schrumpft nie, auch nicht auf einem Telefon. Der
-     Lizenzschluessel in der zweiten Spalte blieb dadurch bei 500px
+     260px (s.o.) - die schrumpft nie, auch nicht auf einem Telefon. Ein
+     langer Schluessel in der zweiten Spalte blieb dadurch bei 500px
      Fensterbreite ganze 89px breit, auf einem echten Handy entsprechend
      schmaler - trotz word-break:break-all (.fm-code) faktisch nur noch ein
      bis zwei Zeichen je Zeile (Partner-Rueckmeldung: "1 Buchstabe breit,
@@ -6822,9 +6770,6 @@ code + .fm-btn-icon {
 .fm-code-wege button strong { font-size: 14px; }
 .fm-code-wege button span { font-size: 12.5px; color: var(--fm-text-muted); }
 .fm-code-wege button[aria-pressed="true"] { border-color: var(--fm-accent); background: var(--fm-accent-soft); }
-/* "Neuer Standort" bei voller oder abgelaufener Lizenz; der Hinweis darin
-   nennt den Grund. */
-.fm-code-wege button:disabled { opacity: 0.55; background: var(--fm-off-bg); }
 
 /* Mobil stehen die Beschriftungen ueber den Feldern, die Popups werden
    hoeher als ihre festen Desktop-Hoehen. Statt je Popup eine zweite Hoehe

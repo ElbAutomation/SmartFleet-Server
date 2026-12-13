@@ -9,8 +9,7 @@
 // Er wertet den Status aus und kennt genau zwei Faelle -
 //
 //   403        -> langer Riegel (KATALOG_RETRY, 6 Stunden) und eine
-//                 verstaendliche Zeile im Log ("Server nimmt keinen Katalog
-//                 an (keine Chart-Lizenz)")
+//                 Zeile im Log ("Server nimmt keinen Katalog an")
 //   alles      -> kurzer Riegel (KURZ_RETRY, 300 Sekunden)
 //   andere
 //
@@ -37,4 +36,4 @@ http_response_code(403);
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
-echo '{"error":"lizenz"}';
+echo '{"error":"veraltet"}';

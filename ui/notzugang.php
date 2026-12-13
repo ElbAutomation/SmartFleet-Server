@@ -31,7 +31,7 @@ date_default_timezone_set('UTC');
 // nicht unbemerkt von der Ladeliste eines anderen Skripts abhaengt. Genau
 // das war die Ursache des stillen Fehlers in t_11_sync.php (siehe
 // CLAUDE.md).
-foreach (array('Config', 'Db', 'Session', 'Notzugang', 'Audit', 'Lizenz') as $m) {
+foreach (array('Config', 'Db', 'Session', 'Notzugang', 'Audit') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -77,15 +77,6 @@ function notzugang_unbekannte_seite(): string
  * Reine Funktion bezueglich HTTP (kein header()/setcookie()/exit) - wie
  * login_haupt() in login.php, deshalb ohne echten HTTP-Request testbar.
  *
- * FM\Lizenz::gueltig() wird HIER UNABHAENGIG erneut geprueft, NACH dem
- * Audit-Eintrag (der haelt fest, dass der gueltige Schluessel benutzt wurde -
- * unabhaengig davon, ob die anschliessende Anmeldung gelingt), aber VOR
- * login_schritt() - der Notzugang ruft login_haupt() bewusst nicht auf
- * (siehe dessen Klassenkommentar), muesste die Pruefung also sonst gar
- * nicht durchlaufen. Nutzerentscheidung 2026-09-05: eine ungueltige
- * Lizenzmatrix sperrt AUSNAHMSLOS jede Anmeldung, auch den Notzugang, der
- * sonst genau der Weg zurueck waere.
- *
  * @return array ['weiter'=>string,'fehler'=>string,'sid'=>?string]
  */
 function notzugang_schritt(
@@ -94,16 +85,10 @@ function notzugang_schritt(
     array $cfg,
     ?string $sid,
     string $herkunft,
-    int $now,
-    string $lizenzPfad = FM\Lizenz::STANDARD_PFAD,
-    ?string $lizenzSignerPub32 = null
+    int $now
 ): array {
     $email = isset($post['email']) ? (string)$post['email'] : '';
     FM\Audit::log($pdo, array('email' => $email, 'herkunft' => $herkunft), 'notzugang_zugriff', '', '', $now);
-
-    if (!FM\Lizenz::gueltig($lizenzPfad, $lizenzSignerPub32)) {
-        return array('weiter' => 'lizenz_ungueltig', 'fehler' => '', 'sid' => null);
-    }
 
     return login_schritt($pdo, $post, $cfg, $sid, $now);
 }

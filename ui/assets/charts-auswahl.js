@@ -30,7 +30,7 @@
      * gewaehlt sein koennen auch Zeilen, die der aktuelle Filter gar nicht
      * zeigt. Deshalb Delta statt Gesamtliste, und gezaehlt wird gegen
      * basis: die Zahl der beim Server gespeicherten Werte des ganzen
-     * Standorts (die Lizenzgrenze gilt je Standort, nicht je Miniserver).
+     * Standorts (die Grenze gilt je Standort, nicht je Miniserver).
      */
     function Auswahl() {
         this.hinzu = {};

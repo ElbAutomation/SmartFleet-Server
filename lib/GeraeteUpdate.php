@@ -12,7 +12,6 @@ require_once __DIR__ . '/Meta.php';
 require_once __DIR__ . '/Version.php';
 require_once __DIR__ . '/ReleaseKey.php';
 require_once __DIR__ . '/UpdatePlaner.php';
-require_once __DIR__ . '/Lizenz.php';
 
 // Umschlag und Update\\* werden NIE direkt eingebunden (t_180): Waehrend eines
 // Server-Updates muss dieselbe Fassung geladen sein wie im Ablauf - deshalb
@@ -87,21 +86,8 @@ final class GeraeteUpdate
     }
 
     /** Speichert die Einstellung; von config.php gesperrte Werte bleiben unberuehrt. */
-    /**
-     * Automatische Updates der Geraete gehoeren wie die des Servers zur
-     * Lizenzfunktion "maintenance" (Nutzerentscheidung 2026-10-13). Ohne sie
-     * bleibt nur "Jetzt aktualisieren" je Geraet.
-     */
-    public static function lizenz(PDO $pdo): bool
-    {
-        return Lizenz::hat(Lizenz::stufeDesPartners($pdo), 'maintenance');
-    }
-
     public static function speichern(PDO $pdo, array $cfg, bool $auto, string $fensterUtc): array
     {
-        if (!self::lizenz($pdo)) {
-            return array('ok' => false, 'code' => 'lizenz');
-        }
         $e = self::einstellungen($pdo, $cfg);
         $f = null;
         if (!$e['gesperrt_fenster']) {
@@ -124,16 +110,13 @@ final class GeraeteUpdate
     {
         $e = self::einstellungen($pdo, $cfg);
         return array('auto' => $e['auto'], 'fenster' => Update\Fenster::text($e['fenster']),
-            'gesperrt_auto' => $e['gesperrt_auto'], 'gesperrt_fenster' => $e['gesperrt_fenster'],
-            'lizenz' => self::lizenz($pdo));
+            'gesperrt_auto' => $e['gesperrt_auto'], 'gesperrt_fenster' => $e['gesperrt_fenster']);
     }
 
     public static function desiredBlock(PDO $pdo, array $cfg): array
     {
         $e = self::einstellungen($pdo, $cfg);
-        // Ohne Lizenz nie "automatisch": das Plugin stellt sich dann auf
-        // "nur benachrichtigen", das Gateway installiert nichts von selbst.
-        return array('auto' => $e['auto'] && self::lizenz($pdo), 'fenster_utc' => array($e['fenster']['von'], $e['fenster']['bis']));
+        return array('auto' => $e['auto'], 'fenster_utc' => array($e['fenster']['von'], $e['fenster']['bis']));
     }
 
     public static function indexAktualisieren(PDO $pdo, array $cfg, int $now, ?callable $holen = null, ?string $pub32 = null): ?array

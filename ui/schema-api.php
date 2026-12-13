@@ -1,6 +1,6 @@
 <?php
 // Systemschema: duenne HTTP-Verkabelung um FM\Ui\SchemaApi::entscheiden().
-// Die gesamte Rechte-, Lizenz- und Audit-Logik steht dort; hier nur Sitzung
+// Die gesamte Rechte- und Audit-Logik steht dort; hier nur Sitzung
 // laden, CSRF pruefen, JSON lesen, Status zuordnen, JSON senden; die
 // Verkabelung steht in FM\Ui\Anfrage.
 //
@@ -19,7 +19,7 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'B64', 'Ed', 'Auth', 'Session', 'Store', 'Rollen', 'Lizenz', 'Audit',
+foreach (array('Config', 'Db', 'B64', 'Ed', 'Auth', 'Session', 'Store', 'Rollen', 'Audit',
                'BackupStore', 'Chart', 'ChartFreigabe', 'Dashboard', 'DashboardDaten',
                'Schema', 'SchemaBild', 'SchemaDaten', 'Systemmetriken') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';

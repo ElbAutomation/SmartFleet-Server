@@ -13,7 +13,7 @@ date_default_timezone_set('UTC');
 // ACHTUNG: kein Autoloader - jede hier benutzte Klasse wird explizit
 // geladen (siehe login.php, an dieser Stelle sind in Subsystem 3 schon
 // zwei Fatal Errors entstanden).
-foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Metrics', 'Events', 'Rollen', 'BackupStore', 'Storage', 'B64', 'Ed', 'Lizenz', 'Audit', 'Vault', 'Dashboard', 'Schema') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Metrics', 'Events', 'Rollen', 'BackupStore', 'Storage', 'B64', 'Ed', 'Audit', 'Vault', 'Dashboard', 'Schema') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -648,14 +648,12 @@ function site_seite_rendern(
         unset($reiter['backups']);
     }
     // Reiter "Passwort Tresor" (Standort-Tresor): steht immer in der Leiste;
-    // ohne Lizenz oder Rolle zeigt das Panel nur die Hinweise.
+    // ohne Rolle zeigt das Panel nur die Hinweise.
     // Steht VOR "Einstellungen" (Nutzerwunsch), nicht am Ende der Leiste.
     //
     // Reiter "Systemwerte" (Nutzerwunsch 2026-09-22): alle Miniserver des
     // Standorts in EINER Suche statt nur eines einzelnen (miniserver.php) -
-    // ChartsAuswahl::rendern() mit msno=null. Dieselbe Lizenzregel wie dort:
-    // der Reiter steht, sobald "charts" ODER "alarme" lizenziert ist; ohne
-    // "charts" zeigt das Panel nur den Lizenzhinweis. Steht NACH "Meldungen"
+    // ChartsAuswahl::rendern() mit msno=null. Steht NACH "Meldungen"
     // (Nutzerkorrektur: "er muss nach systemstatus sitzen") - "Meldungen" ist
     // auf site.php das Gegenstueck zu "Systemstatus" auf miniserver.php
     // (dort steht "Systemwerte" ebenfalls direkt danach).
@@ -675,9 +673,8 @@ function site_seite_rendern(
         if ($k === 'meldungen') {
             $vorne['charts'] = FM\Lang::t('ms.reiter_charts');
         }
-        // Reiter "Dashboards": steht IMMER in der Leiste, auch ohne Lizenz -
-        // das Panel zeigt dann den Hinweis. Anders als "charts" daneben, das
-        // nur bei $chartsErlaubt ueberhaupt erscheint.
+        // Reiter "Dashboards": steht IMMER in der Leiste. Anders als "charts"
+        // daneben, das nur bei $chartsErlaubt ueberhaupt erscheint.
         if ($k === 'meldungen') {
             $vorne['dashboards'] = FM\Lang::t('site.reiter_dashboards');
         }
@@ -1053,7 +1050,7 @@ function site_seite_rendern(
     // mit msno=null) statt der einzelnen Miniserver-Ansicht (miniserver.php).
     // darfAendern/istInhaber wie dort: mindestens Administrator, um Werte zu
     // aktivieren/deaktivieren; der Tresor-Rang "inhaber" fuer die
-    // Enterprise-Grenzen-Box.
+    // Grenzen-Box.
     if (isset($reiter['systemwerte'])) {
         echo '<div class="fm-tabpanel' . ($tab === 'systemwerte' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="systemwerte">' . "\n";
         echo FM\Ui\ChartsAuswahl::rendern(
@@ -1100,9 +1097,7 @@ function site_seite_rendern(
 
     // ---------------- Dashboards ------------------------------------------
     //
-    // Sehen ab Betrachter, Anlegen/Aendern ab Administrator. Ohne Lizenz
-    // steht nur der Hinweis - der Reiter bleibt trotzdem sichtbar (anders
-    // als "charts", das ohne Lizenz gar nicht erst in der Leiste steht).
+    // Sehen ab Betrachter, Anlegen/Aendern ab Administrator.
     // Freigabe-Popup und freigabe.js nur einmal je Seite und AUSSERHALB der
     // Reiter: Lag es im Reiter "Dashboards" (so seit E9 der
     // Serveroptimierung), oeffnete "Freigabe" im Reiter "Systemschema" ein
@@ -1631,8 +1626,7 @@ function site_seite_rendern(
     if ($tresorSichtbar && FM\Rollen::darf($user, 'betrachter_backup')) {
         FM\Ui\VaultPanel::skripte();
     }
-    // Masterpasswort-Popup fuer versiegelte Backups, auch ohne
-    // Lizenzfunktion 'tresor' (wie in miniserver.php).
+    // Masterpasswort-Popup fuer versiegelte Backups (wie in miniserver.php).
     if (isset($reiter['backups']) && FM\Rollen::darf($user, 'betrachter_backup')) {
         echo FM\Ui\TresorSchluessel::popup($csrf);
         echo FM\Ui\TresorSchluessel::skripte(!$tresorSichtbar);

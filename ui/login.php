@@ -13,7 +13,7 @@ date_default_timezone_set('UTC');
 // Subsystem 3 sind daran schon zwei Fatal Errors entstanden, weil ein
 // selten betretener Zweig eine Klasse benutzte, die der Handler nicht
 // geladen hatte.
-foreach (array('Config', 'Db', 'Auth', 'Session', 'Totp', 'Mailer', 'MailConfig', 'Audit', 'Notzugang', 'Lizenz', 'Lang', 'Meta') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'Totp', 'Mailer', 'MailConfig', 'Audit', 'Notzugang', 'Lang', 'Meta') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -52,18 +52,6 @@ require_once __DIR__ . '/../lib/Mailcode.php';
  * Bedingung irgendwo darin: ein POST mit richtigem Passwort darf waehrend
  * eines aktiven Notzugangs KEINE Sitzung erzeugen (Brief-Testfall).
  *
- * NOCH DAVOR (Nutzerwunsch 2026-09-05, Fund desselben Tages: eine falsch
- * geformte lizenz-matrix.txt liess den Server nicht etwa sauber ablehnen,
- * sondern mit einem Fatal Error abstuerzen - siehe FM\Lizenz::gueltig()):
- * FM\Lizenz::gueltig() muss zutreffen, sonst findet UEBERHAUPT KEINE
- * Anmeldung statt - AUSNAHMSLOS, auch nicht die des Inhabers und auch nicht
- * die ueber den Notzugang (siehe notzugang_schritt() in notzugang.php, das
- * dieselbe Pruefung unabhaengig wiederholt, weil es login_schritt() DIREKT
- * aufruft, nicht diese Funktion). Bewusst keine Ausnahme fuer den Notzugang:
- * eine ungueltige Matrix soll die Installation vollstaendig lahmlegen, nicht
- * nur die Gold-Funktionen (Nutzerentscheidung, mit dem Risiko eines
- * kompletten Aussperrens explizit abgewogen).
- *
  * notzugang.php ruft dagegen login_schritt() DIREKT auf (ueber
  * notzugang_schritt() in notzugang.php), nicht diese Funktion - dort ist die
  * Anmeldung ja gerade wieder erreichbar gemacht, nachdem
@@ -75,26 +63,17 @@ require_once __DIR__ . '/../lib/Mailcode.php';
  * Datenbank allein den Partner 24 Stunden aussperren wuerde, obwohl er per
  * Dateizugriff laengst zurueckgerudert hat.
  *
- * $lizenzPfad/$lizenzSignerPub32: durchgereicht an FM\Lizenz::gueltig() - wie
- * dort nur fuer Tests gedacht, die ohne die echte lizenz-matrix.txt/
- * Roots.php auskommen sollen.
- *
  * @return array ['weiter'=>string,'fehler'=>string,'sid'=>?string]
- *   weiter='gesperrt' zeigt die Kurzseite ohne Formular, weiter=
- *   'lizenz_ungueltig' eine andere - siehe login_seite_ausgeben().
+ *   weiter='gesperrt' zeigt die Kurzseite ohne Formular - siehe
+ *   login_seite_ausgeben().
  */
 function login_haupt(
     PDO $pdo,
     array $post,
     array $cfg,
     ?string $sid,
-    int $now,
-    string $lizenzPfad = FM\Lizenz::STANDARD_PFAD,
-    ?string $lizenzSignerPub32 = null
+    int $now
 ): array {
-    if (!FM\Lizenz::gueltig($lizenzPfad, $lizenzSignerPub32)) {
-        return array('weiter' => 'lizenz_ungueltig', 'fehler' => '', 'sid' => null);
-    }
     if (FM\Notzugang::aktiv($pdo, $now, $cfg)) {
         return array('weiter' => 'gesperrt', 'fehler' => '', 'sid' => null);
     }
@@ -782,18 +761,6 @@ function login_seite_ausgeben(array $ergebnis, array $post, string $formAction =
 
     if ($fehler !== '') {
         echo '<div class="fm-banner fm-banner-danger">' . $fehler . '</div>' . "\n";
-    }
-
-    if ($ergebnis['weiter'] === 'lizenz_ungueltig') {
-        // Anders als 'gesperrt' (Notzugang, absichtlich vage) ist das hier
-        // ein Betriebsproblem des Servers selbst, kein sicherheitskritischer
-        // Zustand, der vor einem Angreifer verborgen werden muesste -
-        // deshalb konkret genug, dass der Betreiber weiss, wo er nachsehen
-        // muss.
-        echo '<h1>' . FM\Ui\Layout::esc(FM\Lang::t('login.nicht_moeglich_titel')) . '</h1>' . "\n";
-        echo '<p>' . FM\Ui\Layout::esc(FM\Lang::t('login.lizenz_ungueltig_text')) . '</p>' . "\n";
-        echo '</div>' . "\n" . FM\Ui\Layout::foot();
-        return;
     }
 
     if ($ergebnis['weiter'] === 'gesperrt') {

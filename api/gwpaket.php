@@ -15,8 +15,8 @@ require_once __DIR__ . '/../lib/Wartung.php';
 FM\Wartung::sperre('api');
 
 // Kein Autoloader: jede benutzte Klasse hier laden.
-foreach (array('B64', 'Ed', 'Cert', 'Roots', 'Sig', 'Config', 'Request', 'Reply', 'Db', 'Store', 'Events', 'Lang',
-               'Challenge', 'Nummern', 'Uebersetzung', 'Geraet', 'Lizenz', 'GwPaket') as $m) {
+foreach (array('B64', 'Ed', 'Cert', 'Sig', 'Config', 'Request', 'Reply', 'Db', 'Store', 'Events', 'Lang',
+               'Challenge', 'Nummern', 'Uebersetzung', 'Geraet', 'GwPaket') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Api/GwPaket.php';

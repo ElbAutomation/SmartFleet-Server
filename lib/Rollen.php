@@ -83,8 +83,8 @@ final class Rollen
     }
 
     /**
-     * Der Datensatz aus FM\Auth::userById() mit der wirksamen Rolle. Seit
-     * es keine Lizenzstufen mehr gibt, ist das die gespeicherte Rolle; die
+     * Der Datensatz aus FM\Auth::userById() mit der wirksamen Rolle, also
+     * der gespeicherten; die
      * Aufrufstellen direkt nach userById() bleiben der eine Ort, an dem eine
      * Rolle je Anfrage verrechnet wuerde.
      */
@@ -168,7 +168,7 @@ final class Rollen
      * keine Zuweisung besteht - das ist Rang 0, wie eine unbekannte Rolle,
      * ABSICHTLICH NICHT dasselbe wie "kein Zugriff" (siehe darfAmStandort()
      * und Abschnitt 4 der Spec: diese Funktion dient der ANZEIGE/Weitergabe
-     * an rein lizenzunwissende Rendering-Funktionen, nicht der
+     * an reine Rendering-Funktionen, nicht der
      * Zugriffsentscheidung selbst).
      *
      * Im Modus 'global' (kein $standorte-Array) gilt die Rolle aus $user.

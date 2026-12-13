@@ -74,14 +74,14 @@ final class Layout
      *
      * fm-banner-fest: kein Schliessen-Kreuz (fm.js). Die Box beschreibt den
      * Zustand des Reiters, keine Meldung; geschlossen blieb ein leerer Reiter
-     * zurueck (Lizenztest 2026-10-19).
+     * zurueck (Test 2026-10-19).
      */
     public static function funktionHinweise(bool $rolleOk, string $mindestRolle): string
     {
         $html = '';
         if (!$rolleOk) {
             $html .= '<div class="fm-banner fm-banner-info fm-banner-fest">'
-                . self::esc(\FM\Lang::t('lizenz.ab_rolle', \FM\Lang::t('rolle.' . $mindestRolle))) . '</div>' . "\n";
+                . self::esc(\FM\Lang::t('funktion.ab_rolle', \FM\Lang::t('rolle.' . $mindestRolle))) . '</div>' . "\n";
         }
         return $html;
     }

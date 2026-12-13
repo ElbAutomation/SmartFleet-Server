@@ -13,7 +13,7 @@ date_default_timezone_set('UTC');
 // ACHTUNG: kein Autoloader - jede hier benutzte Klasse wird explizit
 // geladen (siehe login.php, an dieser Stelle sind in Subsystem 3 schon
 // zwei Fatal Errors entstanden).
-foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen', 'Events', 'Metrics', 'BackupStore', 'B64', 'Ed', 'Lizenz', 'Audit', 'Vault', 'Chart', 'ChartKatalog', 'ChartFreigabe', 'Dashboard', 'Schema', 'Systemmetriken', 'Nummern', 'ProjektAblage') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen', 'Events', 'Metrics', 'BackupStore', 'B64', 'Ed', 'Audit', 'Vault', 'Chart', 'ChartKatalog', 'ChartFreigabe', 'Dashboard', 'Schema', 'Systemmetriken', 'Nummern', 'ProjektAblage') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -1866,8 +1866,7 @@ function ms_geraet_seite_rendern(
         FM\Ui\VaultPanel::skripte();
     }
     // Masterpasswort-Popup fuer verschluesselte Projektdateien (Reiter
-    // Projekt und Dokumentation), auch ohne Lizenzfunktion 'tresor' - dort
-    // dient der Tresor nur den Projektdateien. vault-krypto.js kommt mit
+    // Projekt und Dokumentation). vault-krypto.js kommt mit
     // VaultPanel::skripte(), sonst hier.
     if ($projektErlaubt && FM\Rollen::darf($user, 'betrachter_backup')) {
         echo FM\Ui\TresorSchluessel::popup($csrf);

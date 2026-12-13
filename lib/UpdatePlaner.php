@@ -19,7 +19,6 @@ use Throwable;
 
 require_once __DIR__ . '/Version.php';
 require_once __DIR__ . '/ReleaseKey.php';
-require_once __DIR__ . '/Lizenz.php';
 require_once __DIR__ . '/Lang.php';
 require_once __DIR__ . '/Db.php';
 require_once __DIR__ . '/UpdateMail.php';
@@ -67,7 +66,7 @@ final class UpdatePlaner
     /**
      * Ist das Einspielen von Paketen von Hand gesperrt? Ja, sobald config.php
      * Updates festlegt (einer der Schluessel pruefen, auto, fenster_utc):
-     * Dann spielt der Betreiber Updates ein (Cloud, Enterprise), nicht der
+     * Dann spielt der Betreiber der Installation Updates ein, nicht der
      * Inhaber. 'quelle' allein sperrt nicht - die nutzt der Durchstich.
      */
     public static function manuellGesperrt(array $cfg): bool
@@ -189,7 +188,7 @@ final class UpdatePlaner
         if ($liste === null) {
             return;
         }
-        $ziele = Wahl::auto(Version::aktuell(), $liste, Lizenz::updatesBis($pdo), true, PHP_VERSION);
+        $ziele = Wahl::auto(Version::aktuell(), $liste, self::updatesBis(), true, PHP_VERSION);
         $fehl = self::meta($pdo, 'update_fehlversion', '');
         foreach ($ziele as $z) {
             if ($z['v'] === $fehl) {
@@ -246,16 +245,19 @@ final class UpdatePlaner
         return array('ok' => true, 'code' => '');
     }
 
+    /**
+     * Bis wann ein Release automatisch eingespielt wird: immer.
+     * Vorlaeufig, bis der Updater auf GitHub-Releases umgestellt ist.
+     */
+    private static function updatesBis(): int
+    {
+        return PHP_INT_MAX;
+    }
+
     public static function autoErlaubt(PDO $pdo, array $cfg): array
     {
         if (self::pruefenAus($cfg)) {
             return array('ok' => false, 'grund' => 'pruefen_aus');
-        }
-        if (!Lizenz::hat(Lizenz::stufeDesPartners($pdo), 'maintenance')) {
-            return array('ok' => false, 'grund' => 'lizenz');
-        }
-        if (Lizenz::updatesBis($pdo) === null) {
-            return array('ok' => false, 'grund' => 'upd');
         }
         if (!self::einstellungen($pdo, $cfg)['auto']) {
             return array('ok' => false, 'grund' => 'aus');
@@ -324,7 +326,7 @@ final class UpdatePlaner
             return;
         }
         self::metaSetzen($pdo, 'update_mail_verfuegbar', $neu['v']);
-        $upd = Lizenz::updatesBis($pdo);
+        $upd = self::updatesBis();
         if (self::autoErlaubt($pdo, $cfg)['ok'] && $upd !== null && $neu['datum'] <= $upd) {
             return;   // kommt ohnehin automatisch - dann meldet die Fertig-Mail
         }
@@ -341,7 +343,7 @@ final class UpdatePlaner
     private static function nichtMoeglichMelden(PDO $pdo, array $cfg, string $grund): void
     {
         $neu = self::neueste($pdo);
-        $upd = Lizenz::updatesBis($pdo);
+        $upd = self::updatesBis();
         if ($neu === null || $upd === null || $neu['datum'] > $upd) {
             return;
         }
@@ -413,8 +415,8 @@ final class UpdatePlaner
     {
         self::laden($cfg);
         $inst = Version::aktuell();
-        $maint = Lizenz::hat(Lizenz::stufeDesPartners($pdo), 'maintenance');
-        $upd = Lizenz::updatesBis($pdo);
+        $maint = true;
+        $upd = self::updatesBis();
         $verf = array();
         foreach (Wahl::neuere($inst, self::gecachteListe($pdo)) as $e) {
             $e['nur_manuell'] = !$maint || $upd === null || $e['datum'] > $upd;

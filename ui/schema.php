@@ -4,7 +4,7 @@
 // Ausgabefunktion, darunter der Bootstrap hinter FM_UI_TESTMODUS, damit der
 // Markup-Test sie ohne HTTP und ohne Datenbank aufrufen kann.
 //
-// KEIN eigener Rechte- oder Lizenzcode: die Entscheidung faellt in
+// KEIN eigener Rechtecode: die Entscheidung faellt in
 // FM\Ui\SchemaApi::entscheiden(), damit Seite und Endpunkt nie
 // auseinanderlaufen koennen.
 declare(strict_types=1);
@@ -21,7 +21,7 @@ date_default_timezone_set('UTC');
 // require_once ist idempotent, und ein transitiver Pfad, der sich einmal
 // aendert, nimmt sonst diese Seite mit.
 foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen',
-               'Lizenz', 'ChartFreigabe', 'Schema', 'SchemaBild', 'Metrics', 'Lang') as $m) {
+               'ChartFreigabe', 'Schema', 'SchemaBild', 'Metrics', 'Lang') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';

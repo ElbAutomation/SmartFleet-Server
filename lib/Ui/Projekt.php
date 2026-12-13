@@ -19,8 +19,8 @@ final class Projekt
     public static $hochgeladenName = '';
 
     /**
-     * Tresor des Standorts fuer die Ablage (Spec 2026-10-20): aktiv (Lizenz,
-     * eingerichtet, Siegel moeglich), lizenz (Lizenzfunktion tresor), ort
+     * Tresor des Standorts fuer die Ablage (Spec 2026-10-20): aktiv
+     * (eingerichtet, Siegel moeglich), ort
      * und geraet (Untertitel des Masterpasswort-Popups).
      *
      * @var array{aktiv:bool, ort:string, geraet:string}

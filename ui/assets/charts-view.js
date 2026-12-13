@@ -421,7 +421,7 @@
         if (reihenfolgeSuche) { reihenfolgeSuche.addEventListener('input', reihenfolgeFiltern); }
 
         // Verschieben ueber Event-Delegation auf der Liste statt je Zeile
-        // eigener Listener - eine Liste kann (Enterprise, unbegrenzte
+        // eigener Listener - eine Liste kann (hohe Grenze der
         // Werteanzahl) tausende Zeilen haben. Pointer-Events statt HTML5-
         // Drag&Drop: das funktioniert mit Maus, Finger und Stift gleich
         // (HTML5-Ziehen ist auf Touch-Geraeten je nach Browser unzuverlaessig).

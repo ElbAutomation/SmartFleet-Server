@@ -264,7 +264,6 @@ final class ProjektAblage
             return 'abgebrochen';
         }
 
-        require_once __DIR__ . '/Lizenz.php';
         require_once __DIR__ . '/Chart.php';
         require_once __DIR__ . '/ChartKatalog.php';
         require_once __DIR__ . '/ElementAnalyse.php';
@@ -368,7 +367,7 @@ final class ProjektAblage
      * verschluesseln und versiegeln, ohne Tresor loeschen wie eine neue
      * Datei nach der Auswertung. Eigene Projektdateien ebenso, ohne Tresor
      * verschwinden sie ganz (wie nach "Tresor entfernen"). Hat der Standort
-     * einen Tresor, der gerade nicht versiegeln kann (Lizenz, kein AES-CTR),
+     * einen Tresor, der gerade nicht versiegeln kann (kein AES-CTR),
      * bleibt der Klartext liegen - loeschen hiesse dort Daten verlieren, die
      * der Tresor eigentlich halten soll.
      */
@@ -377,7 +376,7 @@ final class ProjektAblage
         // Billig zuerst: Ohne Kandidaten gibt es nichts umzustellen, und der
         // Tresor muss gar nicht erst geprueft werden. Das ist nach der
         // Umstellung der Dauerzustand - bis 1.6.3 kostete jeder Poll trotzdem
-        // Lizenz- und Tresorpruefung samt Signatur (Serveroptimierung M7).
+        // Tresorpruefung samt Signatur (Serveroptimierung M7).
         $k = $pdo->prepare('SELECT 1 FROM fm_ms_projekt WHERE site_id = ? AND abgelegt = 1 AND schluessel_tresor IS NULL '
             . "AND schluessel_offen IS NULL AND auswertung <> 'offen' LIMIT 1");
         $k->execute(array($siteId));

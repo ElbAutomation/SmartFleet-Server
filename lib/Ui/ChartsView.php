@@ -45,7 +45,7 @@ final class ChartsView
         $html .= '<div class="fm-charts-werkzeug">' . "\n";
         $html .= '<div class="fm-charts-werkzeug-links"><div>' . "\n";
         $html .= '<p class="fm-charts-hinweis">' . $t('chartview.hilfe') . '</p>' . "\n";
-        // Belegte und freie Lizenzplaetze des Standorts (Nutzerwunsch
+        // Belegte und freie Plaetze des Standorts (Nutzerwunsch
         // 2026-10-01, Vorbild Reiter Standorte). Den Satz setzt das Skript
         // aus 'anzahl' und 'max' der Kartenantwort.
         $html .= '<p class="fm-form-help" data-cv="grenze" hidden></p>' . "\n";
