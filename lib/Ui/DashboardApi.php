@@ -247,7 +247,7 @@ final class DashboardApi
     private static function quellen(
         PDO $pdo, string $siteId, ?int $msno, string $tier, string $pfad, ?string $signer
     ): array {
-        $chartsOk = Chart::erlaubt($tier, $pfad, $signer);
+        $chartsOk = true;
         $geraete  = array();
         foreach (DashboardDaten::geraete($pdo, $siteId) as $g) {
             $nr = (int)$g['msno'];
@@ -277,7 +277,7 @@ final class DashboardApi
                 'wert' => $werte, 'system' => $system, 'gauge' => $gauges,
             );
         }
-        return array('geraete' => $geraete, 'charts_lizenz' => $chartsOk);
+        return array('geraete' => $geraete);
     }
 
     /**

@@ -241,22 +241,20 @@ return array(
 
     // Optional: die Grenzen der Charts (FM\Chart::locked()) fest verdrahten,
     // dasselbe Prinzip wie 'metrik_retention' oben. Fehlt dieser Schluessel
-    // (der Normalfall), gelten die Werte der Lizenzstufe; ein Inhaber mit
-    // Enterprise-Lizenz stellt sie in den Servereinstellungen ein, je Standort
+    // (der Normalfall), gilt die Vorgabe (50 Werte, 90 Tage, 1095 Tage); der
+    // Inhaber stellt sie in den Servereinstellungen ein, je Standort
     // ueberschreibbar. Ist er GESETZT (und sei es ein leeres array()), gewinnt
     // er bedingungslos fuer JEDEN Standort - die Einstellungsseite zeigt die
     // Werte nur noch an, schreibgeschuetzt, auch fuer den Inhaber. Fehlende
-    // Einzelfelder bekommen die Vorgabe der Lizenzstufe.
+    // Einzelfelder bekommen die Vorgabe.
     //
-    // Die Datei kann die Lizenz nur EINSCHRAENKEN: fuer Silver und Gold gilt
-    // immer das Kleinere aus Datei und Lizenz. "Unbegrenzt" (max_werte 0)
-    // gibt es nur in Enterprise. Ungueltige Angaben (nicht ganzzahlig,
-    // ausserhalb des Bereichs, unbekannter Schluessel) ergeben fuer ALLES die
-    // Vorgabe der Stufe.
+    // Jeder Wert ist eine ganze Zahl ab 1, ein "unbegrenzt" gibt es nicht.
+    // Ungueltige Angaben (nicht ganzzahlig, ausserhalb des Bereichs,
+    // unbekannter Schluessel) ergeben fuer ALLES die Vorgabe.
     // 'charts' => array(
-    //     'max_werte'    => 15,      // Werte je Standort; 0 = unbegrenzt (nur Enterprise)
-    //     'detail_tage'  => 30,      // 5-Minuten-Detail in Tagen (0-3650, 0 = unbegrenzt, nur Enterprise)
-    //     'stunden_tage' => 365,     // Stundenwerte in Tagen (0-3650, 0 = unbegrenzt, nur Enterprise)
+    //     'max_werte'    => 50,      // Werte je Standort
+    //     'detail_tage'  => 90,      // 5-Minuten-Detail in Tagen (1-3650)
+    //     'stunden_tage' => 1095,    // Stundenwerte in Tagen (1-3650)
     // ),
 
     // Optional: die Hoechstzahl der Dashboards (FM\Dashboard::locked()),

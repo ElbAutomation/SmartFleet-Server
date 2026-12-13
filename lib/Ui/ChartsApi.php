@@ -1,6 +1,6 @@
 <?php
-// Auswahl der Chart-Werte in der Partner-UI. Die gesamte Rechte-, Lizenz-
-// und Audit-Logik steht hier; ui/charts-auswahl.php ist nur die
+// Auswahl der Chart-Werte in der Partner-UI. Die gesamte Rechte- und
+// Audit-Logik steht hier; ui/charts-auswahl.php ist nur die
 // HTTP-Verkabelung. Wie VaultApi::entscheiden(): reine Entscheidung, gibt
 // {ok, code, data} zurueck.
 declare(strict_types=1);
@@ -14,7 +14,6 @@ use FM\ChartNamen;
 use FM\ElementAnalyse;
 use FM\Elementkatalog;
 use FM\Lang;
-use FM\Lizenz;
 use FM\Rollen;
 use FM\Store;
 use PDO;
@@ -42,7 +41,7 @@ final class ChartsApi
     /**
      * Aktionen, die ohne msno ("alle Miniserver des Standorts") auskommen -
      * siehe Kommentar an der Pruefstelle. "grenzen" stand schon vorher
-     * ohne msno da (Enterprise-Grenzen sind Standort-, nicht Miniserver-
+     * ohne msno da (Grenzen sind Standort-, nicht Miniserver-
      * Eigenschaft); "suche", "optionen", "alle_abwaehlen",
      * "werte_aktualisieren" und "werte" seit dem Reiter "Systemwerte" auf
      * site.php (Nutzerwunsch 2026-09-22).
@@ -86,7 +85,6 @@ final class ChartsApi
 
     public static function entscheiden(
         PDO $pdo, array $chk, array $wer, string $siteId, string $aktion, array $daten, int $now,
-        ?string $stufe = null, ?string $matrixPfad = null, ?string $signerPub32 = null,
         array $cfg = array(), string $sprache = 'de'
     ): array {
         $fehl = function (string $code): array { return array('ok' => false, 'code' => $code, 'data' => array()); };
@@ -105,11 +103,6 @@ final class ChartsApi
         if (!Rollen::darfAmStandort($wer, $siteId, self::MIN[$aktion], $pdo)) {
             return $fehl('berechtigung');
         }
-        $tier  = $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo);
-        $pfad  = $matrixPfad !== null ? $matrixPfad : Lizenz::STANDARD_PFAD;
-        if (!Chart::erlaubt($tier, $pfad, $signerPub32)) {
-            return $fehl('lizenz');
-        }
         $msno = (isset($daten['msno']) && is_int($daten['msno']) && $daten['msno'] >= 1 && $daten['msno'] <= 999)
             ? $daten['msno'] : null;
         // Fehlt msno, ist das seit dem Reiter "Systemwerte" auf site.php
@@ -125,7 +118,7 @@ final class ChartsApi
         if ($msno === null && !in_array($aktion, self::MSNO_OPTIONAL, true)) {
             return $fehl('ungueltig');
         }
-        $g = Chart::wirksam($pdo, $tier, $cfg, $siteId, $pfad, $signerPub32);
+        $g = Chart::wirksam($pdo, $cfg, $siteId);
 
         switch ($aktion) {
             case 'suche':
@@ -214,7 +207,7 @@ final class ChartsApi
                 $p     = $msno !== null ? ChartKatalog::projektDatei($pdo, $cfg, $siteId, $msno) : null;
                 $data  = array(
                     'zustand' => $zustand, 'zeilen' => $s['zeilen'], 'gesamt' => $s['gesamt'], 'offset' => $offset,
-                    // anzahl = ganzer Standort (daran haengt die Lizenzgrenze),
+                    // anzahl = ganzer Standort (daran haengt die Grenze),
                     // aktiv_anzahl = die Rueckfrage von "Alle deaktivieren":
                     // seit 2026-09-22 nur noch aktive Zeilen, die der
                     // AKTUELLE Filter zeigt, nicht mehr die gesamte Auswahl
@@ -223,7 +216,6 @@ final class ChartsApi
                     'anzahl' => Chart::auswahlAnzahl($pdo, $siteId),
                     'aktiv_anzahl' => Chart::auswahlAnzahlSichtbar($pdo, $siteId, $msno, $f, $now),
                     'max_werte' => $g['max_werte'], 'gesperrt' => $g['gesperrt'],
-                    'enterprise' => $tier === 'enterprise',
                     'grenzen' => array('max_werte' => $g['max_werte'], 'detail_tage' => $g['detail_tage'], 'stunden_tage' => $g['stunden_tage']),
                     'standort_grenzen' => Chart::standortGrenzen($pdo, $siteId),
                     'katalog_stand' => $stand !== null ? (string)$stand['quelle_ts'] : '',
@@ -313,9 +305,6 @@ final class ChartsApi
                 }
                 return array('ok' => true, 'code' => '', 'data' => array('werte' => Chart::werteAbfragen($pdo, $siteId, $msno, $sl, $now)));
             case 'grenzen':
-                if ($tier !== 'enterprise') {
-                    return $fehl('lizenz');
-                }
                 if (Chart::locked($cfg)) {
                     return $fehl('gesperrt');
                 }

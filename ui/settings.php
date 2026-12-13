@@ -217,7 +217,7 @@ function settings_charts_speichern(
     if ($r['ok']) {
         return 'charts_ok';
     }
-    return in_array($r['code'], array('ungueltig', 'lizenz'), true) ? 'charts_' . $r['code'] : $r['code'];
+    return $r['code'] === 'ungueltig' ? 'charts_ungueltig' : $r['code'];
 }
 
 /**
@@ -2614,7 +2614,6 @@ function settings_msg_banner(string $code, string $zusatz = ''): array
         case 'berechtigung':
         case 'gesperrt':
         case 'charts_ungueltig':
-        case 'charts_lizenz':
         case 'selbst':
         case 'fremdes_konto':
         case 'letzter_inhaber':
@@ -4549,7 +4548,7 @@ function settings_reiter_lizenz(
             }
             echo '</tbody></table>' . "\n";
         }
-        // Chart-Grenzen (nur Enterprise; $chartsAnzeige ist sonst null).
+        // Chart-Grenzen (nur Inhaber; $chartsAnzeige ist sonst null).
         if ($chartsAnzeige !== null) {
             $cGesperrt = !empty($chartsAnzeige['gesperrt']);
             $cW = isset($chartsAnzeige['werte']) && is_array($chartsAnzeige['werte']) ? $chartsAnzeige['werte'] : array();
@@ -4561,13 +4560,14 @@ function settings_reiter_lizenz(
             echo '<form method="post" action="settings.php" class="fm-form-row">' . "\n";
             echo '<input type="hidden" name="aktion" value="charts_speichern">' . "\n";
             echo '<input type="hidden" name="csrf" value="' . FM\Ui\Layout::esc($csrf) . '">' . "\n";
-            foreach (array('max_werte' => 'chart.grenze_max', 'detail_tage' => 'chart.grenze_detail', 'stunden_tage' => 'chart.grenze_stunden') as $f => $lk) {
+            foreach (array('max_werte' => 'chart.grenze_max_vorgabe', 'detail_tage' => 'chart.grenze_detail', 'stunden_tage' => 'chart.grenze_stunden') as $f => $lk) {
                 $v = $cW[$f] ?? null;
                 echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t($lk)) . '</span>'
-                    . '<span class="fm-form-control"><input type="number" name="' . $f . '" min="0" value="'
-                    . FM\Ui\Layout::esc($v === null ? '0' : (string)(int)$v) . '"' . ($cGesperrt ? ' disabled' : '') . '></span></label>' . "\n";
+                    . '<span class="fm-form-control"><input type="number" name="' . $f . '" min="1" value="'
+                    . FM\Ui\Layout::esc((string)(int)$v) . '"' . ($cGesperrt ? ' disabled' : '') . '></span></label>' . "\n";
             }
             if (!$cGesperrt) {
+                echo '<span class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('chart.grenze_hilfe')) . '</span>' . "\n";
                 echo '<button type="submit" class="fm-btn">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.speichern')) . '</button>' . "\n";
             }
             echo '</form>' . "\n";
@@ -5189,13 +5189,12 @@ if (!defined('FM_SETTINGS_TESTMODUS')) {
         // fehlendes Anzeigefeld.
     }
 
-    // Chart-Grenzen: nur fuer den Inhaber und nur mit Enterprise-Lizenz.
+    // Chart-Grenzen: nur fuer den Inhaber.
     $chartsAnzeige = null;
     try {
-        $cStufe = $stufeSeite;
-        if ($cStufe === 'enterprise' && FM\Rollen::darf($user, 'inhaber')) {
+        if (FM\Rollen::darf($user, 'inhaber')) {
             $chartsAnzeige = array(
-                'werte'    => FM\Chart::wirksam($pdo, $cStufe, $cfg, ''),
+                'werte'    => FM\Chart::wirksam($pdo, $cfg, ''),
                 'gesperrt' => FM\Chart::locked($cfg),
             );
         }

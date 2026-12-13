@@ -22,33 +22,17 @@ require_once __DIR__ . '/../lib/Ui/FreigabeModal.php';
 require_once __DIR__ . '/../lib/Lang.php';
 
 /**
- * Lizenzpruefung des generischen Vollbild-Verlaufs - dieselbe Bedingung wie
- * an jedem anderen Chart-Einstiegspunkt (FM\Chart::erlaubt(), siehe
- * FM\Ui\ChartsViewApi::entscheiden() und FM\Ui\ChartsApi::entscheiden()).
- * Fehlte diese Pruefung hier, koennte ein Partner ohne "charts" in der
- * Lizenz (etwa nach einem Downgrade, solange alte fm_chart_sel/
- * fm_chart_data-Zeilen noch stehen) die Seite trotzdem direkt oeffnen.
- * Eigene Funktion statt Inline-Aufruf im Bootstrap-Block, damit sie ohne
- * HTTP-Kontext testbar bleibt - $pfad/$signer optional durchreichbar wie
- * bei FM\Chart::erlaubt() selbst, fuer eine Test-Matrix (t_134).
- */
-function chart_wert_lizenz_ok(string $tier, string $pfad = FM\Lizenz::STANDARD_PFAD, ?string $signer = null): bool
-{
-    return FM\Chart::erlaubt($tier, $pfad, $signer);
-}
-
-/**
  * Liest Label, Konfiguration (chart_typ/wert_modus) und beide Stufen
  * (fein/grob) fuer einen einzelnen Chart-Wert. null = Wert nicht (mehr)
  * aktiviert (dasselbe 404-Verhalten wie bei einem unbekannten Standort).
  *
- * $tier/$cfg gehen in FM\Chart::wirksam() ein: Die "Stundenwerte"-Frist
- * haengt an Lizenzstufe, config.php-Sperre und (bei Enterprise) an
- * Inhaber-/Standort-Ueberschreibung - keine feste Zahl, dieselbe Quelle
- * wie im Reiter "Charts" (siehe FM\Ui\ChartsApi::entscheiden()).
+ * $cfg geht in FM\Chart::wirksam() ein: Die "Stundenwerte"-Frist haengt an
+ * config.php-Sperre und Inhaber-/Standort-Ueberschreibung - keine feste
+ * Zahl, dieselbe Quelle wie im Reiter "Charts" (siehe
+ * FM\Ui\ChartsApi::entscheiden()).
  */
 function chart_wert_daten_lesen(
-    PDO $pdo, string $siteId, int $msno, string $blockUuid, string $outName, int $now, string $tier, array $cfg
+    PDO $pdo, string $siteId, int $msno, string $blockUuid, string $outName, int $now, array $cfg
 ): ?array {
     // Die drei Einheitsquellen kommen mit: Katalog (Projektdatei), Agent-
     // Meldung und Ueberschreibung des Partners. Aufgeloest wird unten mit
@@ -66,15 +50,8 @@ function chart_wert_daten_lesen(
     }
     $skey = (string)$row['skey'];
     $fein = FM\Chart::historie($pdo, $siteId, $msno, $skey, FM\Chart::STEP_DETAIL, $now - 86400, $now);
-    $stundenFrist = (int)FM\Chart::wirksam($pdo, $tier, $cfg, $siteId)['stunden_tage'];
-    $stundenTage = FM\Chart::anzeigeTage($stundenFrist);
+    $stundenTage = (int)FM\Chart::wirksam($pdo, $cfg, $siteId)['stunden_tage'];
     $grob = FM\Chart::historie($pdo, $siteId, $msno, $skey, FM\Chart::STEP_STUNDE, $now - $stundenTage * 86400, $now);
-    // Unbegrenzt (0): die Achse reichte sonst ueber MAX_TAGE (zehn Jahre),
-    // die Daten waren ein Strich am rechten Rand. Dann ab dem ersten Wert,
-    // auf ganze Tage, mindestens einer.
-    if ($stundenFrist <= 0 && $grob !== array()) {
-        $stundenTage = max(1, min($stundenTage, (int)ceil(($now - (int)$grob[0]['t']) / 86400)));
-    }
     return array(
         'label' => (string)$row['label'], 'chart_typ' => (string)$row['chart_typ'], 'wert_modus' => (string)$row['wert_modus'],
         'einheit' => FM\Chart::einheitWirksam(
@@ -326,24 +303,8 @@ if (!defined('FM_UI_TESTMODUS')) {
     }
 
     $now  = time();
-    $tier = FM\Lizenz::stufeDesPartners($pdo);
 
-    // Lizenzpruefung wie an jedem anderen Chart-Einstiegspunkt (siehe
-    // chart_wert_lizenz_ok() oben) - ohne sie waere diese Seite eine
-    // Umgehung fuer einen Partner ohne "charts" in der Lizenz.
-    if (!chart_wert_lizenz_ok($tier)) {
-        http_response_code(403);
-        echo FM\Ui\Layout::head(FM\Lang::t('ms.nicht_gefunden_titel'), 'miniserver', $user, '', array(
-            array('label' => FM\Lang::t('nav.miniserver'), 'href' => 'miniserver.php'),
-            array('label' => FM\Lang::t('ms.unbekannt')),
-        ), false, FM\Ui\Layout::kontoFlashLesen($pdo), FM\Auth::remoteSupportAktiv($pdo), FM\SecurityConfig::loadEffective($pdo, $cfg));
-        echo '<div class="fm-card">' . FM\Ui\Layout::funktionHinweise(false, true, 'betrachter', 'lizenz.nur_silver')
-            . '<p><a href="miniserver.php">' . FM\Ui\Layout::esc(FM\Lang::t('ms.zurueck_zur_uebersicht')) . '</a></p></div>' . "\n";
-        echo FM\Ui\Layout::foot();
-        exit;
-    }
-
-    $daten = chart_wert_daten_lesen($pdo, $siteId, $msno, $blockUuid, $outName, $now, $tier, $cfg);
+    $daten = chart_wert_daten_lesen($pdo, $siteId, $msno, $blockUuid, $outName, $now, $cfg);
     if ($daten === null) {
         FM\Ui\Layout::nichtGefunden($pdo, $cfg, $user, 'ms', FM\Ui\Layout::kontoFlashLesen($pdo), false);
     }

@@ -9,7 +9,6 @@ namespace FM\Ui;
 use FM\Audit;
 use FM\Chart;
 use FM\ChartFreigabe;
-use FM\Lizenz;
 use FM\Rollen;
 use FM\Store;
 use PDO;
@@ -34,7 +33,7 @@ final class ChartsViewApi
 
     public static function entscheiden(
         PDO $pdo, array $chk, array $wer, string $siteId, string $aktion, array $daten, int $now,
-        ?string $stufe = null, ?string $matrixPfad = null, ?string $signerPub32 = null, array $cfg = array()
+        array $cfg = array()
     ): array {
         $fehl = function (string $code): array { return array('ok' => false, 'code' => $code, 'data' => array()); };
 
@@ -51,11 +50,6 @@ final class ChartsViewApi
         }
         if (!Rollen::darfAmStandort($wer, $siteId, self::MIN[$aktion], $pdo)) {
             return $fehl('berechtigung');
-        }
-        $tier = $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo);
-        $pfad = $matrixPfad !== null ? $matrixPfad : Lizenz::STANDARD_PFAD;
-        if (!Chart::erlaubt($tier, $pfad, $signerPub32)) {
-            return $fehl('lizenz');
         }
         $msno = (isset($daten['msno']) && is_int($daten['msno']) && $daten['msno'] >= 1 && $daten['msno'] <= 999)
             ? $daten['msno'] : null;
@@ -87,11 +81,10 @@ final class ChartsViewApi
                 // dem Raster (Nutzerwunsch 2026-10-01) - nur mit dem ersten
                 // Block, "Mehr laden" aendert daran nichts. Gezaehlt werden
                 // die aktivierten Werte des ganzen Standorts, an denen die
-                // Lizenzgrenze haengt (wie 'anzahl' in ChartsApi); max null
-                // heisst unbegrenzt.
+                // Grenze haengt (wie 'anzahl' in ChartsApi).
                 if ($offset === 0) {
                     $antwort['anzahl'] = Chart::auswahlAnzahl($pdo, $siteId);
-                    $antwort['max'] = Chart::wirksam($pdo, $tier, $cfg, $siteId, $pfad, $signerPub32)['max_werte'];
+                    $antwort['max'] = Chart::wirksam($pdo, $cfg, $siteId)['max_werte'];
                 }
                 return array('ok' => true, 'code' => '', 'data' => $antwort);
             case 'verlauf':

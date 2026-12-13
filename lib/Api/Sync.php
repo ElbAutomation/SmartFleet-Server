@@ -234,7 +234,7 @@ final class Sync
         $chartAuswahl = null;
         $chartAnforderungen = null;
         try {
-            $chartAuswahl = Chart::syncSchritt($pdo, $siteId, $in, (int)$ingest['records'], $now, $stufe);
+            $chartAuswahl = Chart::syncSchritt($pdo, $siteId, $in, (int)$ingest['records'], $now);
         } catch (\Throwable $e) {
             error_log('FM Sync: Charts uebersprungen: ' . $e->getMessage());
             $chartAuswahl = null;
@@ -495,7 +495,7 @@ final class Sync
                 Metrics::prune($pdo, $now, $frist(self::PRUNE_BUDGET), $cfg);
             }
             try {
-                Chart::hintergrund($pdo, $now, $cfg, $stufe, Lizenz::STANDARD_PFAD, null, $pollStart + self::SYNC_FRIST);
+                Chart::hintergrund($pdo, $now, $cfg, $pollStart + self::SYNC_FRIST);
             } catch (Throwable $e) {
                 error_log('fm sync: Chart-Hintergrundarbeit fehlgeschlagen: ' . $e->getMessage());
             }
@@ -608,7 +608,6 @@ final class Sync
         try {
             if (microtime(true) - $pollStart < self::ELEMENTE_START_BIS
                 && ElementkatalogUpdate::aktiv($cfg)
-                && Chart::erlaubt($stufe)
                 && ElementkatalogUpdate::faellig($pdo, $now)) {
                 ElementkatalogUpdate::pruefen($pdo, $cfg, $now);
             }
@@ -664,19 +663,17 @@ final class Sync
         // sich Projektdatei oder Elementkatalog geaendert haben.
         $elementPruefung = null;
         try {
-            if (Chart::erlaubt($stufe)) {
-                if (isset($in['samples']) && is_array($in['samples'])) {
-                    ElementAnalyse::ausSamples($pdo, $cfg, $siteId, $in['samples'], $now);
-                }
-                if (microtime(true) - $pollStart < self::ELEMENTE_START_BIS) {
-                    ElementAnalyse::anstossen($pdo, $cfg, $siteId, $now);
-                }
-                // Mehrere Gateways: nur die Miniserver dieses Gateways - ein
-                // anderes verbraucht sonst ihre Zustellversuche.
-                $nurMs = count($store->geraete($siteId)) > 1
-                    ? array_keys($geraet['_rueck']) : null;
-                $elementPruefung = ElementAnalyse::fuerAgent($pdo, $cfg, $siteId, $now, ElementAnalyse::AGENT_MAX, $nurMs);
+            if (isset($in['samples']) && is_array($in['samples'])) {
+                ElementAnalyse::ausSamples($pdo, $cfg, $siteId, $in['samples'], $now);
             }
+            if (microtime(true) - $pollStart < self::ELEMENTE_START_BIS) {
+                ElementAnalyse::anstossen($pdo, $cfg, $siteId, $now);
+            }
+            // Mehrere Gateways: nur die Miniserver dieses Gateways - ein
+            // anderes verbraucht sonst ihre Zustellversuche.
+            $nurMs = count($store->geraete($siteId)) > 1
+                ? array_keys($geraet['_rueck']) : null;
+            $elementPruefung = ElementAnalyse::fuerAgent($pdo, $cfg, $siteId, $now, ElementAnalyse::AGENT_MAX, $nurMs);
         } catch (Throwable $e) {
             error_log('fm sync: Elementanalyse uebersprungen: ' . $e->getMessage());
             $elementPruefung = null;

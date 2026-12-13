@@ -116,7 +116,7 @@
         // Meldung ueber der Reiterleiste (FMMeldungOben, Layout::head()).
         var meldung = (window.FMMeldungOben ? window.FMMeldungOben(wurzel.querySelector('[data-cv="meldung"]') || document.querySelector('#fm-meldung-oben [data-cv="meldung"]')) : wurzel.querySelector('[data-cv="meldung"]'));
         var keineKarten = wurzel.querySelector('[data-cv="keine-karten"]');
-        var lizenz = wurzel.querySelector('[data-cv="lizenz"]');
+        var grenze = wurzel.querySelector('[data-cv="grenze"]');
         var mehrBox = wurzel.querySelector('[data-cv="mehr"]');
         var mehrAnzeige = wurzel.querySelector('[data-cv="anzeige"]');
         var mehrKnopf = wurzel.querySelector('[data-cv="mehr-laden"]');
@@ -148,7 +148,7 @@
 
         function fehlertext(code) {
             var karte = {
-                lizenz: 'fehler_lizenz', sitzung: 'fehler_sitzung', csrf: 'fehler_csrf', methode: 'fehler_methode',
+                sitzung: 'fehler_sitzung', csrf: 'fehler_csrf', methode: 'fehler_methode',
                 antwort: 'fehler_antwort', ungueltig: 'fehler_ungueltig', berechtigung: 'fehler_berechtigung',
                 unbekannt: 'fehler_unbekannt'
             };
@@ -248,18 +248,13 @@
         }
 
         // Aktivierte Werte des STANDORTS gegen die Grenze - jeder Wert ist
-        // ein Chart. Kommt nur mit dem ersten Block; max null = unbegrenzt.
-        function lizenzZeigen(d) {
-            if (!lizenz || typeof d.anzahl !== 'number') { return; }
-            var satz;
-            if (d.max === null || d.max === undefined) {
-                satz = fmt(t('lizenz_unbegrenzt'), d.anzahl);
-            } else {
-                satz = fmt(t('lizenz_begrenzt'), d.anzahl, d.max);
-                if (d.anzahl >= d.max) { satz += ' ' + t('lizenz_voll'); }
-            }
-            lizenz.textContent = satz;
-            lizenz.hidden = false;
+        // ein Chart. Kommt nur mit dem ersten Block.
+        function grenzeZeigen(d) {
+            if (!grenze || typeof d.anzahl !== 'number' || typeof d.max !== 'number') { return; }
+            var satz = fmt(t('grenze_belegt'), d.anzahl, d.max);
+            if (d.anzahl >= d.max) { satz += ' ' + t('grenze_voll'); }
+            grenze.textContent = satz;
+            grenze.hidden = false;
         }
 
         function blockLaden(offset) {
@@ -274,7 +269,7 @@
                 res.data.zeilen.forEach(function (z) { grid.appendChild(kartenBauen(z)); });
                 verlaufLaden(res.data.zeilen);
                 keineKarten.hidden = gesamt > 0;
-                lizenzZeigen(res.data);
+                grenzeZeigen(res.data);
                 if (alleLoeschenKnopf) { alleLoeschenKnopf.hidden = !res.data.hat_aktive_freigaben; }
                 var geladenAnzahl = offset + res.data.zeilen.length;
                 if (geladenAnzahl < gesamt) {

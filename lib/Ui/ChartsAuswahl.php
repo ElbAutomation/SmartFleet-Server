@@ -17,7 +17,7 @@ final class ChartsAuswahl
         'hilfe', 'hilfe_ohne_datum', 'suche', 'filter_raum', 'filter_kat', 'filter_typ', 'filter_visu',
         'filter_status', 'visu_ja', 'visu_nein', 'aktiv_ja', 'aktiv_nein', 'alle', 'spalte_raum',
         'spalte_aktiv', 'spalte_bezeichnung', 'spalte_beschreibung', 'spalte_kategorie', 'spalte_typ',
-        'spalte_ausgang', 'spalte_wert', 'zaehler', 'zaehler_unbegrenzt', 'zaehler_voll', 'speichern', 'abwaehlen', 'abwaehlen_hinweis',
+        'spalte_ausgang', 'spalte_wert', 'zaehler', 'zaehler_voll', 'speichern', 'abwaehlen', 'abwaehlen_hinweis',
         'aktualisieren', 'aktualisieren_titel', 'aktualisieren_ok', 'gespeichert',
         'nicht_mehr_da', 'gesperrt', 'kein_projekt', 'bauen_laeuft', 'projekt_parse', 'zuordnung', 'leer',
         'mehr_laden', 'anzeige', 'filter_enger', 'anfordern', 'anfordern_hinweis', 'wert_wartet',
@@ -30,7 +30,7 @@ final class ChartsAuswahl
         // fehler_antwort erzeugt kein Endpunkt: Es ist der Fall "gar keine
         // auswertbare Antwort" (Netzfehler oder HTML-Fehlerseite), den nur
         // das Skript sieht.
-        'fehler_lizenz', 'fehler_sitzung', 'fehler_csrf', 'fehler_methode', 'fehler_antwort',
+        'fehler_sitzung', 'fehler_csrf', 'fehler_methode', 'fehler_antwort',
         'fehler_ungueltig', 'fehler_gesperrt', 'grenzen_titel', 'grenze_max', 'grenze_detail', 'grenze_stunden',
         'grenze_vorgabe', 'grenze_speichern', 'grenzen_gespeichert', 'grenze_voll_hinweis', 'meldung_schliessen',
         'baustein_aufklappen', 'spalte_msno', 'filter_msno', 'msno_kurz',

@@ -43,7 +43,7 @@ require_once __DIR__ . '/ui/schema.php';
  * 'nicht_gefunden' (unbekanntes Token oder verwaiste Zeile), 'login_noetig'
  * (mit dem next-Redirect-Ziel), 'lizenz_fehlt'. Reine Funktion (kein
  * $_SERVER/header()), damit sie ohne HTTP-Kontext testbar ist - dasselbe
- * Muster wie chart_wert_lizenz_ok()/chart_wert_daten_lesen().
+ * Muster wie chart_wert_daten_lesen().
  *
  * $stufe/$matrixPfad/$signerPub32 sind reine Test-Einhaengepunkte mit
  * denselben Namen und derselben Bedeutung wie in FreigabeApi::entscheiden():
@@ -141,14 +141,6 @@ function share_entscheiden(
         $ok = FM\Ui\Layout::sessionOk($sessionChk) && FM\Rollen::darfAmStandort($wer, $zeile['site_id'], 'betrachter', $pdo);
         if (!$ok) {
             return array('status' => 'login_noetig', 'next' => 'share.php?t=' . $token);
-        }
-    }
-
-    if ($zeile['art'] === 'wert') {
-        $tier = $stufe !== null ? $stufe : FM\Lizenz::stufeDesPartners($pdo);
-        $pfad = $matrixPfad !== null ? $matrixPfad : FM\Lizenz::STANDARD_PFAD;
-        if (!chart_wert_lizenz_ok($tier, $pfad, $signerPub32)) {
-            return array('status' => 'lizenz_fehlt');
         }
     }
 
@@ -254,8 +246,7 @@ function share_daten_lesen(PDO $pdo, array $zeile, array $site, int $now, array 
 
     if ($zeile['art'] === 'wert') {
         list($blockUuid, $outName) = array_pad(explode('|', $zeile['ziel'], 2), 2, '');
-        $tier = FM\Lizenz::stufeDesPartners($pdo);
-        $daten = chart_wert_daten_lesen($pdo, $zeile['site_id'], (int)$zeile['msno'], $blockUuid, $outName, $now, $tier, $cfg);
+        $daten = chart_wert_daten_lesen($pdo, $zeile['site_id'], (int)$zeile['msno'], $blockUuid, $outName, $now, $cfg);
         if ($daten === null) {
             return null;
         }

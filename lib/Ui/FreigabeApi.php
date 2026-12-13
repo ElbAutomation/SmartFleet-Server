@@ -102,16 +102,6 @@ final class FreigabeApi
         }
         $ziel = ChartFreigabe::ziel($art, $zielA, $zielB);
 
-        // Lizenz nur fuer art='wert' (dieselbe Bedingung wie chart_wert_lizenz_ok()) -
-        // art='system' (Telemetrie) war nie lizenzgesperrt.
-        if ($art === 'wert') {
-            $tier = $stufe !== null ? $stufe : Lizenz::stufeDesPartners($pdo);
-            $pfad = $matrixPfad !== null ? $matrixPfad : Lizenz::STANDARD_PFAD;
-            if (!Chart::erlaubt($tier, $pfad, $signerPub32)) {
-                return $fehl('lizenz');
-            }
-        }
-
         if ($art === 'dash') {
             // Ein Dashboard haengt nicht an einem Geraet, es traegt seine
             // Geraete in den Kacheln - msno ist deshalb IMMER 0. Eine Zeile

@@ -310,12 +310,12 @@
     function ch(name) { return wurzel.querySelector('[data-ch="' + name + '"]'); }
 
     // Gezaehlt wird der ganze Standort (auswahl.anzahl() baut auf 'anzahl'
-    // der Antwort auf), daran haengt die Lizenzgrenze.
+    // der Antwort auf), daran haengt die Grenze.
     function zaehler() {
         var max = daten ? daten.max_werte : null;
         var n = auswahl.anzahl();
-        if (max === null || max === undefined) {
-            ui.zaehler.textContent = fmt(T.zaehler_unbegrenzt, n);
+        if (typeof max !== 'number') {
+            ui.zaehler.textContent = '';
             return;
         }
         ui.zaehler.textContent = fmt(T.zaehler, n, max) + (n >= max && T.zaehler_voll ? ' ' + T.zaehler_voll : '');
@@ -1237,13 +1237,13 @@
         if (wa) { wa.addEventListener('click', function () { werteAktualisieren(wa); }); }
     }
 
-    // ------------------------------------------------- Grenzen (Enterprise)
+    // ------------------------------------------------------------ Grenzen
     function grenzenBlock() {
         var box = el('div', 'fm-charts-grenzen');
         box.appendChild(el('h4', null, T.grenzen_titel));
         var felder = {};
         // Zwei verschiedene Dinge, und sie durften nicht verwechselt werden:
-        // "grenzen" sind die WIRKSAMEN Werte (Stufe, dann Inhaber, dann
+        // "grenzen" sind die WIRKSAMEN Werte (Vorgabe, dann Inhaber, dann
         // Standort), "standort_grenzen" ist allein die Ueberschreibung DIESES
         // Standorts - und nur die schreibt der Knopf. Stand im Feld der
         // wirksame Wert, machte ein Klick auf Speichern aus einer geerbten
@@ -1256,10 +1256,10 @@
             lb.appendChild(el('span', null, f[1] + ' '));
             var inp = el('input');
             inp.type = 'number';
-            inp.min = '0';
+            inp.min = '1';
             // Leer = keine eigene Grenze. Der Platzhalter zeigt, was dann gilt.
             inp.value = (eigen[f[0]] === null || eigen[f[0]] === undefined) ? '' : String(eigen[f[0]]);
-            inp.placeholder = (g[f[0]] === null || g[f[0]] === undefined) ? '0' : String(g[f[0]]);
+            inp.placeholder = (g[f[0]] === null || g[f[0]] === undefined) ? '' : String(g[f[0]]);
             felder[f[0]] = inp;
             lb.appendChild(inp);
             box.appendChild(lb);
@@ -1365,7 +1365,7 @@
             });
             box.appendChild(ul);
         }
-        if (daten.enterprise && istInhaber && !daten.gesperrt) { box.appendChild(grenzenBlock()); }
+        if (istInhaber && !daten.gesperrt) { box.appendChild(grenzenBlock()); }
     }
 
     function ersteLadung() {

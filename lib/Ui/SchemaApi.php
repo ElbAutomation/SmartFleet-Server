@@ -494,7 +494,7 @@ final class SchemaApi
         PDO $pdo, string $siteId, ?int $msno, string $tier, string $pfad, ?string $signer,
         string $eigeneId = ''
     ): array {
-        $chartsOk = Chart::erlaubt($tier, $pfad, $signer);
+        $chartsOk = true;
         $geraete  = array();
         foreach (DashboardDaten::geraete($pdo, $siteId) as $g) {
             $nr = (int)$g['msno'];
@@ -547,7 +547,7 @@ final class SchemaApi
         }
 
         return array(
-            'geraete' => $geraete, 'charts_lizenz' => $chartsOk,
+            'geraete' => $geraete,
             'schemata' => $schemata, 'dashboards' => $dashboards,
         );
     }

@@ -40,8 +40,7 @@ if (!defined('FM_CHARTS_VIEW_TESTMODUS')) {
 
     $erg = FM\Ui\ChartsViewApi::entscheiden(
         $pdo, $chk, $wer, $req['site'], $req['aktion'],
-        isset($req['daten']) ? $req['daten'] : array(), $now,
-        null, null, null, $cfg
+        isset($req['daten']) ? $req['daten'] : array(), $now, $cfg
     );
 
     $status = 200;
@@ -54,9 +53,6 @@ if (!defined('FM_CHARTS_VIEW_TESTMODUS')) {
             case 'berechtigung':
                 $status = 404;
                 $erg['code'] = 'unbekannt';
-                break;
-            case 'lizenz':
-                $status = 403;
                 break;
             default:
                 $status = 400;

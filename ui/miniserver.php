@@ -2122,7 +2122,7 @@ if (!defined('FM_UI_TESTMODUS')) {
             FM\Lizenz::hat($stufeSeite, 'tresor'),
             FM\Lizenz::hat($stufeSeite, 'dokumentation'),
             FM\Lizenz::hat($stufeSeite, 'projekt'),
-            FM\Chart::erlaubt($stufeSeite),
+            true,
             FM\Lizenz::hat($stufeSeite, 'alarme'),
             FM\Lizenz::hat($stufeSeite, 'projekt_eigene'),
             FM\Ui\ElementBanner::html($pdo, $cfg, $user, $csrf),

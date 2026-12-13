@@ -201,20 +201,11 @@ final class DashboardDaten
         return $out;
     }
 
-    /** Lizenz "charts", je Dashboard einmal - eine Ed25519-Verifikation. */
-    private static function chartsErlaubt(string $tier, ?string $pfad, ?string $signer, ?array &$cache): bool
+    /** Die wirksame Spanne der groben Stufe, je Dashboard einmal. */
+    private static function stundenTage(PDO $pdo, array $cfg, string $siteId, ?array &$cache): int
     {
-        return (bool)self::gemerkt($cache, 'charts_erlaubt', function () use ($tier, $pfad, $signer) {
-            return Chart::erlaubt($tier, $pfad !== null ? $pfad : Lizenz::STANDARD_PFAD, $signer);
-        });
-    }
-
-    /** Die wirksame Spanne der groben Stufe - eine zweite Verifikation. */
-    private static function stundenTage(
-        PDO $pdo, string $tier, array $cfg, string $siteId, ?array &$cache
-    ): int {
-        return (int)self::gemerkt($cache, 'stunden_tage', function () use ($pdo, $tier, $cfg, $siteId) {
-            return Chart::anzeigeTage(Chart::wirksam($pdo, $tier, $cfg, $siteId)['stunden_tage']);
+        return (int)self::gemerkt($cache, 'stunden_tage', function () use ($pdo, $cfg, $siteId) {
+            return Chart::wirksam($pdo, $cfg, $siteId)['stunden_tage'];
         });
     }
 
@@ -222,26 +213,11 @@ final class DashboardDaten
         PDO $pdo, array $k, string $siteId, int $now, string $tier, array $cfg,
         ?string $pfad = null, ?string $signer = null, ?array &$cache = null
     ): array {
-        // Die Kachelart 'wert' haengt an der Lizenz "charts" (Spec Abschnitt 5),
-        // dieselbe Bedingung wie chart_wert_lizenz_ok() in ui/chart.php.
-        //
-        // HIER ist die einzige Schranke, die wirkt. DashboardApi::quellen()
-        // blendet solche Kacheln nur im Auswahlfeld aus - das ist
-        // Bequemlichkeit, keine Sperre: 'kacheln_speichern' prueft "charts"
-        // nirgends, ein selbst gebauter POST legt die Kachel also an. Sie
-        // zeigt danach dauerhaft den Hinweis auf die fehlende Quelle. Und
-        // ohne diese Pruefung behielte, wer die Lizenz herabstuft, seine
-        // bereits abgelegten Chart-Kacheln weiter - in der Partner-UI wie auf
-        // der Freigabe-Seite.
-        //
         // 'fehlt' ist bewusst derselbe Status wie bei einer abgewaehlten
         // Quelle: die Kachel bleibt stehen und zeigt ihren vorhandenen
         // Hinweistext, das uebrige Dashboard erscheint unveraendert. Und
         // 'system', 'gauge' und 'zustand' laufen hier gar nicht durch - die
         // drei sind Telemetrie und waren nie lizenzgesperrt.
-        if (!self::chartsErlaubt($tier, $pfad, $signer, $cache)) {
-            return array('status' => 'fehlt');
-        }
         $teile = explode('|', (string)$k['ziel'], 2);
         if (count($teile) !== 2) {
             return array('status' => 'fehlt');
@@ -258,7 +234,7 @@ final class DashboardDaten
             // Der Wert ist in "Systemwerte" abgewaehlt worden.
             return array('status' => 'fehlt');
         }
-        $stundenTage = self::stundenTage($pdo, $tier, $cfg, $siteId, $cache);
+        $stundenTage = self::stundenTage($pdo, $cfg, $siteId, $cache);
         list($von, $bis, $step) = self::fenster($k, $now, $stundenTage);
         $punkte = Chart::historie($pdo, $siteId, (int)$k['msno'], (string)$row['skey'], $step, $von, $bis);
         // [Zeit in MILLISEKUNDEN, Wert] - genau die Form, die
@@ -301,7 +277,7 @@ final class DashboardDaten
             // Der LoxBerry kennt kein 'heap', ein Miniserver kein 'ram'.
             return array('status' => 'fehlt');
         }
-        $stundenTage = self::stundenTage($pdo, $tier, $cfg, $siteId, $cache);
+        $stundenTage = self::stundenTage($pdo, $cfg, $siteId, $cache);
         list($von, $bis, $step) = self::fenster($k, $now, $stundenTage);
         $reihen = Systemmetriken::reihenLesen(
             $pdo, $siteId, $msno, $katalog[$key]['reihen'], $step, $von, $bis, Systemmetriken::scopeNummer($pdo, $siteId, $msno)

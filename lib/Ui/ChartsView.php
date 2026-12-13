@@ -17,9 +17,9 @@ final class ChartsView
         'hilfe', 'keine_karten', 'zahnrad_titel', 'zahnrad_typ', 'zahnrad_typ_linie', 'zahnrad_typ_balken',
         'zahnrad_wert_modus', 'zahnrad_avg', 'zahnrad_max', 'zahnrad_speichern',
         'reihenfolge_knopf', 'reihenfolge_titel', 'reihenfolge_speichern', 'reihenfolge_griff', 'reihenfolge_position',
-        'mehr_laden', 'anzeige', 'vollansicht', 'fehler_lizenz', 'fehler_sitzung', 'fehler_csrf', 'fehler_methode',
+        'mehr_laden', 'anzeige', 'vollansicht', 'fehler_sitzung', 'fehler_csrf', 'fehler_methode',
         'fehler_antwort', 'fehler_ungueltig', 'fehler_berechtigung', 'fehler_unbekannt', 'gespeichert',
-        'lizenz_begrenzt', 'lizenz_voll', 'lizenz_unbegrenzt',
+        'grenze_belegt', 'grenze_voll',
     );
 
     public static function rendern(string $siteId, ?int $msno, string $csrf, bool $darfAendern): string
@@ -48,7 +48,7 @@ final class ChartsView
         // Belegte und freie Lizenzplaetze des Standorts (Nutzerwunsch
         // 2026-10-01, Vorbild Reiter Standorte). Den Satz setzt das Skript
         // aus 'anzahl' und 'max' der Kartenantwort.
-        $html .= '<p class="fm-form-help" data-cv="lizenz" hidden></p>' . "\n";
+        $html .= '<p class="fm-form-help" data-cv="grenze" hidden></p>' . "\n";
         $html .= '</div></div>' . "\n";
         if ($darfAendern) {
             // Reihenfolge: Nutzerwunsch - ganz rechts aussen, "Alle Freigaben

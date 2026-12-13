@@ -1,6 +1,6 @@
 <?php
 // Auswahl der Chart-Werte: duenne HTTP-Verkabelung um
-// FM\Ui\ChartsApi::entscheiden(). Die gesamte Rechte-, Lizenz- und
+// FM\Ui\ChartsApi::entscheiden(). Die gesamte Rechte- und
 // Audit-Logik steht dort; hier nur Sitzung laden, CSRF pruefen, JSON lesen,
 // Status zuordnen, JSON senden.
 //
@@ -43,8 +43,7 @@ if (!defined('FM_CHARTS_TESTMODUS')) {
 
     $erg = FM\Ui\ChartsApi::entscheiden(
         $pdo, $chk, $wer, $req['site'], $req['aktion'],
-        isset($req['daten']) ? $req['daten'] : array(), $now,
-        null, null, null, $cfg, FM\Lang::aktuell()
+        isset($req['daten']) ? $req['daten'] : array(), $now, $cfg, FM\Lang::aktuell()
     );
 
     // unbekannt und berechtigung sind nach aussen nicht zu unterscheiden (404).
@@ -58,9 +57,6 @@ if (!defined('FM_CHARTS_TESTMODUS')) {
             case 'berechtigung':
                 $status = 404;
                 $erg['code'] = 'unbekannt';
-                break;
-            case 'lizenz':
-                $status = 403;
                 break;
             case 'konflikt':
                 $status = 409;

@@ -283,31 +283,29 @@ final class ProjektAblage
         require_once __DIR__ . '/Chart.php';
         require_once __DIR__ . '/ChartKatalog.php';
         require_once __DIR__ . '/ElementAnalyse.php';
-        if (Chart::erlaubt(self::$stufe !== null ? self::$stufe : Lizenz::stufeDesPartners($pdo))) {
-            if (ChartKatalog::zustand($pdo, $cfg, $siteId, $msno) === 'bauen') {
-                $g = ChartKatalog::bauGedrosselt($pdo, $cfg, $siteId, $msno, $now);
-                if ($g === null) {
-                    // Dieselbe Reihenfolge wie Ui\ChartsApi: Riegel vor dem Bau.
-                    ChartKatalog::bauVermerken($pdo, $cfg, $siteId, $msno, 'abbruch', $now);
-                    $bau = ChartKatalog::bauen($pdo, $cfg, $siteId, $msno, $now);
-                    if ($bau['status'] !== 'laeuft') {
-                        ChartKatalog::bauVermerken($pdo, $cfg, $siteId, $msno, $bau['status'], $now);
-                    }
-                    try {
-                        ElementAnalyse::nachBau($pdo, $cfg, $siteId, $msno, $bau, $now);
-                    } catch (Throwable $e) {
-                        error_log('fm projekt: Elementanalyse nach dem Bau: ' . $e->getMessage());
-                    }
-                    return 'katalog';
+        if (ChartKatalog::zustand($pdo, $cfg, $siteId, $msno) === 'bauen') {
+            $g = ChartKatalog::bauGedrosselt($pdo, $cfg, $siteId, $msno, $now);
+            if ($g === null) {
+                // Dieselbe Reihenfolge wie Ui\ChartsApi: Riegel vor dem Bau.
+                ChartKatalog::bauVermerken($pdo, $cfg, $siteId, $msno, 'abbruch', $now);
+                $bau = ChartKatalog::bauen($pdo, $cfg, $siteId, $msno, $now);
+                if ($bau['status'] !== 'laeuft') {
+                    ChartKatalog::bauVermerken($pdo, $cfg, $siteId, $msno, $bau['status'], $now);
                 }
-                if ($g === 'abbruch') {
-                    return 'katalog_laeuft';
+                try {
+                    ElementAnalyse::nachBau($pdo, $cfg, $siteId, $msno, $bau, $now);
+                } catch (Throwable $e) {
+                    error_log('fm projekt: Elementanalyse nach dem Bau: ' . $e->getMessage());
                 }
-                // parse/zuordnung/leer: fuer diese Datei endgueltig.
+                return 'katalog';
             }
-            if (ElementAnalyse::pruefenAnstossen($pdo, $cfg, $siteId, $msno, $now) !== -1) {
-                return 'elemente';
+            if ($g === 'abbruch') {
+                return 'katalog_laeuft';
             }
+            // parse/zuordnung/leer: fuer diese Datei endgueltig.
+        }
+        if (ElementAnalyse::pruefenAnstossen($pdo, $cfg, $siteId, $msno, $now) !== -1) {
+            return 'elemente';
         }
         if (!self::vorschauAktuell($bs, $siteId, $msno, (string)$row['sha256'])) {
             self::vorschauBauen($bs, $siteId, $msno, (string)$row['sha256'], $l['pfad']);

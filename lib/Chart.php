@@ -2,8 +2,8 @@
 // Charts (Spec 2026-09-20-charts-phase1-design.md): vom Partner gewaehlte
 // Bausteinausgaenge. Diese Klasse haelt Grenzen, Katalog, Auswahl, Aufnahme,
 // Historie, Verdichtung und Aufbewahrung - bewusst getrennt von FM\Metrics:
-// dort sind Fristen global je Stufe fest verdrahtet, hier haengen sie an
-// Lizenz und Standort.
+// dort sind Fristen global fest verdrahtet, hier sind sie einstellbar
+// (config.php, Inhaber, Standort).
 declare(strict_types=1);
 
 namespace FM;
@@ -11,7 +11,6 @@ namespace FM;
 use PDO;
 
 require_once __DIR__ . '/Meta.php';
-require_once __DIR__ . '/Lizenz.php';
 require_once __DIR__ . '/ChartBlock.php';
 
 final class Chart
@@ -31,16 +30,11 @@ final class Chart
     const MAX_WERTE_OBERGRENZE = 100000;
 
     /**
-     * Vorgaben je Stufe; 0 = unbegrenzt (bei den Fristen: nie loeschen).
-     * Sie gelten, wenn die signierte Matrix keinen Block "limits" traegt.
-     * Enterprise: alles unbegrenzt, der Inhaber kann einschraenken.
+     * Vorgaben, wenn weder config.php noch Inhaber noch Standort etwas
+     * festlegen: Werte je Standort, Tage in 5-Minuten-Aufloesung, Tage als
+     * Stundenwerte.
      */
-    const STANDARD = array(
-        'free'       => array('max_werte' => 15, 'detail_tage' => 30, 'stunden_tage' => 365),
-        'silver'     => array('max_werte' => 15, 'detail_tage' => 30, 'stunden_tage' => 365),
-        'gold'       => array('max_werte' => 50, 'detail_tage' => 90, 'stunden_tage' => 1095),
-        'enterprise' => array('max_werte' => 0,  'detail_tage' => 0, 'stunden_tage' => 0),
-    );
+    const VORGABE = array('max_werte' => 50, 'detail_tage' => 90, 'stunden_tage' => 1095);
 
     /** Ist config.php[charts] gesetzt (auch als leeres array()), gewinnt es bedingungslos. */
     public static function locked(array $cfg): bool
@@ -58,40 +52,15 @@ final class Chart
             if (!in_array($k, self::FELDER, true) || !is_int($v)) {
                 return false;
             }
-            // 0 heisst bei allen Feldern "unbegrenzt"; bei den Fristen also:
-            // nie loeschen (prune() ueberspringt sie).
+            // Jede ganze Zahl ab 1. Ein alter Wert 0 ("unbegrenzt" aus der
+            // frueheren Enterprise-Stufe) ist damit ungueltig, und die
+            // naechste Ebene bzw. die Vorgabe greift.
             $max = ($k === 'max_werte') ? self::MAX_WERTE_OBERGRENZE : self::MAX_TAGE;
-            if ($v < 0 || $v > $max) {
+            if ($v < 1 || $v > $max) {
                 return false;
             }
         }
         return true;
-    }
-
-    /**
-     * Zeitraum in Tagen, den eine Ansicht der Stundenwerte zeigt. Eine
-     * unbegrenzte Frist (0) zeigt den groessten Zeitraum, den eine Frist
-     * ueberhaupt haben kann - aeltere Daten kann es nicht geben, solange der
-     * Server juenger ist als MAX_TAGE.
-     */
-    public static function anzeigeTage(int $tage): int
-    {
-        return $tage > 0 ? $tage : self::MAX_TAGE;
-    }
-
-    public static function erlaubt(string $tier, string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null): bool
-    {
-        return Lizenz::hat($tier, 'charts', $pfad, $signer);
-    }
-
-    public static function stufenGrenzen(string $tier, string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null): array
-    {
-        $basis = isset(self::STANDARD[$tier]) ? self::STANDARD[$tier] : self::STANDARD['silver'];
-        $m = Lizenz::grenzen($tier, 'charts', $pfad, $signer);
-        if ($m !== null && self::gueltig($m)) {
-            $basis = array_merge($basis, $m);
-        }
-        return $basis;
     }
 
     public static function inhaberGrenzen(PDO $pdo): array
@@ -136,45 +105,30 @@ final class Chart
 
     /**
      * Wirksame Grenzen eines Standorts. Rangfolge: config.php (gesperrt) vor
-     * Standort vor Inhaber vor Stufenvorgabe. config.php kann Fristen und
-     * Anzahl nur einschraenken; "unbegrenzt" (0) gibt es nur in Enterprise.
-     * Eine ungueltige config.php-Angabe ergibt die Stufenvorgabe fuer alles.
+     * Standort vor Inhaber vor VORGABE; fehlende Felder kommen von der
+     * naechsten Ebene. Ist config.php gesetzt, gilt es fuer jeden Standort,
+     * auch ueber der Vorgabe; eine ungueltige Angabe dort ergibt die Vorgabe
+     * fuer alles.
      *
-     * @return array max_werte (?int, null = unbegrenzt), detail_tage, stunden_tage, gesperrt
+     * @return array max_werte, detail_tage, stunden_tage (int), gesperrt (bool)
      */
-    public static function wirksam(
-        PDO $pdo, string $tier, array $cfg, string $siteId,
-        string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null
-    ): array {
-        $basis    = self::stufenGrenzen($tier, $pfad, $signer);
+    public static function wirksam(PDO $pdo, array $cfg, string $siteId): array
+    {
         $gesperrt = self::locked($cfg);
-        $w        = $basis;
-        if ($gesperrt) {
-            $c = $cfg[self::CONFIG_KEY];
-            if (self::gueltig($c)) {
-                foreach ($c as $k => $v) {
-                    if ($tier === 'enterprise') {
-                        $w[$k] = $v;
-                    } elseif ($v > 0) {
-                        // 0 aus config.php macht unterhalb Enterprise nichts
-                        // unbegrenzt; eine unbegrenzte Stufe (0) schraenkt
-                        // der Wert dagegen ein.
-                        $w[$k] = $basis[$k] > 0 ? min($basis[$k], $v) : $v;
-                    }
-                }
-            }
-        } elseif ($tier === 'enterprise') {
-            foreach (array(self::inhaberGrenzen($pdo), self::standortGrenzen($pdo, $siteId)) as $o) {
-                foreach ($o as $k => $v) {
-                    $w[$k] = $v;
-                }
+        $w        = self::VORGABE;
+        $ebenen   = $gesperrt
+            ? array(self::gueltig($cfg[self::CONFIG_KEY]) ? $cfg[self::CONFIG_KEY] : array())
+            : array(self::inhaberGrenzen($pdo), self::standortGrenzen($pdo, $siteId));
+        foreach ($ebenen as $o) {
+            foreach ($o as $k => $v) {
+                $w[$k] = $v;
             }
         }
         return array(
-            'max_werte'   => $w['max_werte'] > 0 ? (int)$w['max_werte'] : null,
-            'detail_tage' => (int)$w['detail_tage'],
+            'max_werte'    => (int)$w['max_werte'],
+            'detail_tage'  => (int)$w['detail_tage'],
             'stunden_tage' => (int)$w['stunden_tage'],
-            'gesperrt'    => $gesperrt,
+            'gesperrt'     => $gesperrt,
         );
     }
 
@@ -1298,19 +1252,14 @@ final class Chart
      * Loescht je Standort Detailwerte nach der Detailfrist und Stundenwerte
      * nach der Stundenfrist (wirksame Grenzen des Standorts).
      */
-    public static function prune(
-        PDO $pdo, int $now, float $deadline, array $cfg, string $tier,
-        string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null
-    ): array {
+    public static function prune(PDO $pdo, int $now, float $deadline, array $cfg): array
+    {
         $geloescht = 0;
         $sites = $pdo->query('SELECT DISTINCT site_id FROM fm_chart_data')->fetchAll();
         foreach ($sites as $s) {
             $site = (string)$s['site_id'];
-            $g = self::wirksam($pdo, $tier, $cfg, $site, $pfad, $signer);
+            $g = self::wirksam($pdo, $cfg, $site);
             foreach (array(self::STEP_DETAIL => $g['detail_tage'], self::STEP_STUNDE => $g['stunden_tage']) as $step => $tage) {
-                if ($tage <= 0) {
-                    continue;   // unbegrenzt: nichts loeschen
-                }
                 $grenze = $now - $tage * 86400;
                 $del = $pdo->prepare(
                     'DELETE FROM fm_chart_data WHERE site_id = ? AND step = ? AND bucket < ? LIMIT ' . self::PRUNE_BATCH
@@ -1336,13 +1285,8 @@ final class Chart
         return array('geloescht' => $geloescht, 'done' => true);
     }
 
-    public static function syncSchritt(
-        PDO $pdo, string $siteId, array $in, int $records, int $now, string $tier,
-        string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null
-    ): ?array {
-        if (!self::erlaubt($tier, $pfad, $signer)) {
-            return null;
-        }
+    public static function syncSchritt(PDO $pdo, string $siteId, array $in, int $records, int $now): array
+    {
         if ($records > 0 && isset($in['samples']) && is_array($in['samples'])) {
             self::ingest($pdo, $siteId, array_slice($in['samples'], 0, $records), $now);
         }
@@ -1350,18 +1294,16 @@ final class Chart
     }
 
     /** $ende: Gesamtfrist des Syncs (M10), kein Schritt laeuft darueber hinaus. */
-    public static function hintergrund(
-        PDO $pdo, int $now, array $cfg, string $tier,
-        string $pfad = Lizenz::STANDARD_PFAD, ?string $signer = null, ?float $ende = null
-    ): void {
-        if (!self::erlaubt($tier, $pfad, $signer) || !self::laufErlaubt($pdo, $now)) {
+    public static function hintergrund(PDO $pdo, int $now, array $cfg, ?float $ende = null): void
+    {
+        if (!self::laufErlaubt($pdo, $now)) {
             return;
         }
         $frist = function (float $budget) use ($ende): float {
             return $ende === null ? microtime(true) + $budget : min(microtime(true) + $budget, $ende);
         };
         self::rollup($pdo, $now, $frist(2.0));
-        self::prune($pdo, $now, $frist(1.0), $cfg, $tier, $pfad, $signer);
+        self::prune($pdo, $now, $frist(1.0), $cfg);
         // Abgeschlossene Tage packen (Stufe 4); bestehende Zeilen ziehen so
         // nach und nach um, aelteste zuerst.
         ChartBlock::archivieren($pdo, $now, $frist(1.0));
