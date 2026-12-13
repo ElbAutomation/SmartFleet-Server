@@ -2981,7 +2981,7 @@ tr:hover .fm-meldung-link {
   flex: 1 1 auto;
   min-width: 0;
   /* Die allgemeine 360px-Deckelung fuer Eingabefelder zuruecknehmen, wie es
-     .fm-textarea-breit beim Lizenzschluessel tut: eine share.php-Adresse mit
+     .fm-textarea-breit tut: eine share.php-Adresse mit
      48-stelligem Token ist lang, und der Zweck dieses Felds ist, sie lesen
      und markieren zu koennen. */
   max-width: none;

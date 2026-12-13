@@ -402,7 +402,7 @@ final class Chart
 
     /**
      * Ohne $msno die Auswahl des ganzen Standorts - das ist die Zahl, gegen
-     * die die Lizenzgrenze zaehlt. MIT $msno die eines einzelnen
+     * die die eingestellte Chart-Grenze zaehlt. MIT $msno die eines einzelnen
      * Miniservers, fuer die Rueckfrage "alle Werte DIESES Miniservers
      * abwaehlen": die kann der Browser nicht selbst zaehlen, er sieht immer
      * nur einen Ausschnitt der Liste.

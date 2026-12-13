@@ -466,11 +466,8 @@ final class Store
      * genau diesen Vorgang ("Ein verbrauchter Standort-Platz laesst sich
      * nicht zurueckgeben ... nur ein direkter Datenbankzugriff kann einen
      * Standort loeschen"). Ab jetzt gibt es diese Oberflaeche -
-     * Enroll::pruefeLizenz() zaehlt COUNT(*) FROM fm_site OHNE Ruecksicht auf
-     * state, ein geloeschter Standort gibt seinen Platz deshalb wirklich
-     * frei; ein nur DEAKTIVIERTER (setSiteState()) nicht - das ist Absicht,
-     * kein Versehen: Deaktivieren und Wiederaktivieren darf keine Standorte
-     * "erzeugen".
+     * ein geloeschter Standort verschwindet mit allem, was an ihm haengt;
+     * ein nur DEAKTIVIERTER (setSiteState()) bleibt vollstaendig erhalten.
      *
      * Was mitgeloescht wird: alles, was ohne den Standort keinen eigenen
      * Wert mehr hat - Nonces, Auftraege, Sollzustand/Konfiguration,

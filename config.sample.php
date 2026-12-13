@@ -23,10 +23,10 @@ return array(
     'partner_id' => 'partner:beispiel',
 
     // Die Kette dieses Servers: <srv-zertifikat>~<ca-zertifikat>
-    // Erzeugt mit: fm-pki srv-issue
+    // setup.php erzeugt sie zusammen mit den Seeds (FM\Setup::erzeugeSchluessel)
     'srv_chain' => '',
 
-    // Seeds als base64url, erzeugt mit: fm-pki export-seed --key <datei>
+    // Seeds als base64url, von setup.php erzeugt
     // srv_seed  signiert Antworten an die Agents
     // ca_seed   stellt Site-Zertifikate aus
     'srv_seed' => '',
