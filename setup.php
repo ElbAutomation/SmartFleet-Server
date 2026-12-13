@@ -9,15 +9,12 @@
  *
  *   1. config.php mit den Zugangsdaten der Datenbank
  *   2. das Datenbankschema (elf Migrationsdateien)
- *   3. ein Serverzertifikat, signiert mit der Partner-CA aus dem
- *      Bereitstellungscode (PM1-...). Wurzel und Partner-CA entstehen NICHT
- *      mehr hier - sie kommen fertig vom Partnerprogramm bzw. von
- *      "fm-pki ca-issue"/"ca-reissue" und sind gegen die eine echte,
- *      geteilte Projektwurzel signiert (Lizenzmodell, Task 7).
+ *   3. die Schluessel dieser Installation: eine selbst signierte CA und ein
+ *      von ihr signiertes Serverzertifikat (FM\Setup::erzeugeSchluessel)
  *   4. die Ablageverzeichnisse, jedes mit einer .htaccess davor
  *
- * Punkt 3 ist trotzdem ein Grund, warum es diese Seite gibt und keine
- * Anleitung: Der Serverschluessel muss auf DIESEM Server entstehen und darf
+ * Punkt 3 ist ein Grund, warum es diese Seite gibt und keine
+ * Anleitung: Die Schluessel muessen auf DIESEM Server entstehen und duerfen
  * ihn nie verlassen. Ein Paket mit vorgefertigtem Serverschluessel waere fuer
  * alle Installationen derselbe - und damit fuer keine sicher.
  *
@@ -244,10 +241,6 @@ function basis_url_vorschlag(): string
 // bekommt dadurch nur die Funktionsdefinitionen - dasselbe Muster wie
 // FM_SETTINGS_TESTMODUS in ui/settings.php. Ein "return" auf oberster Ebene
 // beendet eine eingebundene Datei, ohne den Rest auszufuehren.
-//
-// GEPRUEFT WERDEN SOLL VOR ALLEM FM\Setup::partnerCodeEntpacken(): Was dort
-// durchrutscht, landet ungeprueft in config.php und faellt erst Monate
-// spaeter beim ersten Kunden auf.
 if (defined('FM_SETUP_TESTMODUS')) {
     return;
 }
@@ -275,15 +268,7 @@ $e = array(
     'table_prefix' => post('table_prefix') !== '' ? FM\Setup::prefixNormalisieren(post('table_prefix')) : 'smartfleet_',
     'admin_mail'   => post('admin_mail'),
     'base_url'     => post('base_url') !== '' ? post('base_url') : basis_url_vorschlag(),
-    // lizenz_art steuert nur, welches der beiden Formularfelder das
-    // Formular ausgefuellt hat ('frei' oder 'partner') - persistiert wie
-    // jedes andere Feld, damit nach einem Fehlversuch nicht auf "partner"
-    // zurueckgesprungen wird.
-    'lizenz_art'   => post('lizenz_art') === 'frei' ? 'frei' : 'partner',
-    // Zwangsweise klein und ohne ungueltige Zeichen - auch ohne JavaScript
-    // steht nach dem Absenden die bereinigte Form im Feld.
-    'frei_kennung' => FM\Setup::kennungNormalisieren(post('frei_kennung')),
-    'frei_name'    => post('frei_name'),
+    'name'         => post('name'),
     // Installationsstatistik: beim ersten Aufruf vorausgewaehlt, danach wie
     // abgeschickt (Spec 2026-10-30-installationsstatistik).
     'statistik'    => $_SERVER['REQUEST_METHOD'] === 'POST' ? (post('statistik') === '1' ? '1' : '') : '1',
@@ -293,13 +278,12 @@ if (!$schonInstalliert && $bereit && $_SERVER['REQUEST_METHOD'] === 'POST') {
     // greifende Sperre nimmt der Server spaeter kein Backup und keine
     // Projektdatei an - deshalb gar nicht erst einrichten.
     if (post('sperre_ok') !== '1') {
-        $fehler = array_merge(FM\Setup::fehlerDerEingaben($e), FM\Setup::fehlerDerLizenz($e, post('partner_code')));
+        $fehler = FM\Setup::fehlerDerEingaben($e);
         array_unshift($fehler, FM\Lang::t('setup.ablauf.sperre_fehlt'));
     } else {
-        // Der Ablauf selbst (erst Datenbank, dann Lizenz, dann alles andere)
-        // steht in FM\Setup::einrichten() - geteilt mit lib/setup-cli.php.
-        $ergebnis = FM\Setup::einrichten($e, WURZEL, post('partner_code'),
-            array('FM\\Setup', 'freeLizenzAnfordern'));
+        // Der Ablauf selbst steht in FM\Setup::einrichten() - geteilt mit
+        // lib/setup-cli.php.
+        $ergebnis = FM\Setup::einrichten($e, WURZEL);
         $fehler     = $ergebnis['fehler'];
         $configText = $ergebnis['config_text'];
         $fertig     = is_file(CONFIG) && $configText === null;
@@ -361,9 +345,6 @@ input[type=text],input[type=password],input[type=email],textarea,select{
   width:100%;padding:9px 11px;border:1px solid var(--rahmen);border-radius:7px;
   font:15px ui-monospace,monospace;background:var(--flaeche);color:var(--text)}
 .hinweis{font-size:13.5px;color:var(--gedaempft);margin:5px 0 0}
-.fm-lizenzart-auswahl{display:flex;gap:22px;margin:0 0 4px}
-.fm-radio{display:inline-flex;align-items:center;gap:7px;font-weight:400;margin:0}
-.fm-radio input{width:auto}
 .fm-statistik-liste{margin:0 0 14px;padding-left:20px}
 .fm-statistik-liste li{margin:2px 0}
 .fm-check{display:flex;align-items:flex-start;gap:9px;margin:18px 0 0}
@@ -551,55 +532,9 @@ if ($icon !== false) {
     <div class="karte">
       <h2 style="margin-top:0"><?= h(FM\Lang::t('setup.kennung.titel')) ?></h2>
 
-      <label><?= h(FM\Lang::t('setup.kennung.lizenzart_label')) ?></label>
-      <p class="fm-lizenzart-auswahl">
-        <label class="fm-radio">
-          <input type="radio" name="lizenz_art" value="frei" id="fm-lizenzart-frei"
-                 <?= $e['lizenz_art'] === 'frei' ? 'checked' : '' ?>>
-          <?= h(FM\Lang::t('setup.kennung.frei_radio')) ?>
-        </label>
-        <label class="fm-radio">
-          <input type="radio" name="lizenz_art" value="partner" id="fm-lizenzart-partner"
-                 <?= $e['lizenz_art'] === 'partner' ? 'checked' : '' ?>>
-          <?= h(FM\Lang::t('setup.kennung.partner_radio')) ?>
-        </label>
-      </p>
-
-      <div id="fm-frei-feld"<?= $e['lizenz_art'] === 'frei' ? '' : ' hidden' ?>>
-        <label for="frei_kennung"><?= h(FM\Lang::t('setup.kennung.frei_kennung_label')) ?></label>
-        <input type="text" id="frei_kennung" name="frei_kennung" maxlength="61"
-               value="<?= h($e['frei_kennung']) ?>" placeholder="mustermann-elektro">
-        <p class="hinweis"><?= FM\Lang::t('setup.kennung.frei_kennung_hinweis1') ?></p>
-        <p class="hinweis"><?= h(FM\Lang::t('setup.kennung.frei_kennung_hinweis2')) ?></p>
-
-        <label for="frei_name"><?= h(FM\Lang::t('setup.kennung.frei_name_label')) ?></label>
-        <input type="text" id="frei_name" name="frei_name" value="<?= h($e['frei_name']) ?>">
-      </div>
-
-      <div id="fm-partner-feld"<?= $e['lizenz_art'] === 'frei' ? ' hidden' : '' ?>>
-        <label for="partner_code"><?= h(FM\Lang::t('setup.kennung.partner_code_label')) ?></label>
-        <!-- Der Wert bleibt nach einem Fehlversuch stehen, wie bei jedem
-             anderen Feld dieses Formulars: Ein mehrere hundert Zeichen langer
-             Code, den man nach einem Tippfehler im Datenbankfeld erneut
-             heraussuchen muss, ist die Stelle, an der jemand aufgibt. -->
-        <textarea id="partner_code" name="partner_code" rows="3"><?= h(post('partner_code')) ?></textarea>
-        <p class="hinweis"><?= FM\Lang::t('setup.kennung.partner_code_hinweis') ?></p>
-      </div>
-
-      <script>(function () {
-        var partner = document.getElementById('fm-lizenzart-partner');
-        var frei    = document.getElementById('fm-lizenzart-frei');
-        var partnerFeld = document.getElementById('fm-partner-feld');
-        var freiFeld     = document.getElementById('fm-frei-feld');
-        function aktualisieren() {
-          var istFrei = frei.checked;
-          partnerFeld.hidden = istFrei;
-          freiFeld.hidden = !istFrei;
-        }
-        partner.addEventListener('change', aktualisieren);
-        frei.addEventListener('change', aktualisieren);
-        aktualisieren();
-      })();</script>
+      <label for="name"><?= h(FM\Lang::t('setup.kennung.name_label')) ?></label>
+      <input type="text" id="name" name="name" maxlength="190" value="<?= h($e['name']) ?>">
+      <p class="hinweis"><?= h(FM\Lang::t('setup.kennung.name_hinweis')) ?></p>
 
       <label for="admin_mail"><?= h(FM\Lang::t('setup.kennung.admin_mail_label')) ?></label>
       <input type="email" id="admin_mail" name="admin_mail" value="<?= h($e['admin_mail']) ?>">
@@ -608,6 +543,7 @@ if ($icon !== false) {
       <label for="base_url"><?= h(FM\Lang::t('setup.kennung.base_url_label')) ?></label>
       <input type="text" id="base_url" name="base_url" value="<?= h($e['base_url']) ?>">
       <p class="hinweis"><?= FM\Lang::t('setup.kennung.base_url_hinweis') ?></p>
+      <p class="gedaempft"><?= h(FM\Lang::t('setup.kennung.schluessel_hinweis')) ?></p>
     </div>
 
     <div class="karte">
@@ -632,9 +568,7 @@ if ($icon !== false) {
 
   <script>(function () {
     // Pruefung VOR dem Absenden: Falsche Angaben gehen gar nicht erst an den
-    // Server - sonst legte ein Versuch mit falscher Kennung schon die
-    // Tabellen an (Forumsfund 2026-10-31). Dieselben Regeln wie
-    // FM\Setup::fehlerDerEingaben()/fehlerDerLizenz(), die auf dem Server
+    // Server. Dieselben Regeln wie FM\Setup::fehlerDerEingaben(), die auf dem Server
     // trotzdem gelten (ohne JavaScript, setup-cli). Die Meldung steht am
     // Feld, nicht oben auf der Seite.
     var form = document.getElementById('fm-setup-form');
@@ -645,26 +579,16 @@ if ($icon !== false) {
         'db_name'      => FM\Lang::t('setup.fehler.db_name'),
         'db_user'      => FM\Lang::t('setup.fehler.db_user'),
         'table_prefix' => FM\Lang::t('setup.fehler.table_prefix'),
-        'kennung_leer' => FM\Lang::t('setup.frei.kennung_fehlt'),
-        'kennung_form' => FM\Lang::t('setup.fehler.frei_kennung'),
-        'frei_name'    => FM\Lang::t('setup.frei.name_fehlt'),
-        'code_leer'    => FM\Lang::t('setup.fehler.partner_code'),
-        'code_form'    => FM\Lang::t('setup.ablauf.code_ungueltig'),
+        'name'         => FM\Lang::t('setup.fehler.name'),
         'admin_mail'   => FM\Lang::t('setup.fehler.admin_mail'),
         'base_url'     => FM\Lang::t('setup.fehler.base_url'),
     ), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
     function feld(id) { return document.getElementById(id); }
     function wert(id) { var f = feld(id); return f ? f.value.trim() : ''; }
-    function istFrei() { var r = feld('fm-lizenzart-frei'); return !!(r && r.checked); }
 
     // Zwangsweise Form, schon beim Tippen (dieselbe Regel wie
-    // FM\Setup::kennungNormalisieren()/prefixNormalisieren()).
+    // FM\Setup::prefixNormalisieren()).
     var normal = {
-      // Ein Trennzeichen am ENDE bleibt beim Tippen stehen (sonst liesse
-      // sich "a-b" nicht eingeben) und faellt beim Verlassen des Feldes weg.
-      frei_kennung: function (v) {
-        return v.toLowerCase().replace(/[^a-z0-9_.-]/g, '').replace(/([._-])[._-]+/g, '$1').replace(/^[_.-]+/, '');
-      },
       table_prefix: function (v) { return v.toLowerCase().replace(/[^a-z0-9_]/g, ''); }
     };
 
@@ -675,19 +599,7 @@ if ($icon !== false) {
       db_name: function () { return wert('db_name') === '' ? t.db_name : ''; },
       db_user: function () { return wert('db_user') === '' ? t.db_user : ''; },
       table_prefix: function () { return /^[a-z][a-z0-9_]{0,30}_$/.test(wert('table_prefix')) ? '' : t.table_prefix; },
-      frei_kennung: function () {
-        if (!istFrei()) { return ''; }
-        var v = wert('frei_kennung');
-        if (v === '') { return t.kennung_leer; }
-        return v.length >= 2 && v.length <= 61 && /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/.test(v) ? '' : t.kennung_form;
-      },
-      frei_name: function () { return istFrei() && wert('frei_name') === '' ? t.frei_name : ''; },
-      partner_code: function () {
-        if (istFrei()) { return ''; }
-        var v = wert('partner_code');
-        if (v === '') { return t.code_leer; }
-        return v.indexOf('PM1-') === 0 ? '' : t.code_form;
-      },
+      name: function () { return wert('name') === '' ? t.name : ''; },
       admin_mail: function () { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(wert('admin_mail')) ? '' : t.admin_mail; },
       base_url: function () { return /^https?:\/\//.test(wert('base_url')) ? '' : t.base_url; }
     };
@@ -720,20 +632,11 @@ if ($icon !== false) {
         if (f.getAttribute('aria-invalid') === 'true') { zeigen(id, regeln[id]()); }
       });
       f.addEventListener('blur', function () {
-        if (id === 'frei_kennung') { f.value = f.value.replace(/[_.-]+$/, ''); }
         if (f.value.trim() !== '') { zeigen(id, regeln[id]()); }
       });
     });
-    // Beim Wechsel der Lizenzart gelten die Pflichtfelder der anderen Art nicht mehr.
-    ['fm-lizenzart-frei', 'fm-lizenzart-partner'].forEach(function (id) {
-      var r = feld(id);
-      if (r) { r.addEventListener('change', function () { ['frei_kennung', 'frei_name', 'partner_code'].forEach(function (k) { zeigen(k, ''); }); }); }
-    });
-
     form.addEventListener('submit', function (ev) {
       var erstes = null;
-      var kf = feld('frei_kennung');
-      if (kf) { kf.value = kf.value.replace(/[_.-]+$/, ''); }
       Object.keys(regeln).forEach(function (id) {
         var text = regeln[id]();
         zeigen(id, text);

@@ -6,8 +6,7 @@
  * Die Funktionen standen vorher direkt in setup.php. Herausgeloest, damit der
  * zweite Einstieg ohne Browser denselben Ablauf in derselben Reihenfolge
  * durchlaeuft - zwei Kopien desselben Ablaufs liefen frueher oder spaeter
- * auseinander, und ausgerechnet die Reihenfolge (erst Datenbank, dann
- * Lizenz) ist die Stelle, an der ein Fehler eine Kennung kostet.
+ * auseinander.
  *
  * Die Pruefungen, die nur im Browser Sinn haben (HTTPS, Zugriffssperre per
  * Abruf von aussen), bleiben in setup.php.
@@ -26,215 +25,46 @@ final class Setup
     /** Name der Probedatei fuer die Pruefung der Zugriffssperre (siehe setup.php, sperrproben()). */
     const SPERRPROBE = 'sperrprobe.txt';
 
+    /** Zufaellige Kennung dieser Installation, Form "partner:" + 12 Hexziffern. */
+    public static function partnerId(): string
+    {
+        return 'partner:' . bin2hex(random_bytes(6));
+    }
+
     /**
-     * Zerlegt den Bereitstellungscode (PM1-...) und prueft ihn, so weit es OHNE
-     * die Wurzelschluessel geht.
+     * Erzeugt die Schluessel dieser Installation: eine selbst signierte CA
+     * (ueber ihr steht nichts) und das Serverzertifikat, signiert von dieser
+     * CA. Der Fingerabdruck des CA-Schluessels steht spaeter als "f" in jedem
+     * Bereitstellungscode.
      *
-     * WARUM HIER SO GRUENDLICH GEPRUEFT WIRD: Alles, was hier durchrutscht,
-     * landet ungeprueft in config.php - und faellt erst auf, wenn Monate spaeter
-     * der erste Kunde sich anzumelden versucht. Dann sieht es aus wie ein Fehler
-     * des Agents, ist aber ein Tippfehler beim Einrichten. Die Ersteinrichtung
-     * ist der einzige Moment, in dem sich das noch billig korrigieren laesst.
+     * Die CA laeuft Ende 2099 ab: Standortzertifikate erben ihr Ablaufdatum
+     * (Api\Enroll), und der Abgleich prueft kein Datum - ein frueheres Ende
+     * wuerde nur alle Standorte auf einmal ungueltig machen.
      *
-     * Was hier NICHT geprueft werden kann: ob das Intermediate tatsaechlich von
-     * einer der beiden Projektwurzeln signiert wurde. Roots.php traegt zwar die
-     * oeffentlichen Schluessel, aber eine Kettenpruefung hier waere ein zweiter,
-     * eigener Pfad neben Cert::verifyChain() - und ein Server, der sich selbst
-     * die Lizenz bescheinigt, ist ohnehin nicht das Angriffsmodell (Spec,
-     * Abschnitt 3: geprueft wird lokal, beim enroll).
-     *
-     * @return array|null null bei jedem Fehler - der Aufrufer meldet daraufhin
-     *   "Der Bereitstellungscode ist ungueltig oder unvollstaendig."
+     * @return array{ca_seed: string, ca_cert: string, srv_seed: string, srv_chain: string}
      */
-    public static function partnerCodeEntpacken(string $code): ?array
+    public static function erzeugeSchluessel(string $partnerId): array
     {
         require_once __DIR__ . '/B64.php';
         require_once __DIR__ . '/Ed.php';
         require_once __DIR__ . '/Cert.php';
 
-        $code = trim($code);
-        if (strpos($code, 'PM1-') !== 0) {
-            return null;
-        }
-        try {
-            $json = B64::decode(substr($code, 4));
-        } catch (\Throwable $e) {
-            return null;
-        }
-        $daten = json_decode($json, true);
-        if (!is_array($daten)) {
-            return null;
-        }
-        foreach (array('partner_id', 'ca_seed', 'ca_cert', 'name') as $f) {
-            if (!isset($daten[$f]) || !is_string($daten[$f]) || $daten[$f] === '') {
-                return null;
-            }
-        }
+        $nbf = time() - 3600;
 
-        // 1. Form der Kennung. Dieselbe Regel, die frueher im Feld "Kennung
-        //    dieses Partners" auf dieser Seite stand und jetzt im
-        //    Selbstbedienungs-Skript sitzt ([a-z0-9][a-z0-9_.-]{1,60}) - sonst
-        //    haetten Free-Kennungen und von Hand vergebene eine andere Form.
-        //    Die Laengengrenze kommt aus dem Schema: fm_partner.id ist
-        //    VARCHAR(190); laenger wuerde MySQL still abschneiden, und die
-        //    Kennung in config.php passte nicht mehr zu der in der Datenbank.
-        if (!preg_match('/\Apartner:[a-z0-9][a-z0-9_.-]{1,60}\z/', $daten['partner_id'])
-            || strlen($daten['partner_id']) > 190) {
-            return null;
-        }
-
-        // 2. Das Zertifikat muss ueberhaupt lesbar sein. Ein zerschnittener
-        //    Code faellt so HIER auf und nicht erst beim ersten echten
-        //    Enrollment (wo er als 'lizenz_unlesbar' herauskaeme).
-        try {
-            $caPayload = Cert::decode($daten['ca_cert']);
-        } catch (\Throwable $e) {
-            return null;
-        }
-
-        // 3. Seed und Zertifikat muessen zusammengehoeren.
-        //    Der Server signiert JEDES Standort-Zertifikat mit ca_seed und haengt
-        //    ca_cert als naechstes Glied an. Passen die beiden nicht zusammen,
-        //    entsteht eine Kette, deren Signatur gegen den im Zertifikat
-        //    genannten Schluessel nie aufgeht - jeder Standort scheitert an der
-        //    Kettenpruefung, und zwar erst draussen beim Kunden.
-        try {
-            $caSeed = B64::decode($daten['ca_seed']);
-            if (strlen($caSeed) !== 32) {
-                return null;
-            }
-            list($abgeleiteterPub, ) = Ed::seedKeypair($caSeed);
-            $imZertifikat = B64::decode(isset($caPayload['pub']) ? (string)$caPayload['pub'] : '');
-        } catch (\Throwable $e) {
-            return null;
-        }
-        // hash_equals statt !==: hier wird zwar kein Geheimnis verglichen, aber
-        // die Funktion ist da und kostet nichts.
-        if (!hash_equals($imZertifikat, $abgeleiteterPub)) {
-            return null;
-        }
-
-        // 4. Der Inhaber des Zertifikats muss die Kennung sein.
-        //    erzeuge_srv_zertifikat() setzt iss = partner_id, und jedes
-        //    Standort-Zertifikat ebenso. Steht im Zertifikat ein anderes sub,
-        //    bricht die Verkettung leaf.iss == ca.sub - die Kette waere
-        //    unverifizierbar, obwohl beide Teile fuer sich gueltig sind.
-        if (!isset($caPayload['sub']) || (string)$caPayload['sub'] !== $daten['partner_id']) {
-            return null;
-        }
-
-        return $daten;
-    }
-
-    // Der Free-Aussteller (tools/free-issuer/) laeuft auf der eigenen
-    // Infrastruktur, nicht auf diesem Server - ein fest verdrahteter Endpunkt
-    // desselben Produkts, kein Konfigurationswert. Antwortet auf Accept:
-    // application/json mit {"code":"PM1-..."} oder {"error":"..."}, statt der
-    // HTML-Seite fuer Menschen.
-    const FREE_LIZENZ_URL = 'https://www.smartfleetmanager.de/free_licence/index.php';
-
-    /**
-     * Fordert automatisch eine kostenlose Lizenz beim Free-Aussteller an, statt
-     * den Partner zu zwingen, die Seite selbst zu besuchen und den Code von Hand
-     * einzufuegen.
-     *
-     * ERSTER AUSGEHENDER HTTP-REQUEST DIESES PRODUKTS: Bisher war der Server rein
-     * eingehend (Agents und Browser rufen ihn auf) - dieser Aufruf ist bewusst
-     * die einzige Ausnahme. curl ist NICHT zwingend (Harte Regeln, CLAUDE.md);
-     * ohne curl UND ohne allow_url_fopen gibt es keinen Weg nach draussen, und
-     * die Fehlermeldung verweist auf den manuellen Ausweg (die gleiche Seite
-     * selbst aufrufen, den Code von Hand unter "Silver/Gold/Enterprise Lizenz" einfuegen)
-     * - der bereits vorhandene Bereitstellungscode-Pfad bleibt so der
-     * Fallback fuer jede Umgebung, in der der automatische Weg nicht funktioniert.
-     *
-     * @return array{0:string,1:string} [code, fehler] - genau eines ist leer.
-     */
-    public static function freeLizenzAnfordern(string $kennung, string $name): array
-    {
-        if ($kennung === '') {
-            return array('', Lang::t('setup.frei.kennung_fehlt'));
-        }
-        if ($name === '') {
-            return array('', Lang::t('setup.frei.name_fehlt'));
-        }
-
-        $body    = http_build_query(array('kennung' => $kennung, 'name' => $name));
-        $header  = "Accept: application/json\r\nContent-Type: application/x-www-form-urlencoded\r\n";
-        $antwort = null;
-
-        if (function_exists('curl_init')) {
-            $ch = curl_init(self::FREE_LIZENZ_URL);
-            curl_setopt_array($ch, array(
-                CURLOPT_POST           => true,
-                CURLOPT_POSTFIELDS     => $body,
-                CURLOPT_HTTPHEADER     => array('Accept: application/json', 'Content-Type: application/x-www-form-urlencoded'),
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT        => 15,
-                // Vorgabewerte, nicht abgeschaltet - dieselbe Haltung wie
-                // Mailer::smtpOptions() bei verify_peer.
-                CURLOPT_SSL_VERIFYPEER => true,
-                CURLOPT_SSL_VERIFYHOST => 2,
-            ));
-            $ergebnis = curl_exec($ch);
-            curl_close($ch);
-            $antwort = $ergebnis === false ? null : $ergebnis;
-        } elseif ((string)ini_get('allow_url_fopen') !== '') {
-            $kontext = stream_context_create(array('http' => array(
-                'method'        => 'POST',
-                'header'        => $header,
-                'content'       => $body,
-                'timeout'       => 15,
-                'ignore_errors' => true,
-            )));
-            $ergebnis = @file_get_contents(self::FREE_LIZENZ_URL, false, $kontext);
-            $antwort  = $ergebnis === false ? null : $ergebnis;
-        }
-
-        if ($antwort === null) {
-            // Reiner Text; setup.php macht die Adresse in der Fehlerliste zum Link.
-            return array('', Lang::t('setup.frei.keine_verbindung', self::FREE_LIZENZ_URL,
-                Lang::t('setup.kennung.partner_radio')));
-        }
-
-        $daten = json_decode($antwort, true);
-        if (!is_array($daten)) {
-            return array('', Lang::t('setup.frei.antwort_unlesbar'));
-        }
-        if (isset($daten['code']) && is_string($daten['code']) && strpos($daten['code'], 'PM1-') === 0) {
-            return array($daten['code'], '');
-        }
-        // Die Antwort des Ausstellers ("bereits vergeben") traegt keinen
-        // Feldbezug - ohne Vorsatz stand sie ganz oben auf der Seite, und
-        // niemand wusste, welche Kennung gemeint ist.
-        if (isset($daten['error']) && is_string($daten['error']) && $daten['error'] !== '') {
-            return array('', Lang::t('setup.frei.aussteller', $daten['error']));
-        }
-        return array('', Lang::t('setup.frei.kein_code'));
-    }
-
-    /**
-     * Erzeugt NUR noch das Serverzertifikat - Wurzel und Partner-CA kommen
-     * jetzt fertig aus dem Bereitstellungscode (Task 7 des Lizenzmodell-Plans).
-     * Vorher erzeugte diese Funktion eine komplett eigene PKI je Installation -
-     * das war der unabgesprochene Bruch mit der Spec, den dieser Umbau
-     * rueckgaengig macht.
-     */
-    public static function erzeugeSrvZertifikat(string $partnerId, string $caSeedB64, string $caCert): array
-    {
-        require_once __DIR__ . '/B64.php';
-        require_once __DIR__ . '/Ed.php';
-        require_once __DIR__ . '/Cert.php';
-
-        $jetzt = time();
-        $nbf   = $jetzt - 3600;
-        $exp   = $jetzt + (10 * 365 * 86400);
-
-        $caSeed = B64::decode($caSeedB64);
-        list(, $caSec) = Ed::seedKeypair($caSeed);
+        $caSeed = random_bytes(32);
+        list($caPub, $caSec) = Ed::seedKeypair($caSeed);
+        $caCert = Cert::encode(array(
+            'v'   => 1,
+            'typ' => 'ca',
+            'sub' => $partnerId,
+            'pub' => B64::encode($caPub),
+            'iss' => $partnerId,
+            'nbf' => $nbf,
+            'exp' => self::CA_ENDE,
+        ), $caSec);
 
         $srvSeed = random_bytes(32);
-        list($srvPub, $srvSec) = Ed::seedKeypair($srvSeed);
-
+        list($srvPub, ) = Ed::seedKeypair($srvSeed);
         $srvCert = Cert::encode(array(
             'v'   => 1,
             'typ' => 'srv',
@@ -242,16 +72,24 @@ final class Setup
             'pub' => B64::encode($srvPub),
             'iss' => $partnerId,
             'nbf' => $nbf,
-            'exp' => $exp,
+            'exp' => $nbf + (10 * 365 * 86400),
         ), $caSec);
 
         return array(
+            'ca_seed'   => B64::encode($caSeed),
+            'ca_cert'   => $caCert,
             'srv_seed'  => B64::encode($srvSeed),
             'srv_chain' => $srvCert . '~' . $caCert,
         );
     }
 
-    public static function configInhalt(array $e, array $partnerDaten, array $srv): string
+    /** 2099-12-31 23:59:59 UTC - Ablauf der CA, siehe erzeugeSchluessel(). */
+    const CA_ENDE = 4102444799;
+
+    /**
+     * Inhalt von config.php. $k sind die Schluessel aus erzeugeSchluessel().
+     */
+    public static function configInhalt(array $e, string $partnerId, array $k): string
     {
         $z = static function ($s) { return var_export((string) $s, true); };
 
@@ -277,11 +115,11 @@ final class Setup
             . "        'pass'         => " . $z($e['db_pass']) . ",\n"
             . "        'table_prefix' => " . $z($e['table_prefix']) . ",\n"
             . "    ),\n"
-            . "    'partner_id'  => " . $z($partnerDaten['partner_id']) . ",\n"
-            . "    'srv_chain'   => " . $z($srv['srv_chain']) . ",\n"
-            . "    'srv_seed'    => " . $z($srv['srv_seed']) . ",\n"
-            . "    'ca_seed'     => " . $z($partnerDaten['ca_seed']) . ",\n"
-            . "    'ca_cert'     => " . $z($partnerDaten['ca_cert']) . ",\n"
+            . "    'partner_id'  => " . $z($partnerId) . ",\n"
+            . "    'srv_chain'   => " . $z($k['srv_chain']) . ",\n"
+            . "    'srv_seed'    => " . $z($k['srv_seed']) . ",\n"
+            . "    'ca_seed'     => " . $z($k['ca_seed']) . ",\n"
+            . "    'ca_cert'     => " . $z($k['ca_cert']) . ",\n"
             . "    'admin_mail'  => " . $z($e['admin_mail']) . ",\n"
             . "    'base_url'    => " . $z($e['base_url']) . ",\n"
             . "    'data_dir'    => __DIR__ . '/fmdata',\n"
@@ -351,69 +189,10 @@ final class Setup
         return $dsn . ';dbname=' . $name . ';charset=utf8mb4';
     }
 
-    /**
-     * Muster der Kennung: Kleinbuchstaben und Ziffern, dazwischen je
-     * hoechstens EIN Trennzeichen (Punkt, Bindestrich, Unterstrich), vorn
-     * und hinten Buchstabe oder Ziffer; Laenge 2 bis 61 extra geprueft.
-     * Strenger als der Free-Aussteller (tools/free-issuer/index.php), der
-     * auch "a.__----b" annimmt - alles, was hier besteht, besteht dort.
-     */
-    const KENNUNG_MUSTER = '/\A[a-z0-9]+(?:[._-][a-z0-9]+)*\z/';
-    const KENNUNG_MIN = 2;
-    const KENNUNG_MAX = 61;
-
-    /**
-     * Kennung zwangsweise in die erlaubte Form: klein geschrieben, jedes
-     * andere Zeichen entfernt, vorn nur Buchstabe oder Ziffer.
-     *
-     * Vorher ging die Eingabe unveraendert an den Aussteller, und der
-     * Hinweis unter dem Feld sprach von "Buchstaben" - "Lightpicture" kam
-     * als Fehlermeldung des Ausstellers ganz oben auf der Seite zurueck,
-     * ohne Bezug zum Feld (Forumsfund 2026-10-31). Die Laenge begrenzt das
-     * Feld in setup.php (maxlength 61); hier wird sie NICHT gekappt - ohne
-     * Browser (setup-cli) bleibt zu lang ein Fehler statt einer Kennung,
-     * die niemand eingegeben hat.
-     */
-    public static function kennungNormalisieren(string $k): string
-    {
-        $k = strtolower(trim($k));
-        $k = (string)preg_replace('/[^a-z0-9_.-]/', '', $k);
-        // Eine Folge von Trennzeichen wird zu ihrem ersten: ".__---" -> "."
-        $k = (string)preg_replace('/([._-])[._-]+/', '$1', $k);
-        return trim($k, '_.-');
-    }
-
     /** Tabellen-Prefix: klein geschrieben, nur [a-z0-9_]. Der Unterstrich am Ende bleibt eine Pruefung. */
     public static function prefixNormalisieren(string $p): string
     {
         return (string)preg_replace('/[^a-z0-9_]/', '', strtolower(trim($p)));
-    }
-
-    /**
-     * Die Lizenzfelder - geprueft, BEVOR die Datenbank angefasst wird.
-     * Was sich ohne Netz feststellen laesst (leer, Form, Code entpackbar),
-     * soll nicht erst nach angelegten Tabellen auffallen.
-     */
-    public static function fehlerDerLizenz(array $e, string $partnerCode): array
-    {
-        $f = array();
-        if ((isset($e['lizenz_art']) ? $e['lizenz_art'] : '') === 'frei') {
-            $k = isset($e['frei_kennung']) ? (string)$e['frei_kennung'] : '';
-            if ($k === '') {
-                $f[] = Lang::t('setup.frei.kennung_fehlt');
-            } elseif (strlen($k) < self::KENNUNG_MIN || strlen($k) > self::KENNUNG_MAX
-                || !preg_match(self::KENNUNG_MUSTER, $k)) {
-                $f[] = Lang::t('setup.fehler.frei_kennung');
-            }
-            if (trim(isset($e['frei_name']) ? (string)$e['frei_name'] : '') === '') {
-                $f[] = Lang::t('setup.frei.name_fehlt');
-            }
-        } elseif (trim($partnerCode) === '') {
-            $f[] = Lang::t('setup.fehler.partner_code');
-        } elseif (self::partnerCodeEntpacken($partnerCode) === null) {
-            $f[] = Lang::t('setup.ablauf.code_ungueltig');
-        }
-        return $f;
     }
 
     public static function fehlerDerEingaben(array $e): array
@@ -444,50 +223,39 @@ final class Setup
         if ($e['base_url'] === '' || !preg_match('#\Ahttps?://#', $e['base_url'])) {
             $f[] = Lang::t('setup.fehler.base_url');
         }
+        if (trim(isset($e['name']) ? (string)$e['name'] : '') === '') {
+            $f[] = Lang::t('setup.fehler.name');
+        }
 
         return $f;
     }
 
     /**
-     * Der Einrichtungsablauf: Datenbank, Lizenz, Serverzertifikat, fmdata/,
-     * config.php, Partnerzeile.
+     * Der Einrichtungsablauf: Datenbank, Schluessel, fmdata/, config.php,
+     * Partnerzeile.
      *
-     * $e traegt die Felder aus fehlerDerEingaben() plus lizenz_art,
-     * frei_kennung, frei_name und optional mail (array, landet als 'mail'-Block
-     * in config.php). $freeLizenz($kennung, $name) liefert [code, fehler] wie
-     * freeLizenzAnfordern() - als Parameter, damit Tests und der LoxBerry-Weg
-     * nicht beim echten Aussteller Kennungen verbrauchen muessen.
+     * $e traegt die Felder aus fehlerDerEingaben() (darunter name, der Name
+     * der Installation) und optional mail (array, landet als 'mail'-Block in
+     * config.php) und statistik.
      *
      * @return array{fehler: string[], config_text: ?string} config_text ist
      *   gesetzt, wenn config.php nicht geschrieben werden konnte (Ausweg FTP:
      *   der Partner laedt den Inhalt selbst hoch).
      */
-    public static function einrichten(array $e, string $wurzel, string $partnerCode, callable $freeLizenz): array
+    public static function einrichten(array $e, string $wurzel): array
     {
         // Dieselbe Normalisierung wie in setup.php - hier noch einmal, weil
         // auch lib/setup-cli.php hierher kommt.
-        $e['frei_kennung'] = self::kennungNormalisieren(isset($e['frei_kennung']) ? (string)$e['frei_kennung'] : '');
         $e['table_prefix'] = self::prefixNormalisieren(isset($e['table_prefix']) ? (string)$e['table_prefix'] : '');
-        $fehler = array_merge(self::fehlerDerEingaben($e), self::fehlerDerLizenz($e, $partnerCode));
+        $e['name'] = trim(isset($e['name']) ? (string)$e['name'] : '');
+        $fehler = self::fehlerDerEingaben($e);
         $e['dsn'] = self::baueDsn($e['db_host'], $e['db_port'], $e['db_name']);
         if ($fehler) {
             return array('fehler' => $fehler, 'config_text' => null);
         }
 
-        // ERST DIE DATENBANK, DANN DIE LIZENZ, DANN ALLES ANDERE.
-        //
-        // War vorher andersherum: Bei der Free-Stufe verbraucht
-        // freeLizenzAnfordern() die Kennung beim Free-Aussteller SOFORT
-        // und UNWIDERRUFLICH (kennung_eintragen() traegt sie ein, bevor das
-        // Zertifikat ueberhaupt entsteht). Lief das vor dieser Pruefung,
-        // kostete ein falsches Datenbank-Passwort - der haeufigste
-        // Einrichtungsfehler - die Kennung, ohne dass irgendetwas damit
-        // eingerichtet wurde: Der naechste Versuch mit demselben Namen
-        // scheiterte an "Kennung bereits vergeben", obwohl die Einrichtung
-        // noch nie geglueckt war. Gefunden beim echten Ausprobieren
-        // (2026-09-02). Ein falsches Passwort ist ausserdem grundsaetzlich
-        // der Fehler, der auffallen soll, bevor irgendetwas Teures oder
-        // Nicht-Rueckgaengigmachbares passiert.
+        // Erst die Datenbank: ein falsches Passwort ist der haeufigste
+        // Einrichtungsfehler und soll auffallen, bevor etwas geschrieben wird.
         require_once __DIR__ . '/Db.php';
         $dbCfg = array(
             'dsn' => $e['dsn'], 'user' => $e['db_user'], 'pass' => $e['db_pass'],
@@ -509,34 +277,8 @@ final class Setup
                 'config_text' => null);
         }
 
-        // Die Lizenz kommt erst NACH der Datenbankpruefung - siehe oben. Ab
-        // hier ist die Kennung bei der Free-Stufe verbraucht; alles Weitere
-        // sind lokale, so gut wie nie scheiternde Schritte oder Schritte mit
-        // eingebautem Ausweg (config.php zum Selbst-Hochladen).
-        if ((isset($e['lizenz_art']) ? $e['lizenz_art'] : '') === 'frei') {
-            list($code, $freiFehler) = $freeLizenz(
-                isset($e['frei_kennung']) ? (string)$e['frei_kennung'] : '',
-                isset($e['frei_name']) ? (string)$e['frei_name'] : ''
-            );
-            if ($freiFehler !== '') {
-                return array('fehler' => array($freiFehler), 'config_text' => null);
-            }
-            $partnerDaten = self::partnerCodeEntpacken((string)$code);
-            if ($partnerDaten === null) {
-                // Sollte der Free-Aussteller nie liefern - waere ein Fehler
-                // DORT. Trotzdem geprueft, siehe partnerCodeEntpacken().
-                return array('fehler' => array(Lang::t('setup.ablauf.frei_fehlgeschlagen')), 'config_text' => null);
-            }
-        } else {
-            $partnerDaten = self::partnerCodeEntpacken($partnerCode);
-            if ($partnerDaten === null) {
-                return array('fehler' => array(Lang::t('setup.ablauf.code_ungueltig')), 'config_text' => null);
-            }
-        }
-
-        $srv = self::erzeugeSrvZertifikat(
-            $partnerDaten['partner_id'], $partnerDaten['ca_seed'], $partnerDaten['ca_cert']
-        );
+        $partnerId = self::partnerId();
+        $k = self::erzeugeSchluessel($partnerId);
 
         $fehler = array();
         if (!self::verzeichnisAnlegen($wurzel . '/fmdata')
@@ -544,7 +286,7 @@ final class Setup
             $fehler[] = Lang::t('setup.ablauf.fmdata_fehlgeschlagen');
         }
 
-        $configText = self::configInhalt($e, $partnerDaten, $srv);
+        $configText = self::configInhalt($e, $partnerId, $k);
         $config     = $wurzel . '/config.php';
 
         if (@file_put_contents($config, $configText) === false) {
@@ -567,10 +309,7 @@ final class Setup
             // Tabelle. Gefunden beim End-zu-Ende-Test auf der Testmaschine.
             Db::connect($dbCfg)
                 ->prepare('INSERT INTO fm_partner (id,name,ca_cert,srv_chain,created_at) VALUES (?,?,?,?,?)')
-                ->execute(array(
-                    $partnerDaten['partner_id'], $partnerDaten['name'],
-                    $partnerDaten['ca_cert'], $srv['srv_chain'], time(),
-                ));
+                ->execute(array($partnerId, $e['name'], $k['ca_cert'], $k['srv_chain'], time()));
         } catch (\Throwable $e2) {
             // Die Installation ist trotzdem funktionsfaehig - fm_partner ist
             // nur die Anzeige in den Einstellungen, kein Sicherheitsmerkmal.
