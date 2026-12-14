@@ -137,8 +137,7 @@ final class Lader
 
     /**
      * Fuer api/sync.php im Wartungsmodus: eine Scheibe des laufenden Updates.
-     * Erwartet, dass der Aufrufer B64, Ed, Config, Db, Version und ReleaseKey
-     * geladen hat.
+     * Erwartet, dass der Aufrufer B64, Ed, Config, Db und Version geladen hat.
      */
     public static function weiterInWartung(string $root, array $cfg, PDO $pdo, int $now): void
     {

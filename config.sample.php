@@ -100,13 +100,6 @@ return array(
     // update.loxone.com, kein Symbol, keine Meldung im Systemstatus.
     // 'loxone_firmware' => false,
 
-    // Nur Testinstallationen: weitere oeffentliche Schluessel (b64url), mit
-    // denen ein in der Fernwartung hochgeladenes Firmwarepaket (.sfw)
-    // signiert sein darf - etwa der Testschluessel eines Entwicklungs-Builds
-    // (Spec 2026-10-11-esp32-p4b-fernwartung, 16.3). Der Release-Schluessel
-    // gilt immer; massgeblich ist ohnehin die Pruefung im Gateway.
-    // 'gateway_testschluessel' => array('<b64url>'),
-
     // Empfaenger des Banners "Neue Bausteindaten" (Spec
     // 2026-09-21-elementdatei, Abschnitt 6): Hat die Anlage Bausteintypen
     // analysiert, die der ausgelieferte Katalog nicht kennt, kann ein

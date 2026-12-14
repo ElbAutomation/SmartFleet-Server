@@ -1,11 +1,12 @@
 <?php
-// Firmwarepaket (.sfw) fuer ein SmartFleet-Gateway, hochgeladen in der
+// Firmware-Datei (rohes Image .bin aus dem Release) fuer ein SmartFleet-Gateway, hochgeladen in der
 // Fernwartung (Spec 2026-10-11-esp32-p4b-fernwartung, 16.3).
 //
 // Der Tab laedt das Paket in Stuecken hoch (FernwartungApi: paket_start,
 // paket_stueck), das Gateway holt es ueber api/gwpaket.php ab und prueft es
-// selbst. Der Server prueft Kopf, Signatur, Groesse und SHA-256 nur, um
-// frueh abzulehnen - massgeblich ist die Pruefung im Geraet. Abgelegt unter
+// selbst. Der Server prueft Kennung, Chip, Version und Groesse nur, um
+// frueh abzulehnen - massgeblich ist die Pruefung im Geraet (Pruefsumme des
+// Images). Abgelegt unter
 // storage_dir/gwpaket/, gebunden an Standort und Gateway, hoechstens HALTEN
 // Sekunden; nach dem letzten abgeholten Stueck geloescht.
 declare(strict_types=1);
@@ -14,13 +15,13 @@ namespace FM;
 
 require_once __DIR__ . '/B64.php';
 require_once __DIR__ . '/Datei.php';
-require_once __DIR__ . '/ReleaseKey.php';
 require_once __DIR__ . '/GeraeteUpdate.php';
 
 final class GwPaket
 {
-    const KOPF_MAX = 4096;
-    const MAX = 6295552;            // OTA-Partition 6 MB + Kopf
+    const KOPF = 80;                // Image-Kopf, Segmentkopf, esp_app_desc_t bis zur Version
+    const CHIP_ESP32S3 = 9;
+    const MAX = 6291456;            // OTA-Partition 6 MB
     const STUECK_HOCH = 524288;     // vom Tab (Base64 passt in 768 KB Rumpf)
     const STUECK_AB = 32768;        // zum Geraet (Antwort bis 64 KB)
     const HALTEN = 7200;
@@ -120,8 +121,9 @@ final class GwPaket
     }
 
     /**
-     * Kopf "SFGW1", Umschlag mit genau einem Eintrag (Signatur mit einem der
-     * Schluessel), Groesse und SHA-256 des Images.
+     * Rohes ESP-Image: Kennung 0xE9, Chip ESP32-S3, esp_app_desc_t (Magic
+     * 0xABCD5432) mit lesbarer Version, hoechstens MAX Byte. Wie
+     * fm_gw_image_kopf() im Gateway.
      *
      * @return array ['ok'=>bool,'code'=>string,'v'=>string]
      */
@@ -130,74 +132,27 @@ final class GwPaket
         $nein = function (string $c): array {
             return array('ok' => false, 'code' => $c, 'v' => '');
         };
-        $f = fopen($datei, 'rb');
-        if ($f === false) {
+        clearstatcache(true, $datei);
+        $groesse = @filesize($datei);
+        $f = @fopen($datei, 'rb');
+        if ($f === false || $groesse === false) {
             return $nein('speicher');
         }
-        $kopf = (string)fread($f, self::KOPF_MAX);
-        $teile = explode("\n", $kopf, 3);
-        if (count($teile) < 3 || $teile[0] !== 'SFGW1') {
-            fclose($f);
-            return $nein('paket_form');
-        }
-        $k = strlen($teile[0]) + strlen($teile[1]) + 2;
-        UpdatePlaner::laden($cfg);
-        $liste = null;
-        foreach (self::schluessel($cfg) as $pub) {
-            $liste = GeraeteUpdate::liste($teile[1], $pub);
-            if ($liste !== null) {
-                break;
-            }
-        }
-        if ($liste === null) {
-            fclose($f);
-            return $nein('paket_signatur');
-        }
-        // stueck() hat die Groesse vor dem Anhaengen gelesen - nicht die alte nehmen
-        clearstatcache(true, $datei);
-        $groesse = (int)filesize($datei);
-        if (count($liste) !== 1 || $liste[0]['groesse'] !== $groesse - $k) {
-            fclose($f);
-            return $nein('paket_form');
-        }
-        fseek($f, $k);
-        $h = hash_init('sha256');
-        hash_update_stream($h, $f);
+        $k = (string)fread($f, self::KOPF);
         fclose($f);
-        if (!hash_equals($liste[0]['sha256'], hash_final($h))) {
+        if (strlen($k) < self::KOPF || $k[0] !== "\xE9" || $groesse > self::MAX) {
             return $nein('paket_form');
         }
-        return array('ok' => true, 'code' => '', 'v' => $liste[0]['v']);
-    }
-
-    /**
-     * Release-Schluessel, dazu fuer Testinstallationen die aus config.php
-     * (gateway_testschluessel, b64url, einzeln oder als Liste).
-     *
-     * @return string[] rohe 32-Byte-Schluessel
-     */
-    public static function schluessel(array $cfg): array
-    {
-        $aus = array();
-        $r = ReleaseKey::pub();
-        if ($r !== null) {
-            $aus[] = $r;
+        if (unpack('v', substr($k, 12, 2))[1] !== self::CHIP_ESP32S3) {
+            return $nein('paket_chip');
         }
-        $t = isset($cfg['gateway_testschluessel']) ? $cfg['gateway_testschluessel'] : array();
-        foreach (is_array($t) ? $t : array($t) as $b) {
-            if (!is_string($b) || $b === '') {
-                continue;
-            }
-            try {
-                $p = B64::decode($b);
-            } catch (\Throwable $e) {
-                continue;
-            }
-            if (strlen($p) === 32) {
-                $aus[] = $p;
-            }
+        $v = substr($k, 48, 32);
+        $ende = strpos($v, "\0");
+        $v = $ende === false ? '' : substr($v, 0, $ende);
+        if (unpack('V', substr($k, 32, 4))[1] !== 0xABCD5432 || $v === '' || preg_match('/^[\x21-\x7e]+$/', $v) !== 1) {
+            return $nein('paket_form');
         }
-        return $aus;
+        return array('ok' => true, 'code' => '', 'v' => $v);
     }
 
     private static function verzeichnis(array $cfg): ?string

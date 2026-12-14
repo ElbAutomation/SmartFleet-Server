@@ -1,7 +1,8 @@
 <?php
 // Updates der Geraete (Spec 2026-10-06-geraete-updates): Einstellung,
-// Sollzustand, Versionsliste der Gateway-Firmware. Der Server laedt KEIN
-// Image - er erlaubt, haelt zurueck oder stoesst an (Spec 1).
+// Sollzustand, neueste Gateway-Firmware aus den Releases des Gateway-Repos
+// auf GitHub (Open Source, Teil 4). Der Server laedt KEIN Image - er
+// erlaubt, haelt zurueck oder stoesst an (Spec 1).
 declare(strict_types=1);
 
 namespace FM;
@@ -10,58 +11,23 @@ use PDO;
 
 require_once __DIR__ . '/Meta.php';
 require_once __DIR__ . '/Version.php';
-require_once __DIR__ . '/ReleaseKey.php';
 require_once __DIR__ . '/UpdatePlaner.php';
 
-// Umschlag und Update\\* werden NIE direkt eingebunden (t_180): Waehrend eines
+// Update\\* wird NIE direkt eingebunden (t_180): Waehrend eines
 // Server-Updates muss dieselbe Fassung geladen sein wie im Ablauf - deshalb
 // ueber UpdatePlaner::laden($cfg), das Lader::laden() mit der Laufkopie ruft.
-// liste() ist rein und setzt voraus, dass der Aufrufer geladen hat.
 final class GeraeteUpdate
 {
-    const INDEX = 'https://smartfleetmanager.de/downloads/gateway/index.txt';
+    const REPO = 'ElbAutomation/SmartFleet-Gateway';
     const MAX_IMAGE = 6291456;   // OTA-Partition des Gateways: 6 MB seit P4a (zxcvbn im Image)
     /** Erstes der vier Fenster der Oberflaeche (0-6 Uhr Sommerzeit), wie bei den Server-Updates. */
     const VORGABE_FENSTER = '22:00-04:00';
 
-    public static function liste(string $text, ?string $pub32): ?array
+    /** Repo der Firmware aus config.php ('update' => ['gateway_repo' => 'besitzer/name']), sonst die Vorgabe. */
+    public static function repo(array $cfg): string
     {
-        if ($pub32 === null) {
-            return null;
-        }
-        $d = Umschlag::oeffnen($text, $pub32);
-        if ($d === null || !isset($d['versionen']) || !is_array($d['versionen'])) {
-            return null;
-        }
-        $out = array();
-        foreach ($d['versionen'] as $e) {
-            if (!is_array($e) || !isset($e['v'], $e['datum'], $e['chip'], $e['datei'], $e['groesse'], $e['sha256'])
-                || !is_string($e['v']) || !Version::gueltig($e['v'])
-                || !is_int($e['datum']) || $e['datum'] <= 0
-                || !in_array($e['chip'], array('esp32', 'esp32s3'), true)
-                || $e['datei'] !== 'smartfleet-gateway-' . $e['chip'] . '-' . $e['v'] . '.bin'
-                || !is_int($e['groesse']) || $e['groesse'] <= 0 || $e['groesse'] > self::MAX_IMAGE
-                || !is_string($e['sha256']) || preg_match('/^[0-9a-f]{64}$/', $e['sha256']) !== 1) {
-                return null;
-            }
-            $h = (isset($e['hinweis']) && is_array($e['hinweis'])) ? $e['hinweis'] : array();
-            $out[] = array('v' => $e['v'], 'datum' => $e['datum'], 'chip' => $e['chip'], 'datei' => $e['datei'],
-                'groesse' => $e['groesse'], 'sha256' => $e['sha256'],
-                'hinweis' => array('de' => isset($h['de']) && is_string($h['de']) ? $h['de'] : '',
-                                   'en' => isset($h['en']) && is_string($h['en']) ? $h['en'] : ''));
-        }
-        return $out;
-    }
-
-    public static function neueste(array $liste, string $chip): ?string
-    {
-        $best = null;
-        foreach ($liste as $e) {
-            if ($e['chip'] === $chip && ($best === null || Version::vergleiche($e['v'], $best) > 0)) {
-                $best = $e['v'];
-            }
-        }
-        return $best;
+        $r = (isset($cfg['update']['gateway_repo']) && is_string($cfg['update']['gateway_repo'])) ? $cfg['update']['gateway_repo'] : '';
+        return preg_match('#^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$#', $r) === 1 && strpos($r, '..') === false ? $r : self::REPO;
     }
 
     public static function einstellungen(PDO $pdo, array $cfg): array
@@ -119,24 +85,24 @@ final class GeraeteUpdate
         return array('auto' => $e['auto'], 'fenster_utc' => array($e['fenster']['von'], $e['fenster']['bis']));
     }
 
-    public static function indexAktualisieren(PDO $pdo, array $cfg, int $now, ?callable $holen = null, ?string $pub32 = null): ?array
+    /**
+     * Neueste Firmware-Version (Weiterleitung von releases/latest des
+     * Gateway-Repos), gemerkt in fm_meta. $kopf wie bei Update\\Github::neueste.
+     */
+    public static function indexAktualisieren(PDO $pdo, array $cfg, int $now, ?callable $kopf = null): ?string
     {
         if (isset($cfg['update']['pruefen']) && $cfg['update']['pruefen'] === false) {
             return null;
         }
         UpdatePlaner::laden($cfg);
         Meta::set($pdo, 'geraete_update_index_zeit', (string)$now);
-        $r = call_user_func($holen !== null ? $holen : array(Update\Quelle::class, 'holen'), self::INDEX, -1, -1, 65536);
-        if ($r['status'] !== 200) {
+        $v = Update\Github::neueste(self::repo($cfg), $kopf !== null ? $kopf : array(Update\Quelle::class, 'kopf'));
+        if ($v === null) {
+            error_log('fm geraete-update: neueste Firmware-Version nicht lesbar');
             return null;
         }
-        $liste = self::liste($r['body'], $pub32 !== null ? $pub32 : ReleaseKey::pub());
-        if ($liste === null) {
-            error_log('fm geraete-update: Versionsliste verworfen (Signatur oder Form)');
-            return null;
-        }
-        Meta::set($pdo, 'geraete_update_index', (string)json_encode($liste, JSON_UNESCAPED_SLASHES));
-        return $liste;
+        Meta::set($pdo, 'geraete_update_neueste', $v);
+        return $v;
     }
 
     public static function verfuegbarFuerSite(PDO $pdo, array $site): ?string
@@ -148,9 +114,7 @@ final class GeraeteUpdate
             $laufend = isset($site['agent_version']) ? (string)$site['agent_version'] : '';
         }
         if (isset($site['agent_typ']) && $site['agent_typ'] === 'esp32') {
-            $l = json_decode(Meta::get($pdo, 'geraete_update_index') ?? '[]', true);
-            $chip = isset($site['agent_chip']) ? (string)$site['agent_chip'] : '';
-            $neu = (is_array($l) && $chip !== '') ? self::neueste($l, $chip) : null;
+            $neu = Meta::get($pdo, 'geraete_update_neueste');
         } else {
             $neu = isset($site['update_verfuegbar']) && $site['update_verfuegbar'] !== null ? (string)$site['update_verfuegbar'] : null;
         }

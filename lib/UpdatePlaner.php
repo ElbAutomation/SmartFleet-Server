@@ -122,7 +122,7 @@ final class UpdatePlaner
                 self::metaSetzen($pdo, 'update_pruefung_termin', (string)random_int($tag + 86400, $tag + 2 * 86400 - 1));
                 self::indexAktualisieren($pdo, $cfg, $now, $kopf);
                 // Gateway-Firmware im selben Rhythmus (Spec 2026-10-06, 2.3)
-                GeraeteUpdate::indexAktualisieren($pdo, $cfg, $now, $holen);
+                GeraeteUpdate::indexAktualisieren($pdo, $cfg, $now, $kopf);
                 self::verfuegbarMelden($pdo, $cfg);
                 return;
             }

@@ -12,7 +12,7 @@ date_default_timezone_set('UTC');
 // dieser Scheibe, ist das Flag weg und der Poll laeuft normal weiter.
 require_once __DIR__ . '/../lib/Wartung.php';
 if (FM\Wartung::aktiv(time())) {
-    foreach (array('B64', 'Ed', 'Config', 'Db', 'Version', 'ReleaseKey') as $m) {
+    foreach (array('B64', 'Ed', 'Config', 'Db', 'Version') as $m) {
         require_once __DIR__ . '/../lib/' . $m . '.php';
     }
     require_once __DIR__ . '/../lib/Update/Lader.php';
