@@ -125,7 +125,7 @@
     }
   });
 
-  // Firmwarepaket zum Server (Spec 16.3): Stuecke von 512 KB, der Server prueft
+  // Firmware-Datei zum Server (Spec 16.3): Stuecke von 512 KB, der Server prueft
   // beim letzten Stueck; das Gateway holt es danach mit POST update {paket} ab.
   var PAKET_STUECK = 524288, PAKET_MAX = 6295552;
   function b64Blob(blob) {

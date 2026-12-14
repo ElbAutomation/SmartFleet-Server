@@ -18,7 +18,7 @@ date_default_timezone_set('UTC');
 // ACHTUNG: kein Autoloader - jede hier benutzte Klasse wird explizit
 // geladen (siehe login.php: in Subsystem 3 sind an dieser Stelle schon
 // zwei Fatal Errors entstanden).
-foreach (array('Config', 'Db', 'Auth', 'Session', 'Totp', 'Mailer', 'MailConfig', 'SecurityConfig', 'Audit', 'Store', 'B64', 'Cert', 'Notzugang', 'Rollen', 'BackupStore', 'Chart', 'ChartKatalog', 'Version', 'ReleaseKey', 'UpdatePlaner', 'Geraet', 'Nummern', 'Ed', 'Vault') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'Totp', 'Mailer', 'MailConfig', 'SecurityConfig', 'Audit', 'Store', 'B64', 'Cert', 'Notzugang', 'Rollen', 'BackupStore', 'Chart', 'ChartKatalog', 'Version', 'UpdatePlaner', 'Geraet', 'Nummern', 'Ed', 'Vault') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/UpdatesReiter.php';

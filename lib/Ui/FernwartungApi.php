@@ -76,7 +76,7 @@ final class FernwartungApi
                 $auditDetail = isset($wp['pfad']) && is_string($wp['pfad']) ? mb_substr($wp['pfad'], 0, 40, 'UTF-8') : '';
             }
         } elseif ($aktion === 'paket_start' || $aktion === 'paket_stueck') {
-            // Firmwarepaket fuer das Gateway (Spec 16.3); der Start kommt in die Spur
+            // Firmware-Datei fuer das Gateway (Spec 16.3); der Start kommt in die Spur
             if (!$gateway) {
                 return $nein('ungueltig');
             }

@@ -708,8 +708,8 @@ final class Sync
         }
         $desired['selftest'] = array('url' => $selftestUrl);
         // Updates der Geraete (Spec 2026-10-06, 2.2): Erlaubnis und Fenster in UTC.
-        // Die Versionsliste der Gateway-Firmware holt UpdatePlaner::imPoll() im
-        // selben Rhythmus wie die Server-Liste; der Server laedt kein Image.
+        // Die neueste Gateway-Firmware fragt UpdatePlaner::imPoll() im selben
+        // Rhythmus wie die neueste Server-Version ab; der Server laedt kein Image.
         $desired['update'] = GeraeteUpdate::desiredBlock($pdo, $cfg);
 
         // 'records' ist die Zahl der VOLLSTAENDIG verarbeiteten Datensaetze -

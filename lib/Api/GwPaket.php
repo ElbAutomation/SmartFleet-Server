@@ -1,5 +1,5 @@
 <?php
-// POST /api/gwpaket.php - Stueck eines Firmwarepakets fuer ein
+// POST /api/gwpaket.php - Stueck einer Firmware-Datei fuer ein
 // SmartFleet-Gateway (Spec 2026-10-11-esp32-p4b-fernwartung, 16.3).
 //
 // Pruefung wie api/rpc.php (Absender, Zeitfenster, Nonce, Signatur, erst
