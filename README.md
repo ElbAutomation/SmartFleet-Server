@@ -5,8 +5,11 @@ Systemintegrator auf gewöhnlichem Webhosting — eine Domain, eine leere
 MySQL-Datenbank, FTP-Zugang. Mehr ist nicht nötig: kein Shell-Zugriff, kein
 Cron, kein Composer.
 
-Der zugehörige Client ist ein LoxBerry-Plugin und liegt in einem eigenen
-Repository.
+Vor Ort verbindet ein Gateway den Miniserver mit dem Server: das
+[SmartFleet Gateway](https://github.com/ElbAutomation/SmartFleet-Gateway)
+(ESP32-S3 auf einer Trägerplatine für die Hutschiene) oder das
+[LoxBerry-Plugin](https://github.com/ElbAutomation/LoxBerry-Plugin-SmartFleet-Gateway).
+Beide liegen in eigenen Repositorys.
 
 ## Installation
 
@@ -46,6 +49,31 @@ soll ihn nur einmal gehen.
 |---|---|
 | `setup.php` löschen | Sie verweigert ab dann zwar den Dienst, aber weg ist besser als wirkungslos |
 | `config.php` sichern | Darin stehen die privaten Schlüssel. Sie sind **ersatzlos**: Geht die Datei verloren, müssen alle Standorte neu gekoppelt werden |
+
+## Updates
+
+Der Server aktualisiert sich aus den Releases dieses Repositorys. Im Reiter
+„Updates" der Einstellungen zeigt er die neueste Version; „Jetzt
+aktualisieren" lädt das Quellarchiv, spielt die Dateien ein und zieht die
+Datenbank nach. Ohne Internetverbindung lässt sich das Quellarchiv ebenso
+per FTP hochladen; die Datenbank folgt beim nächsten Öffnen der
+Einstellungen. Dateien, die eine neue Version nicht mehr enthält, werden
+gemeldet, aber nie gelöscht.
+
+Die Gateways holen ihre Firmware selbst aus den Releases von
+SmartFleet-Gateway; der Server zeigt, welche Version neu ist, und plant das
+Update im Zeitfenster des Standorts.
+
+## Support
+
+In jeder Installation steht das Konto `RemoteSupport@smartfleetmanager.de`.
+Damit bietet das Projekt Hilfe bei Fehlern an. Das Konto ist ausgeschaltet
+und hat kein bekanntes Passwort. Wer Hilfe möchte, schaltet es in der
+Benutzerverwaltung ein, erhält dabei ein neues Zufallspasswort und gibt es
+an das Projekt weiter. Ist die Bestätigung per E-Mail unter „Sicherheit"
+erlaubt, verlangt die Anmeldung dieses Kontos sie immer. Ausschalten
+verwirft das Passwort. Löschen lässt sich das Konto nicht; wer es nicht
+braucht, lässt es aus. Einen Anspruch auf Hilfe gibt es nicht.
 
 ## Voraussetzungen
 
