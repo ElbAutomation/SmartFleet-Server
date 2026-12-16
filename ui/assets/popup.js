@@ -136,9 +136,19 @@
     return t === '' || t === 'text/javascript' || t === 'application/javascript';
   }
 
+  // Schliesst ein Klick das Popup? art: 'kreuz' (Kreuz, Abbrechen) oder
+  // 'hintergrund'; hat(attr) fragt ein Attribut des Overlays ab.
+  // data-modal-gesperrt (Update-Lauf): nur der eigene Knopf.
+  // data-modal-nur-kreuz (Masterpasswort beim neuen Standort): ein
+  // versehentlicher Klick neben das Popup verwirft die Eingaben nicht.
+  function schliesstPerKlick(art, hat) {
+    if (hat('data-modal-gesperrt')) { return false; }
+    return art === 'kreuz' || !hat('data-modal-nur-kreuz');
+  }
+
   var api = { bedingung: bedingung, nameStimmt: nameStimmt, folgenTexte: folgenTexte, nameEinsetzen: nameEinsetzen, meldung: meldung,
     zufallsPasswort: zufallsPasswort, PASSWORT_ZEICHEN: PASSWORT_ZEICHEN,
-    perFetch: perFetch, gleicheSeite: gleicheSeite, ausfuehrbar: ausfuehrbar };
+    perFetch: perFetch, gleicheSeite: gleicheSeite, ausfuehrbar: ausfuehrbar, schliesstPerKlick: schliesstPerKlick };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; }
   if (typeof document === 'undefined') { return; }
 
@@ -252,9 +262,10 @@
   // beim Schliessen neu (fm.js) und bleibt deshalb aussen vor.
   document.addEventListener('click', function (ev) {
     var o = ev.target.closest ? ev.target.closest('.fm-modal-overlay') : null;
-    // Gesperrte Popups (Update-Lauf) schliesst nur ihr eigener Knopf.
-    if (!o || o.id === 'fm-eigenes-konto-modal' || o.hasAttribute('data-modal-gesperrt') || !o.querySelector('.fm-modal-karte.fm-pop')) { return; }
-    if (ev.target === o || (ev.target.closest('[data-modal-schliessen]') && o.contains(ev.target))) {
+    if (!o || o.id === 'fm-eigenes-konto-modal' || !o.querySelector('.fm-modal-karte.fm-pop')) { return; }
+    var art = ev.target === o ? 'hintergrund'
+      : (ev.target.closest('[data-modal-schliessen]') && o.contains(ev.target) ? 'kreuz' : '');
+    if (art && schliesstPerKlick(art, function (a) { return o.hasAttribute(a); })) {
       o.hidden = true;
     }
   });

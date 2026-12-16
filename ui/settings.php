@@ -2387,10 +2387,12 @@ function settings_code_neu_popup(string $csrf, ?array $fehler, array $standorte 
     $fuss = FM\Ui\Popup::fuss('<button type="submit" form="fm-code-neu-form" class="fm-btn" data-pop-absenden data-np-knopf>'
         . $t('erzeugen_knopf') . '</button>'
         . ($mitTresor ? '<button type="submit" form="fm-code-neu-form" class="fm-btn" data-np-fertig hidden disabled>' . $t('weiter_knopf') . '</button>' : ''));
-    $overlay = '';
+    // Nur das Kreuz schliesst (Nutzerwunsch 2026-12-16): ein Klick neben
+    // das Popup oder Escape verwarf sonst das halb eingegebene Masterpasswort.
+    $overlay = ' data-modal-nur-kreuz';
     if ($mitTresor) {
         $namenJson = json_encode(array_values(array_map('strval', $alleNamen)), JSON_UNESCAPED_UNICODE);
-        $overlay = ' data-np-namen="' . $esc($namenJson === false ? '[]' : $namenJson) . '" data-csrf="' . $esc($csrf) . '"';
+        $overlay .= ' data-np-namen="' . $esc($namenJson === false ? '[]' : $namenJson) . '" data-csrf="' . $esc($csrf) . '"';
         foreach (array('erzeugen' => 'einstellungen.standort.erzeugen_knopf', 'weiter' => 'einstellungen.standort.weiter_knopf',
                        'ok' => 'einstellungen.vault_wh_ok_standort', 'arbeitet' => 'einstellungen.vault_arbeitet',
                        'fehler' => 'einstellungen.banner.tresor_ungueltig',

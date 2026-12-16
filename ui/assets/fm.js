@@ -3015,9 +3015,9 @@
             // Popup eine eigene ID hier einzutragen. schliesseModal()
             // verweigert von selbst, wenn ein Zwei-Faktor-Schritt aktiv ist.
             // Ausnahme: data-modal-gesperrt (Update-Lauf) schliesst nur der
-            // eigene OK-Knopf.
+            // eigene OK-Knopf, data-modal-nur-kreuz nur das Kreuz.
             Array.prototype.forEach.call(document.querySelectorAll('.fm-modal-overlay'), function (modal) {
-                if (modal.hasAttribute('data-modal-gesperrt')) {
+                if (modal.hasAttribute('data-modal-gesperrt') || modal.hasAttribute('data-modal-nur-kreuz')) {
                     return;
                 }
                 if (!modal.hasAttribute('hidden')) {
