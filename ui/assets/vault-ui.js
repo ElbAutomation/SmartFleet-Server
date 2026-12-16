@@ -509,6 +509,7 @@
         ev.preventDefault();
         if (!pf('name').value || !tresor) { return; }
         senden.disabled = true;
+        if (window.FMSpeichern) { window.FMSpeichern.laeuft(senden); }
         var klar = JSON.stringify({ typ: 'manuell', name: pf('name').value, user: pf('user').value,
                                     pass: pf('pass').value, note: pf('note').value });
         FMVault.versiegeln(tresor.enc_pub, klar).then(function (cipher) {
@@ -519,7 +520,10 @@
           return laden();
         }).catch(function (err) {
           popupMeldung(popupHinzu, fehlerText(err), true);
-        }).then(function () { senden.disabled = false; });
+        }).then(function () {
+          senden.disabled = false;
+          if (window.FMSpeichern) { window.FMSpeichern.zuruecksetzen(senden); }
+        });
       });
     }
     if (popupLoeschen) {

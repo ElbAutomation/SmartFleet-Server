@@ -774,9 +774,10 @@
                 empfaenger: st.empfaenger
             };
             if (st.id !== null) { daten.id = st.id; }
-            el.speichern.disabled = true;
+            rueckmeldung('laeuft', el.speichern);
             ruf('speichern', daten).then(function (res) {
-                el.speichern.disabled = false;
+                // Im Popup steht die Meldung oben: der Button wird nur wieder frei.
+                rueckmeldung('zuruecksetzen', el.speichern);
                 if (!res || !res.ok) {
                     var code = res && res.code ? res.code : 'antwort';
                     if (codeBereich[code]) { bereichZeigen(codeBereich[code]); }
@@ -813,6 +814,11 @@
         beobachter.observe(panel, { attributes: true, attributeFilter: ['class'] });
     }
 
+    // Rueckmeldung am Speichern-Button (speichern.js), wenn geladen.
+    function rueckmeldung(art, knopf, satz) {
+        if (global.FMSpeichern) { global.FMSpeichern[art](knopf, satz); }
+    }
+
     /** Block "Alarmmanagement" in den Standort-Einstellungen. */
     function initVorgaben(box) {
         if (box.getAttribute('data-gestartet') === '1') { return; }
@@ -828,12 +834,16 @@
                 erinnern_s: parseInt(box.querySelector('#fm-al-vg-erinnern').value, 10),
                 ruhe_s: parseInt(box.querySelector('#fm-al-vg-ruhe').value, 10)
             };
+            rueckmeldung('laeuft', knopf);
             api(box.getAttribute('data-csrf'), box.getAttribute('data-site'), 'vorgaben_speichern', daten).then(function (res) {
                 if (!res || !res.ok) {
-                    bannerSetzen(meldung, fehlerText(T, res && res.code ? res.code : 'antwort'), true, T);
+                    var fehler = fehlerText(T, res && res.code ? res.code : 'antwort');
+                    bannerSetzen(meldung, fehler, true, T);
+                    rueckmeldung('fehler', knopf, fehler);
                     return;
                 }
                 bannerSetzen(meldung, T.vorgaben_gespeichert, false, T);
+                rueckmeldung('ok', knopf, T.vorgaben_gespeichert);
             });
         });
     }

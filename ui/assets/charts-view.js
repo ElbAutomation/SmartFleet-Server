@@ -347,10 +347,12 @@
                 } else if (konfigEinheit && konfigEinheit.value.trim() !== '') {
                     einheit = konfigEinheit.value.trim();
                 }
+                if (window.FMSpeichern) { window.FMSpeichern.laeuft(konfigSpeichernKnopf); }
                 api('konfig_speichern', {
                     msno: konfigAktuell.msno, b: konfigAktuell.block_uuid, o: konfigAktuell.out_name,
                     typ: konfigTyp.value, wert_modus: konfigWertModus.value, einheit: einheit
                 }).then(function (res) {
+                    if (window.FMSpeichern) { window.FMSpeichern.zuruecksetzen(konfigSpeichernKnopf); }
                     if (!res.ok) {
                         window.FMPopup.meldung(konfigFehler, fehlertext(res.code));
                         return;
@@ -361,7 +363,10 @@
                     konfigAktuell.einheit_wirksam = (einheit !== null) ? einheit : (konfigAktuell.einheit_auto || '');
                     verlaufLaden([konfigAktuell]);
                     if (konfigModal) { konfigModal.hidden = true; }
-                }).catch(function () { window.FMPopup.meldung(konfigFehler, t('fehler_antwort')); });
+                }).catch(function () {
+                    if (window.FMSpeichern) { window.FMSpeichern.zuruecksetzen(konfigSpeichernKnopf); }
+                    window.FMPopup.meldung(konfigFehler, t('fehler_antwort'));
+                });
             });
         }
 
@@ -576,7 +581,9 @@
                 var payload = reihenfolgeZeilen.map(function (z) {
                     return alleMs ? { b: z.block_uuid, o: z.out_name, msno: z.msno } : { b: z.block_uuid, o: z.out_name };
                 });
+                if (window.FMSpeichern) { window.FMSpeichern.laeuft(reihenfolgeSpeichernKnopf); }
                 api('reihenfolge_speichern', { msno: msno, reihenfolge: payload }).then(function (res) {
+                    if (window.FMSpeichern) { window.FMSpeichern.zuruecksetzen(reihenfolgeSpeichernKnopf); }
                     if (!res.ok) {
                         window.FMPopup.meldung(reihenfolgeFehler, fehlertext(res.code));
                         return;
@@ -585,7 +592,10 @@
                     grid.innerHTML = '';
                     geladen = [];
                     blockLaden(0);
-                }).catch(function () { window.FMPopup.meldung(reihenfolgeFehler, t('fehler_antwort')); });
+                }).catch(function () {
+                    if (window.FMSpeichern) { window.FMSpeichern.zuruecksetzen(reihenfolgeSpeichernKnopf); }
+                    window.FMPopup.meldung(reihenfolgeFehler, t('fehler_antwort'));
+                });
             });
         }
 

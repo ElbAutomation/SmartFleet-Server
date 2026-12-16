@@ -346,6 +346,7 @@ final class Layout
         $html .= '<script src="assets/fm-api.js?v=' . self::assetVersion('fm-api.js') . '"></script>' . "\n";
         $html .= '<script src="assets/fm.js?v=' . self::assetVersion('fm.js') . '" defer></script>' . "\n";
         $html .= '<script src="assets/popup.js?v=' . self::assetVersion('popup.js') . '" defer></script>' . "\n";
+        $html .= '<script src="assets/speichern.js?v=' . self::assetVersion('speichern.js') . '" defer></script>' . "\n";
         // FMMeldungOben(el): legt die Meldungsflaeche eines Reiter-Skripts in
         // die Stelle ueber der Reiterleiste (#fm-meldung-oben, Entwurf
         // 2026-10-18, Punkt 7). Inline im Kopf, weil die Reiter-Skripte beim
@@ -365,6 +366,12 @@ final class Layout
         // mitbekommen - ausser ueber ein <template>. Steht ausserhalb von
         // $ohneKopf: eine nackte Seite zeigt genauso Meldungen.
         $html .= '<template id="fm-filter-leer" data-text="' . self::esc(\FM\Lang::t('common.filter_leer')) . '" data-reset="' . self::esc(\FM\Lang::t('site.filter_zuruecksetzen')) . '"></template>' . "\n";
+        // Rueckmeldung am Speichern-Button (speichern.js): Texte und Symbole.
+        $html .= '<template id="fm-speichern" data-laeuft="' . self::esc(\FM\Lang::t('kopf.speichern_laeuft'))
+            . '" data-ok="' . self::esc(\FM\Lang::t('kopf.speichern_ok')) . '">'
+            . '<span data-symbol="laeuft">' . self::iconLaeuft() . '</span>'
+            . '<span data-symbol="ok">' . self::iconCheck() . '</span>'
+            . '<span data-symbol="fehler">' . self::iconX() . '</span></template>' . "\n";
         $html .= '<template id="fm-icon-x" data-label="' . self::esc(\FM\Lang::t('common.meldung_schliessen')) . '">' . self::iconX() . '</template>' . "\n";
 
         // $ohneKopf: nackte Seite (z. B. Passwort Tresor im neuen Tab) - weder Kopfzeile
@@ -831,7 +838,7 @@ final class Layout
         if ($schritt === '') {
             $html .= '<div class="fm-modal-speichern-zeile" data-pop-nur-reiter="konto:profil,konto:passwort"'
                 . ($aktiv === 'zweifaktor' ? ' hidden' : '') . '>'
-                . '<button type="submit" form="fm-ek-form" class="fm-btn" data-pop-absenden>' . self::esc(Lang::t('kopf.speichern')) . '</button></div>' . "\n";
+                . '<button type="submit" form="fm-ek-form" class="fm-btn" data-pop-absenden data-speichern>' . self::esc(Lang::t('kopf.speichern')) . '</button></div>' . "\n";
         }
         $html .= self::passwortPruefungSkript('fm-ek-pw', 'fm-ek-pw-wdh', Auth::MIN_LEN, true);
 
@@ -1597,6 +1604,12 @@ final class Layout
     }
 
     /** Haken - "ja" (z. B. Passwort Tresor: automatisch uebermittelt). */
+    /** Offener Kreis, dreht sich per CSS - ein Speichern laeuft (speichern.js). */
+    public static function iconLaeuft(): string
+    {
+        return self::aktionIconSvg('<path d="M21 12a9 9 0 1 1-6.2-8.56"/>');
+    }
+
     public static function iconCheck(): string
     {
         return self::aktionIconSvg('<path d="M20 6 9 17l-5-5"/>');

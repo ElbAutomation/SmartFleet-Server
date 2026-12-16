@@ -269,7 +269,7 @@ function pwv_seite_ausgeben(array $ergebnis, array $post, string $token = ''): v
             . '<input type="password" id="fm-pwv-pw-wdh" name="passwort_wiederholen" autocomplete="new-password" required>'
             . '<span class="fm-status-icon" aria-hidden="true"></span>'
             . '</span></label>' . "\n";
-        echo '<button type="submit">' . FM\Ui\Layout::esc(FM\Lang::t('passwortvergessen.knopf_speichern')) . '</button>' . "\n";
+        echo '<button type="submit" data-speichern>' . FM\Ui\Layout::esc(FM\Lang::t('passwortvergessen.knopf_speichern')) . '</button>' . "\n";
         echo '</form>' . "\n";
         echo FM\Ui\Layout::passwortPruefungSkript('fm-pwv-pw', 'fm-pwv-pw-wdh', FM\Auth::MIN_LEN);
     } elseif ($ergebnis['weiter'] === 'fertig') {

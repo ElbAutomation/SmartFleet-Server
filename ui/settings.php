@@ -3274,7 +3274,7 @@ function settings_reiter_standort(
                 . $esc(FM\Lang::t('einstellungen.standort.loeschen_knopf')) . '</button>',
                 array('tag' => 'div')));
             echo FM\Ui\Popup::karte('fm-standort-modal', FM\Lang::t('einstellungen.standort.bearbeiten_titel'), $inhalt,
-                FM\Ui\Popup::fuss('<button type="submit" form="fm-sb-form" class="fm-btn" data-pop-absenden>'
+                FM\Ui\Popup::fuss('<button type="submit" form="fm-sb-form" class="fm-btn" data-pop-absenden data-speichern>'
                     . $esc(FM\Lang::t('einstellungen.gemeinsam.speichern')) . '</button>'),
                 array('meldung' => ''));
 
@@ -3683,7 +3683,7 @@ function settings_reiter_nutzer(
             // im Popup; fm.js setzt beim Oeffnen Id und Adresse. Das
             // Support-Konto ist nicht loeschbar - der Knopf fehlt dort.
             $fuss = FM\Ui\Popup::fuss(
-                '<button type="submit" form="fm-nb-form" class="fm-btn" data-pop-absenden>' . $esc(FM\Lang::t('einstellungen.gemeinsam.speichern')) . '</button>',
+                '<button type="submit" form="fm-nb-form" class="fm-btn" data-pop-absenden data-speichern>' . $esc(FM\Lang::t('einstellungen.gemeinsam.speichern')) . '</button>',
                 '<button type="button" class="fm-btn fm-btn-danger" id="fm-nb-loeschen"' . ($vbIstRemoteSupport ? ' hidden' : '') . '>'
                 . FM\Ui\Layout::iconTrash() . $esc(FM\Lang::t('einstellungen.nutzer.loeschen_knopf')) . '</button>'
             );
@@ -3834,7 +3834,7 @@ function settings_reiter_sicherheit(
             . '<span class="fm-switch-label">' . FM\Ui\Layout::esc($secForce ? $aktivWort : $ausWort) . '</span>'
             . '</span></label>' . "\n";
         echo '<span class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.sicherheit.erzwingen_hilfe')) . '</span>' . "\n";
-        echo '<button type="submit" class="fm-btn">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.speichern')) . '</button>' . "\n";
+        echo '<button type="submit" class="fm-btn" data-speichern>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.speichern')) . '</button>' . "\n";
         echo '</form>' . "\n";
         echo '<script>(function () {' . "\n"
             . '  var erzwingen = document.getElementById("fm-sec-erzwingen");' . "\n"
@@ -3950,7 +3950,7 @@ function settings_reiter_mail(
             // probt danach GENAU DIE gerade gespeicherte Absenderadresse
             // (settings_mail_speichern_und_testen()) - keine frei waehlbare
             // Zieladresse, kein eigenes Formular mehr.
-            echo '<button type="submit" name="aktion" value="mail_config_speichern" class="fm-btn">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.speichern')) . '</button>' . "\n";
+            echo '<button type="submit" name="aktion" value="mail_config_speichern" class="fm-btn" data-speichern>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.speichern')) . '</button>' . "\n";
             echo '<button type="submit" name="aktion" value="mail_testen" class="fm-btn fm-btn-ghost">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.mail.testmail_knopf')) . '</button>' . "\n";
             echo '</form>' . "\n";
 
@@ -4018,7 +4018,7 @@ function settings_reiter_server(
         }
         if (!$cGesperrt) {
             echo '<span class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('chart.grenze_hilfe')) . '</span>' . "\n";
-            echo '<button type="submit" class="fm-btn">' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.speichern')) . '</button>' . "\n";
+            echo '<button type="submit" class="fm-btn" data-speichern>' . FM\Ui\Layout::esc(FM\Lang::t('einstellungen.gemeinsam.speichern')) . '</button>' . "\n";
         }
         echo '</form>' . "\n";
     }

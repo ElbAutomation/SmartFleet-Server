@@ -123,6 +123,7 @@
         // ist. Der gesperrte Knopf ist die billigere Haelfte der Loesung.
         if (knopf.disabled) { return; }
         knopf.disabled = true;
+        if (window.FMSpeichern) { window.FMSpeichern.laeuft(knopf); }
         feld('fehler').hidden = true;
         // Erstellen oder Aktualisieren? Der sichtbare Ergebnis-Bereich ist
         // der Beleg dafuer, dass beim Oeffnen schon eine Freigabe bestand -
@@ -141,7 +142,9 @@
             theme: feld('theme').value
         }).then(function (res) {
             knopf.disabled = false;
+            if (window.FMSpeichern) { window.FMSpeichern.zuruecksetzen(knopf); }
             if (!res.ok) { fehlerAnzeigen(res.code); return; }
+            if (!warBearbeiten) { if (window.FMSpeichern) { window.FMSpeichern.ok(knopf); } }
             zeileBefuellen(res.data.zeile, res.data.link);
             if (aktuellerKontext.knopf) { aktuellerKontext.knopf.classList.add('fm-verlauf-icon-knopf-freigabe-aktiv'); }
             // Beim Aktualisieren schliesst das Popup von selbst (Nutzerwunsch),

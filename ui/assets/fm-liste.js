@@ -306,7 +306,9 @@
         if (umSpeichern) {
             umSpeichern.addEventListener('click', function () {
                 if (!aktuell) { return; }
+                if (window.FMSpeichern) { window.FMSpeichern.laeuft(umSpeichern); }
                 api('umbenennen', { id: aktuell.id, name: umName ? umName.value : '' }).then(function (res) {
+                    if (window.FMSpeichern) { window.FMSpeichern.zuruecksetzen(umSpeichern); }
                     if (!res || !res.ok) {
                         popupFehler(umFehler, fehlertext(res && res.code ? res.code : 'antwort'));
                         return;

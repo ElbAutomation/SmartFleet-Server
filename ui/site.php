@@ -558,7 +558,7 @@ function site_gateways_verwaltung_html(array $gateways, string $siteId, string $
             . '</div>' . "\n"
             . '</form>' . "\n";
         $fuss = FM\Ui\Popup::fuss(
-            '<button type="submit" form="fm-gw-form" class="fm-btn" data-pop-absenden>' . $esc(FM\Lang::t('einstellungen.gemeinsam.speichern')) . '</button>',
+            '<button type="submit" form="fm-gw-form" class="fm-btn" data-pop-absenden data-speichern>' . $esc(FM\Lang::t('einstellungen.gemeinsam.speichern')) . '</button>',
             ($darfLoeschen && !$letztes) ? '<button type="button" class="fm-btn fm-btn-danger" id="fm-gw-bearbeiten-loeschen">' . FM\Ui\Layout::iconTrash()
                 . $esc(FM\Lang::t('ms.gateway_entfernen_knopf')) . '</button>' : ''
         );
@@ -1321,7 +1321,7 @@ function site_seite_rendern(
                 . '</div>' . "\n"
                 . '</form>' . "\n";
             $fuss = FM\Ui\Popup::fuss(
-                '<button type="submit" form="fm-ms-form" class="fm-btn" data-pop-absenden>' . $esc(FM\Lang::t('einstellungen.gemeinsam.speichern')) . '</button>',
+                '<button type="submit" form="fm-ms-form" class="fm-btn" data-pop-absenden data-speichern>' . $esc(FM\Lang::t('einstellungen.gemeinsam.speichern')) . '</button>',
                 $msDarfLoeschen ? '<button type="button" class="fm-btn fm-btn-danger" id="fm-ms-bearbeiten-loeschen">' . FM\Ui\Layout::iconTrash()
                     . $esc(FM\Lang::t('site.ms_loeschen_knopf')) . '</button>' : ''
             );
@@ -1396,7 +1396,7 @@ function site_seite_rendern(
         echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('site.retention_label_grob')) . '</span>'
             . '<span class="fm-form-control"><input type="number" class="fm-input-tage" name="retention_tage_grob" min="1" max="' . FM\Metrics::RETENTION_MAX_TAGE . '" required value="'
             . (int)round($retention[3600] / 86400) . '"><span class="fm-input-einheit">' . FM\Ui\Layout::esc(FM\Lang::t('site.einheit_tage_kurz')) . '</span></span></label>' . "\n";
-        echo '<button type="submit" class="fm-btn">' . FM\Ui\Layout::esc(FM\Lang::t('kopf.speichern')) . '</button>' . "\n";
+        echo '<button type="submit" class="fm-btn" data-speichern>' . FM\Ui\Layout::esc(FM\Lang::t('kopf.speichern')) . '</button>' . "\n";
         echo '</form>' . "\n";
     }
 
@@ -1426,7 +1426,7 @@ function site_seite_rendern(
         echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('site.retention_label_meldungen')) . '</span>'
             . '<span class="fm-form-control"><input type="number" class="fm-input-tage" name="meldungen_retention_tage" min="1" required value="'
             . $meldungenTage . '"><span class="fm-input-einheit">' . FM\Ui\Layout::esc(FM\Lang::t('site.einheit_tage_kurz')) . '</span></span></label>' . "\n";
-        echo '<button type="submit" class="fm-btn">' . FM\Ui\Layout::esc(FM\Lang::t('kopf.speichern')) . '</button>' . "\n";
+        echo '<button type="submit" class="fm-btn" data-speichern>' . FM\Ui\Layout::esc(FM\Lang::t('kopf.speichern')) . '</button>' . "\n";
         echo '</form>' . "\n";
     }
 
@@ -1528,7 +1528,7 @@ function site_seite_rendern(
             . '<span class="fm-switch-track"></span></label>'
             . '</span></label>' . "\n";
         echo '<span class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('site.zeitplan_logs_hinweis')) . '</span>' . "\n";
-        echo '<button type="submit" class="fm-btn">' . FM\Ui\Layout::esc(FM\Lang::t('kopf.speichern')) . '</button>' . "\n";
+        echo '<button type="submit" class="fm-btn" data-speichern>' . FM\Ui\Layout::esc(FM\Lang::t('kopf.speichern')) . '</button>' . "\n";
         echo '</form>' . "\n";
     } else {
         echo '<p class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('site.backup_zeitplan_label')) . '</p>' . "\n";
@@ -1595,7 +1595,7 @@ function site_seite_rendern(
             . '</select></span>'
             . site_storage_unterhalb_html($storageBelegt, $storageLimit, true)
             . '</span></span></label>' . "\n";
-        echo '<button type="submit" class="fm-btn">' . FM\Ui\Layout::esc(FM\Lang::t('kopf.speichern')) . '</button>' . "\n";
+        echo '<button type="submit" class="fm-btn" data-speichern>' . FM\Ui\Layout::esc(FM\Lang::t('kopf.speichern')) . '</button>' . "\n";
         echo '</form>' . "\n";
     }
 

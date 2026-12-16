@@ -251,8 +251,8 @@
                 return r.text();
             })
             .then(function (html) {
-                if (html !== null) {
-                    ersetzeMainAusHtml(html);
+                if (html !== null && ersetzeMainAusHtml(html)) {
+                    speichernNachLaden();
                 }
                 planeAutoReload();
             })
@@ -374,7 +374,15 @@
                 window.FMPopup.auswerten(k);
             });
         }
+        speichernNachLaden();
         return true;
+    }
+
+    // Rueckmeldung am Speichern-Button (speichern.js) nach jedem Neuaufbau.
+    function speichernNachLaden() {
+        if (window.FMSpeichern) {
+            window.FMSpeichern.nachLaden();
+        }
     }
 
     /**
@@ -1306,6 +1314,7 @@
                     return;
                 }
                 if (ersetzeMainAusHtml(html)) {
+                    speichernNachLaden();
                     planeAutoReload();
                 } else {
                     window.location.reload();

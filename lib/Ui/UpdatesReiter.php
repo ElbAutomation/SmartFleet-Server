@@ -192,7 +192,7 @@ final class UpdatesReiter
         $h .= '<p id="fm-update-termin"' . ($termin > 0 ? '' : ' hidden') . '>' . $t('update.naechster_termin') . ': '
             . Layout::zeit($termin) . '</p>' . "\n";
         if (!$d['auto_gesperrt'] || !$d['fenster_gesperrt']) {
-            $h .= '<p class="fm-update-knoepfe"><button type="submit" class="fm-btn">' . $t('update.speichern') . '</button></p>' . "\n";
+            $h .= '<p class="fm-update-knoepfe"><button type="submit" class="fm-btn" data-speichern>' . $t('update.speichern') . '</button></p>' . "\n";
         }
         $h .= '</form>' . "\n";
 
@@ -221,7 +221,7 @@ final class UpdatesReiter
             }
             $h .= '</select></span></label></div>' . "\n";
             if ($sperrA === '' || $sperrF === '') {
-                $h .= '<p class="fm-update-knoepfe"><button type="submit" class="fm-btn">' . $t('update.speichern') . '</button></p>' . "\n";
+                $h .= '<p class="fm-update-knoepfe"><button type="submit" class="fm-btn" data-speichern>' . $t('update.speichern') . '</button></p>' . "\n";
             }
             $h .= '</form>' . "\n";
         }
@@ -249,7 +249,7 @@ final class UpdatesReiter
             }
             $h .= '</table>' . "\n";
             if ($sperr === '') {
-                $h .= '<p class="fm-update-knoepfe"><button type="submit" class="fm-btn">' . $t('update.speichern') . '</button></p>' . "\n";
+                $h .= '<p class="fm-update-knoepfe"><button type="submit" class="fm-btn" data-speichern>' . $t('update.speichern') . '</button></p>' . "\n";
             }
             $h .= '</form>' . "\n";
         }

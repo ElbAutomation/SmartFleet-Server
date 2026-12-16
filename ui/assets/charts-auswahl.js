@@ -1238,6 +1238,10 @@
     }
 
     // ------------------------------------------------------------ Grenzen
+    // Satz zum letzten erfolgreichen Speichern der Grenzen, fuer den Button
+    // des neu gebauten Blocks.
+    var grenzenErgebnis = null;
+
     function grenzenBlock() {
         var box = el('div', 'fm-charts-grenzen');
         box.appendChild(el('h4', null, T.grenzen_titel));
@@ -1264,9 +1268,15 @@
             lb.appendChild(inp);
             box.appendChild(lb);
         });
-        function senden(werte) {
+        function senden(werte, knopf) {
+            if (knopf && global.FMSpeichern) { global.FMSpeichern.laeuft(knopf); }
             anruf('grenzen', { werte: werte }).then(function (a) {
-                meldung(a.ok ? T.grenzen_gespeichert : fehlertext(a.code), !a.ok);
+                var satz = a.ok ? T.grenzen_gespeichert : fehlertext(a.code);
+                meldung(satz, !a.ok);
+                if (knopf && global.FMSpeichern) {
+                    if (a.ok) { grenzenErgebnis = satz; global.FMSpeichern.zuruecksetzen(knopf); }
+                    else { global.FMSpeichern.fehler(knopf, satz); }
+                }
                 // Neu laden statt die Felder von Hand nachzuziehen: mit der
                 // Grenze aendert sich auch, was die Suche liefert.
                 if (a.ok) { neuLaden(); }
@@ -1274,6 +1284,12 @@
         }
         var s = el('button', 'fm-btn', T.grenze_speichern);
         s.type = 'button';
+        // Nach dem Neuaufbau traegt der neue Button das Ergebnis (speichern.js).
+        if (grenzenErgebnis !== null && global.FMSpeichern) {
+            var erg = grenzenErgebnis;
+            grenzenErgebnis = null;
+            setTimeout(function () { global.FMSpeichern.ok(s, erg); }, 0);
+        }
         s.addEventListener('click', function () {
             // Ein leeres Feld heisst "keine eigene Grenze" und wird gar nicht
             // erst mitgeschickt: Chart::gueltig() prueft nur die Felder, die
@@ -1285,7 +1301,7 @@
                 var roh = String(felder[n].value).replace(/^\s+|\s+$/g, '');
                 if (roh !== '') { werte[n] = parseInt(roh, 10); }
             });
-            senden(werte);
+            senden(werte, s);
         });
         var v = el('button', 'fm-btn fm-btn-sekundaer', T.grenze_vorgabe);
         v.type = 'button';

@@ -143,12 +143,15 @@
     var p = E ? E.pruefen(feld.value, feld2.value) : { ok: false, code: 'pruefung_fehlt' };
     if (!p.ok) { meldung(L('pw-' + p.code.replace('_', '-')), true); return; }
     knopfSenden.disabled = true;
+    if (global.FMSpeichern) { global.FMSpeichern.laeuft(knopfSenden); }
     meldung(L('arbeitet'), false);
     passwortErneuern(feldAlt.value, feld.value).then(function () {
       feldAlt.value = '';
       meldung(L('pw-geaendert'), false);
+      if (global.FMSpeichern) { global.FMSpeichern.ok(knopfSenden); }
     }).catch(function (err) {
       meldung(fehlerText(err), true);
+      if (global.FMSpeichern) { global.FMSpeichern.zuruecksetzen(knopfSenden); }
     }).then(function () { knopfSenden.disabled = false; });
   });
 

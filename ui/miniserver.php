@@ -1926,7 +1926,7 @@ function ms_projekt_custom_popups_rendern(string $siteId, int $msno, string $csr
             array(FM\Lang::t('ms.projekt_custom_bearbeiten_bemerkung_feld'),
                 '<textarea name="bemerkung" id="fm-pcr-bemerkung" maxlength="2000" rows="3"></textarea>', false),
         ),
-        FM\Lang::t('einstellungen.gemeinsam.speichern'), '',
+        FM\Lang::t('einstellungen.gemeinsam.speichern'), ' data-speichern',
         array(
             'formAttr' => ' method="post" action="projekt-custom.php" id="fm-pcr-form"',
             'versteckt' => '<input type="hidden" name="aktion" value="umbenennen">'

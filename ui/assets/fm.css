@@ -3641,6 +3641,75 @@ code + .fm-btn-icon {
   opacity: 0.88;
 }
 
+/* Rueckmeldung am Speichern-Button (speichern.js, Nutzerwunsch 2026-12-16):
+   "Speichert ..." mit drehendem Kreis, danach 3 s "Gespeichert" mit Haken,
+   daneben der Satz der Meldung. Zwei Klassen, damit keine einfarbige
+   Variante (.fm-btn-sekundaer u. a.) je nach Reihenfolge gewinnt. */
+.fm-btn.fm-btn-laeuft,
+.fm-btn.fm-btn-gespeichert {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.fm-btn.fm-btn-laeuft[hidden],
+.fm-btn.fm-btn-gespeichert[hidden] {
+  display: none;
+}
+
+.fm-btn.fm-btn-laeuft,
+.fm-btn.fm-btn-laeuft:hover {
+  background: var(--fm-accent-strong);
+  color: var(--fm-accent-text);
+  opacity: 0.85;
+}
+
+.fm-btn.fm-btn-gespeichert,
+.fm-btn.fm-btn-gespeichert:hover {
+  background: var(--fm-accent-soft);
+  border-color: var(--fm-accent);
+  color: var(--fm-accent-strong);
+  opacity: 1;
+}
+
+.fm-speichern-symbol {
+  display: inline-flex;
+  flex: none;
+}
+
+.fm-speichern-symbol svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 3;
+}
+
+.fm-btn-laeuft .fm-speichern-symbol svg {
+  animation: fm-dreh 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fm-btn-laeuft .fm-speichern-symbol svg { animation: none; }
+}
+
+.fm-speichern-ergebnis {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.fm-speichern-ergebnis .fm-speichern-symbol svg {
+  width: 16px;
+  height: 16px;
+}
+
+.fm-speichern-ergebnis-ok { color: var(--fm-accent-strong); }
+.fm-speichern-ergebnis-fehler { color: var(--fm-danger); }
+.fm-speichern-ergebnis-hinweis { color: var(--fm-warn); }
+
 /* Quittieren/"Alle quittieren" bzw. Loeschen/"Alle loeschen" (Meldungen,
    Nutzerwunsch) - bewusst SANFT statt kraeftig gefuellt: dieselbe
    getoente Sprache wie die Statusabzeichen (-bg-Hintergrund, Akzentfarbe
