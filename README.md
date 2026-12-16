@@ -1,5 +1,7 @@
 # SmartFleet Server
 
+Mehr zu SmartFleet: https://smartfleetmanager.de · Handbuch: https://smartfleetmanager.de/docs/
+
 Die Zentrale des SmartFleet-Flottenmanagements. Sie läuft beim
 Systemintegrator auf gewöhnlichem Webhosting — eine Domain, eine leere
 MySQL-Datenbank, FTP-Zugang. Mehr ist nicht nötig: kein Shell-Zugriff, kein
