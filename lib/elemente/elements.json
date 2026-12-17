@@ -136,6 +136,13 @@
    "ANALOGSCALER" : {
       "art" : "ignorieren"
    },
+   "ANALOGSTEPCONVERTER" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Analogstufenwandler",
+         "en" : "Analog Step Converter"
+      }
+   },
    "ANALOGSTEPPER" : {
       "art" : "ignorieren"
    },
@@ -906,7 +913,14 @@
       }
    },
    "EIBACTOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-12-17",
       "name" : {
          "de" : "KNX / EIB Aktor",
          "en" : "KNX/EIB actuators"
@@ -923,14 +937,31 @@
       }
    },
    "EIBEXTACTOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-12-17",
       "name" : {
          "de" : "erweiteter KNX / EIB Aktor",
          "en" : "KNX/EIB extended actuator"
       }
    },
    "EIBEXTSENSOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Ein oder Aus",
+               "en" : "On or off"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-12-17",
       "name" : {
          "de" : "erweiterter KNX / EIB Sensor",
          "en" : "KNX/EIB extended sensor"
@@ -964,7 +995,24 @@
       }
    },
    "EIBSENSOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "AQ",
+            "text" : {
+               "de" : "Ausgang",
+               "en" : "Output"
+            }
+         },
+         {
+            "live" : "Q",
+            "text" : {
+               "de" : "Fehlerausgang",
+               "en" : "Error output"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-12-17",
       "name" : {
          "de" : "KNX / EIB Sensor",
          "en" : "KNX/EIB sensor"
@@ -1337,11 +1385,90 @@
       }
    },
    "HEATMIXER2" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "AQb",
+            "text" : {
+               "de" : "Puffersolltemperatur",
+               "en" : "Buffer target temperature"
+            }
+         },
+         {
+            "live" : "AQf",
+            "text" : {
+               "de" : "Vorlaufsolltemperatur",
+               "en" : "Flow target temperature"
+            }
+         },
+         {
+            "live" : "AQi",
+            "text" : {
+               "de" : "Vorlauftemperatur Erhöhung/Absenkung",
+               "en" : "Flow Temperature Increase / Decrease"
+            }
+         },
+         {
+            "live" : "AQl",
+            "text" : {
+               "de" : "Heiz-/Kühllast (0 - 100%)",
+               "en" : "Heating / Cooling Load (0-100%)"
+            }
+         },
+         {
+            "live" : "AQr",
+            "text" : {
+               "de" : "Heiz-/Kühleinheiten Bedarf in °Cm²",
+               "en" : "Heating / Cooling Unit Requirement in °Cm²"
+            }
+         },
+         {
+            "live" : "AQt",
+            "text" : {
+               "de" : "Raum-Solltemperatur jenes Raumes mit der höchsten (beim Heizen) bzw. niedrigsten (beim Kühlen) benötigten Vorlaufsolltemperatur",
+               "en" : "Room target temperature of the room with the highest (heating) or lowest (cooling) required target flow temperature"
+            }
+         },
+         {
+            "live" : "Qe",
+            "text" : {
+               "de" : "Fehlerausgang (ungültige Werte)",
+               "en" : "Error output (invalid values)"
+            }
+         },
+         {
+            "live" : "Qp",
+            "text" : {
+               "de" : "Signalisiert den Bedarf des Heizkreisverteilers für die Mischer- oder Pumpensteuerung.",
+               "en" : "Signals manifold demand for mixing valve or pump control."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-12-17",
       "name" : {
          "de" : "Vorlauftemperatur Rechner",
          "en" : "Flow Temperature Calculator"
       }
+   },
+   "HITCIN" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Q",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-12-17"
+   },
+   "HITCOUT" : {
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-12-17"
    },
    "HOUR" : {
       "art" : "ignorieren"
@@ -1392,7 +1519,24 @@
       }
    },
    "HVACAC" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "C",
+            "text" : {
+               "de" : "Gerät ist im Kühlmodus",
+               "en" : "Device unit is in cooling mode"
+            }
+         },
+         {
+            "live" : "H",
+            "text" : {
+               "de" : "Gerät ist im Heizmodus",
+               "en" : "Device unit is in heating mode"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-12-17",
       "name" : {
          "de" : "Klimaanlagen Zentralsteuerung",
          "en" : "AC Central Controller"
@@ -1720,7 +1864,80 @@
       }
    },
    "IRRIGATION" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Av",
+            "text" : {
+               "de" : "Aktuell aktives Ventil",
+               "en" : "Currently active valve"
+            }
+         },
+         {
+            "live" : "P",
+            "text" : {
+               "de" : "Ausgang zur Ansteuerung einer Pumpe",
+               "en" : "Output for pump control"
+            }
+         },
+         {
+            "live" : "V1",
+            "text" : {
+               "de" : "Ausgang zur Ansteuerung eines Ventils.",
+               "en" : "Output for valve control."
+            }
+         },
+         {
+            "live" : "V2",
+            "text" : {
+               "de" : "Ausgang zur Ansteuerung eines Ventils.",
+               "en" : "Output for valve control."
+            }
+         },
+         {
+            "live" : "V3",
+            "text" : {
+               "de" : "Ausgang zur Ansteuerung eines Ventils.",
+               "en" : "Output for valve control."
+            }
+         },
+         {
+            "live" : "V4",
+            "text" : {
+               "de" : "Ausgang zur Ansteuerung eines Ventils.",
+               "en" : "Output for valve control."
+            }
+         },
+         {
+            "live" : "V5",
+            "text" : {
+               "de" : "Ausgang zur Ansteuerung eines Ventils.",
+               "en" : "Output for valve control."
+            }
+         },
+         {
+            "live" : "V6",
+            "text" : {
+               "de" : "Ausgang zur Ansteuerung eines Ventils.",
+               "en" : "Output for valve control."
+            }
+         },
+         {
+            "live" : "V7",
+            "text" : {
+               "de" : "Ausgang zur Ansteuerung eines Ventils.",
+               "en" : "Output for valve control."
+            }
+         },
+         {
+            "live" : "V8",
+            "text" : {
+               "de" : "Ausgang zur Ansteuerung eines Ventils.",
+               "en" : "Output for valve control."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-12-17",
       "name" : {
          "de" : "Bewässerung",
          "en" : "Irrigation"
@@ -1986,7 +2203,14 @@
       "art" : "ignorieren"
    },
    "LOXAIRAACTOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "value",
+            "text" : {}
+         }
+      ],
+      "gemessen_am" : "2026-12-17",
       "name" : {
          "de" : "Analogaktor",
          "en" : "Analog actuator"
@@ -3294,7 +3518,45 @@
       "art" : "ignorieren"
    },
    "PVPRODUCTIONFORECAST" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Pnd",
+            "text" : {
+               "de" : "Gibt die Vorhersage für morgen aus.",
+               "en" : "Outputs the prediction for the next day."
+            }
+         },
+         {
+            "live" : "Pp",
+            "text" : {
+               "de" : "Gibt die Vorhersage für den angegebenen Zeitraum ab der nächsten vollen Stunde aus.",
+               "en" : "Outputs the prediction for the given period of time starting from the next full hour."
+            }
+         },
+         {
+            "live" : "Ppwr",
+            "text" : {
+               "de" : "Zeigt die PV-Leistung an, die derzeit basierend auf der vom Wetterdienst bereitgestellten Sonnenstrahlung erzeugt werden könnte.",
+               "en" : "Indicates the PV power output that could currently be generated based on solar radiation provided by the weather service."
+            }
+         },
+         {
+            "live" : "Ptd",
+            "text" : {
+               "de" : "Gibt die Vorhersage für heute aus.",
+               "en" : "Outputs the prediction for today."
+            }
+         },
+         {
+            "live" : "Ready",
+            "text" : {
+               "de" : "AUS, wenn der Baustein über den Off-Eingang gesperrt ist oder wenn keine Vorhersage möglich ist (z. B. bei Verlust der Internetverbindung, abgelaufenem Abonnement usw.)",
+               "en" : "OFF if control is locked via Off input or if no prediction can be provided (loss of internet connection, subscription expired, etc)"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-12-17",
       "name" : {
          "de" : "PV Produktionsvorhersage",
          "en" : "PV Production Forecast"
@@ -3358,7 +3620,38 @@
       "art" : "ignorieren"
    },
    "ROOFWINDOW" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Cl",
+            "text" : {
+               "de" : "Schließen",
+               "en" : "Close"
+            }
+         },
+         {
+            "live" : "Op",
+            "text" : {
+               "de" : "Öffnen",
+               "en" : "Open"
+            }
+         },
+         {
+            "live" : "Pos",
+            "text" : {
+               "de" : "Position des Fensters (0.0 = geschlossen, 1.0 = offen)",
+               "en" : "Position of the window (0.0 = closed, 1.0 = open)"
+            }
+         },
+         {
+            "live" : "TPos",
+            "text" : {
+               "de" : "Ausgang für Soll-Kippstellung oder Soll-Öffnungsweite (Schüco).",
+               "en" : "Output for target tilt position or target opening width (Schüco)."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-12-17",
       "name" : {
          "de" : "Fenster",
          "en" : "Window"
@@ -3989,8 +4282,8 @@
          {
             "live" : "BrD",
             "text" : {
-               "de" : "Helligkeit für das Display, wenn es aktiv ist, sowie für die Status-LEDs, wenn eine LED aktiv ist. Die Helligkeit entspricht &apos;CBrB&apos;. Ist &apos;CBrB&apos; = 0, wird &apos;BrDef&apos; verwendet. Dadurch bleiben Display und LEDs auch dann sich",
-               "en" : "Brightness used for the display when the display is active, and for the status LEDs when any LED is active. Brightness equals CBrB. If CBrB is 0, BrDef is used. Ensures the display and LEDs remain visible even when the backlight is inactive."
+               "de" : "Helligkeit für das Display, wenn es aktiv ist, sowie für die Status-LEDs, wenn eine LED aktiv ist. Die Helligkeit entspricht CBrB. Ist CBrB 0, wird BrDef verwendet. Dadurch bleiben Display und LEDs auch dann sichtbar, wenn die Hintergrundbeleuchtung",
+               "en" : "Brightness used for the display when the display is active, and for the status LEDs when any LED is active. Brightness equals CBrB. If CBrB is 0, BrDef is used. Ensures the display and LEDs remain visible even when the backlight is inactive. Not avai"
             }
          },
          {
@@ -4017,8 +4310,8 @@
       ],
       "gemessen_am" : "2026-10-31",
       "name" : {
-         "de" : "Touch Pure Flex Controller",
-         "en" : "Touch Pure Flex Controller"
+         "de" : "Touch Flex Controller",
+         "en" : "Touch Flex Controller"
       }
    },
    "TRACKER" : {
@@ -4165,6 +4458,13 @@
    "VALVEDEVICE" : {
       "art" : "ignorieren"
    },
+   "VEHICLE" : {
+      "art" : "unbekannt",
+      "name" : {
+         "de" : "Fahrzeug",
+         "en" : "Vehicle"
+      }
+   },
    "VENT" : {
       "art" : "unbekannt",
       "name" : {
@@ -4173,7 +4473,45 @@
       }
    },
    "VENTILATION" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "F",
+            "text" : {
+               "de" : "Kombinierter Zu- und Abluftlüfter.",
+               "en" : "Combined supply and exhaust air fan."
+            }
+         },
+         {
+            "live" : "Fea",
+            "text" : {
+               "de" : "Dedizierter Abluftlüfter.",
+               "en" : "Dedicated exhaust air fan."
+            }
+         },
+         {
+            "live" : "Fsa",
+            "text" : {
+               "de" : "Dedizierter Zuluftlüfter.",
+               "en" : "Dedicated supply air fan."
+            }
+         },
+         {
+            "live" : "He",
+            "text" : {
+               "de" : "Der Ausgang (He) ist standardmäßig immer Ein, kann manuell ausgeschaltet werden.",
+               "en" : "Output (He) is always on by default, can be switched off manually."
+            }
+         },
+         {
+            "live" : "S",
+            "text" : {
+               "de" : "Status (0 = Grundlüftung)",
+               "en" : "Status (0 = basic ventilation)"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-12-17",
       "name" : {
          "de" : "Raumlüftungssteuerung",
          "en" : "Room Ventilation Controller"
@@ -4345,8 +4683,8 @@
          {
             "live" : "Cac",
             "text" : {
-               "de" : "Wenn der Eingang Cac nicht verwendet wird und keine Loxone Wallbox angeschlossen ist, ist der Ausgang 1, sobald das Fahrzeug angeschlossen ist und der Eingang Cp größer als die minimale Ladeleistung ist.",
-               "en" : "If the Cac input is unused and no Loxone Wallbox is connected, the output is 1 when the vehicle is connected and the Cp input is greater than the minimum charging power."
+               "de" : "Wenn der Eingang Cac nicht verwendet wird und keine LOXONE Wallbox angeschlossen ist, ist der Ausgang 1, sobald das Fahrzeug angeschlossen ist und der Eingang Cp größer als die minimale Ladeleistung ist.",
+               "en" : "If the Cac input is unused and no LOXONE Wallbox is connected, the output is 1 when the vehicle is connected and the Cp input is greater than the minimum charging power."
             }
          },
          {
