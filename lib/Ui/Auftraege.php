@@ -167,13 +167,13 @@ final class Auftraege
      * Inhalt des Reiters. $auftraege aus Site::auftraege(), $tage die
      * Aufbewahrung (Events::keepDaysFor()), $darfAusloesen ab Administrator.
      */
-    public static function rendern(array $auftraege, array $geraeteNamen, string $siteId, string $csrf, bool $darfAusloesen, int $tage): string
+    public static function rendern(array $auftraege, array $geraeteNamen, string $siteId, string $csrf, bool $darfAusloesen, ?int $tage): string
     {
         $t = function (string $k): string { return Layout::esc(Lang::t($k)); };
 
         $h  = '<div class="fm-charts-werkzeug">' . "\n";
         $h .= '<div class="fm-charts-werkzeug-links"><p class="fm-charts-hinweis">'
-            . Layout::esc(Lang::t('auftrag.hilfe', $tage)) . '</p></div>' . "\n";
+            . Layout::esc($tage === null ? Lang::t('auftrag.hilfe_unbegrenzt') : Lang::t('auftrag.hilfe', $tage)) . '</p></div>' . "\n";
         if ($darfAusloesen) {
             $h .= '<div class="fm-charts-werkzeug-rechts">'
                 . '<form method="post" action="action.php" class="fm-aktion-form">'

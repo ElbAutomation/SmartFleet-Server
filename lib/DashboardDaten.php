@@ -44,17 +44,23 @@ final class DashboardDaten
      * Ein Zoom kann nur VERKUERZEN: "letzte 30 Tage" auf einer fein-Kachel
      * wuerde sonst Detaildaten anfordern, die es gar nicht mehr gibt.
      *
-     * @param array{fein:int,grob:int} $spannen Sekunden, siehe Spanne::standort()
+     * @param array{fein:?int,grob:?int} $spannen Sekunden, siehe Spanne::standort()
+     * @param ?callable $aeltester fn(int $step): ?int, aeltester Eimer der
+     *        Reihe; gefragt nur ohne Frist und ohne Zoom
      * @return array{0:int,1:int,2:int} von, bis, step
      */
-    public static function fenster(array $kachel, int $now, array $spannen): array
+    public static function fenster(array $kachel, int $now, array $spannen, ?callable $aeltester = null): array
     {
         $grob = isset($kachel['stufe']) && $kachel['stufe'] === 'grob';
         $step = $grob ? Chart::STEP_STUNDE : Chart::STEP_DETAIL;
         $spanne = $spannen[$grob ? 'grob' : 'fein'];
         $zoom = isset($kachel['zoom']) ? $kachel['zoom'] : null;
         if (is_string($zoom) && isset(ChartFreigabe::ZOOM_KATALOG[$zoom])) {
-            $spanne = min($spanne, ChartFreigabe::ZOOM_KATALOG[$zoom]);
+            $ausschnitt = ChartFreigabe::ZOOM_KATALOG[$zoom];
+            $spanne = $spanne === null ? $ausschnitt : min($spanne, $ausschnitt);
+        }
+        if ($spanne === null) {
+            $spanne = Spanne::laenge(null, $aeltester === null ? null : $aeltester($step), $now);
         }
         return array($now - $spanne, $now, $step);
     }
@@ -238,7 +244,10 @@ final class DashboardDaten
             // Der Wert ist in "Systemwerte" abgewaehlt worden.
             return array('status' => 'fehlt');
         }
-        list($von, $bis, $step) = self::fenster($k, $now, self::spannen($pdo, $cfg, $siteId, $cache)['wert']);
+        list($von, $bis, $step) = self::fenster($k, $now, self::spannen($pdo, $cfg, $siteId, $cache)['wert'],
+            function (int $step) use ($pdo, $siteId, $k, $row): ?int {
+                return Chart::aeltester($pdo, $siteId, (int)$k['msno'], (string)$row['skey'], $step);
+            });
         $punkte = Chart::historie($pdo, $siteId, (int)$k['msno'], (string)$row['skey'], $step, $von, $bis, $punkteMax);
         // [Zeit in MILLISEKUNDEN, Wert] - genau die Form, die
         // Systemmetriken::reihenLesen() liefert und die FMCharts.verlaufGross()
@@ -281,9 +290,13 @@ final class DashboardDaten
             // Der LoxBerry kennt kein 'heap', ein Miniserver kein 'ram'.
             return array('status' => 'fehlt');
         }
-        list($von, $bis, $step) = self::fenster($k, $now, self::spannen($pdo, $cfg, $siteId, $cache)['system']);
+        $scope = Systemmetriken::scopeNummer($pdo, $siteId, $msno);
+        list($von, $bis, $step) = self::fenster($k, $now, self::spannen($pdo, $cfg, $siteId, $cache)['system'],
+            function (int $step) use ($pdo, $siteId, $scope, $msno, $katalog, $key): ?int {
+                return Metrics::aeltester($pdo, $siteId, $scope, $msno, array_column($katalog[$key]['reihen'], 'mkey'), $step);
+            });
         $reihen = Systemmetriken::reihenLesen(
-            $pdo, $siteId, $msno, $katalog[$key]['reihen'], $step, $von, $bis, Systemmetriken::scopeNummer($pdo, $siteId, $msno),
+            $pdo, $siteId, $msno, $katalog[$key]['reihen'], $step, $von, $bis, $scope,
             $punkteMax
         );
         return array(

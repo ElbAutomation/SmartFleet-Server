@@ -2419,6 +2419,32 @@ button:not([class]):hover {
   color: var(--fm-text-muted);
 }
 
+/* Grenze oder Frist mit Checkbox "unbegrenzt" rechts daneben und Warnhinweis
+   darunter (FM\Ui\Grenzfeld, Nutzerwunsch 2026-12-17). */
+.fm-grenzfeld { display: contents; }
+label.fm-form-label-text { display: block; margin: 0; }
+.fm-grenz-haken {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 0 18px;
+  font-weight: normal;
+  white-space: nowrap;
+}
+/* Einzug wie der Hilfetext: Breite der Beschriftung plus Abstand. */
+.fm-grenz-warnung { flex: 1 1 100%; padding-left: 270px; }
+.fm-grenz-warnung[hidden] { display: none; }
+.fm-grenz-warnung > span {
+  display: block;
+  max-width: 560px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--fm-warn);
+  border-radius: var(--fm-radius);
+  background: var(--fm-warn-bg);
+  font-size: 13px;
+}
+
 /* Zeitplan-Formular "Miniserver Backups" (Nutzerwunsch 2026-09-06, wie im
    LoxBerry-Core-Vorbild backup.cgi): Uhrzeit schmal statt volle Breite,
    Wochentage als Reihe kleiner Kontrollkaestchen statt einer breiten
@@ -4562,6 +4588,9 @@ code + .fm-btn-icon {
      abgeschnitten zu werden. */
   .fm-storage-spalte { width: 100%; }
   .fm-storage-eingabe { flex-wrap: wrap; width: 100%; }
+  .fm-form-control .fm-storage-eingabe select { width: auto; }
+  .fm-grenz-haken { margin-left: 12px; }
+  .fm-grenz-warnung { padding-left: 0; }
   /* Dieselbe feste Breite wie .fm-input-tage (120px) reicht auf dem Handy
      zusammen mit dem Label nicht immer aus - hier darf das Uhrzeitfeld auf
      volle Breite wachsen (mit Deckel, eine Uhrzeit braucht keine 100%). */

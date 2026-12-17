@@ -10,7 +10,9 @@ namespace FM;
 
 use PDO;
 
+require_once __DIR__ . '/Grenze.php';
 require_once __DIR__ . '/Meta.php';
+require_once __DIR__ . '/Metrics.php';
 require_once __DIR__ . '/ChartBlock.php';
 
 final class Chart
@@ -52,7 +54,10 @@ final class Chart
             if (!in_array($k, self::FELDER, true) || !is_int($v)) {
                 return false;
             }
-            // Jede ganze Zahl ab 1. Ein alter Wert 0 ("unbegrenzt" aus
+            if ($v === Grenze::UNBEGRENZT) {
+                continue;
+            }
+            // Sonst jede ganze Zahl ab 1. Ein alter Wert 0 ("unbegrenzt" aus
             // frueheren Versionen) ist damit ungueltig, und die
             // naechste Ebene bzw. die Vorgabe greift.
             $max = ($k === 'max_werte') ? self::MAX_WERTE_OBERGRENZE : self::MAX_TAGE;
@@ -61,6 +66,24 @@ final class Chart
             }
         }
         return true;
+    }
+
+    /**
+     * Die Grenzen aus einem Formular (Standort oder Vorgabe). Ein leeres Feld
+     * fehlt im Ergebnis; was keine Zahl ist, bleibt Text, gueltig() lehnt ab.
+     */
+    public static function ausFormular(array $post): array
+    {
+        $werte = array();
+        foreach (self::FELDER as $f) {
+            $roh = Grenze::eingabe($post, $f);
+            if ($roh === Grenze::EINGABE) {
+                $werte[$f] = Grenze::UNBEGRENZT;
+            } elseif ($roh !== '') {
+                $werte[$f] = (ctype_digit($roh) && strlen($roh) <= 9) ? (int)$roh : $roh;
+            }
+        }
+        return $werte;
     }
 
     public static function inhaberGrenzen(PDO $pdo): array
@@ -116,7 +139,7 @@ final class Chart
      * auch ueber der Vorgabe; eine ungueltige Angabe dort ergibt die Vorgabe
      * fuer alles.
      *
-     * @return array max_werte, detail_tage, stunden_tage (int), gesperrt (bool)
+     * @return array max_werte, detail_tage, stunden_tage (int, null = unbegrenzt), gesperrt (bool)
      */
     public static function wirksam(PDO $pdo, array $cfg, string $siteId): array
     {
@@ -130,19 +153,18 @@ final class Chart
                 $w[$k] = $v;
             }
         }
-        return array(
-            'max_werte'    => (int)$w['max_werte'],
-            'detail_tage'  => (int)$w['detail_tage'],
-            'stunden_tage' => (int)$w['stunden_tage'],
-            'gesperrt'     => $gesperrt,
-        );
+        $aus = array();
+        foreach (self::FELDER as $f) {
+            $aus[$f] = (int)$w[$f] === Grenze::UNBEGRENZT ? null : (int)$w[$f];
+        }
+        $aus['gesperrt'] = $gesperrt;
+        return $aus;
     }
 
     const UUID_MUSTER  = '/\A[0-9A-Za-z-]{1,64}\z/';
     // Ausgangsnamen tragen Unicode-Zeichen (z.B. das Theta der Temperaturausgaenge
     // "theta t", "theta c", "Q" mit Pfeil): Buchstaben, Ziffern, Symbole und "_".
     const OUT_MUSTER   = '/\A[\p{L}\p{M}\p{N}\p{S}_]{1,32}\z/u';
-    const AGENT_MAX    = 2000;
 
     private static function kuerzen(string $s, int $n): string
     {
@@ -669,8 +691,7 @@ final class Chart
     public static function auswahlFuerAgent(PDO $pdo, string $siteId): array
     {
         $st = $pdo->prepare(
-            'SELECT msno, block_uuid, out_name FROM fm_chart_sel WHERE site_id = ? ORDER BY msno, block_uuid, out_name LIMIT '
-            . self::AGENT_MAX
+            'SELECT msno, block_uuid, out_name FROM fm_chart_sel WHERE site_id = ? ORDER BY msno, block_uuid, out_name'
         );
         $st->execute(array($siteId));
         $aus = array();
@@ -678,6 +699,29 @@ final class Chart
             $aus[] = array('msno' => (int)$r['msno'], 'b' => (string)$r['block_uuid'], 'o' => (string)$r['out_name']);
         }
         return $aus;
+    }
+
+    /**
+     * Platz fuer die Auswahl in der Antwort an ein SmartFleet-Gateway, in Bytes.
+     *
+     * Die Firmware liest hoechstens 256 KB je Antwort (fm_sync.c). Eine
+     * laengere scheitert dort an der Signatur und wird GANZ verworfen, samt
+     * Auftraegen - das Gateway stuende still. Der Rest bleibt fuer Auftraege
+     * und Tresornamen. Reicht fuer gut 3000 Werte je Gateway.
+     */
+    const GATEWAY_BYTES = 200 * 1024;
+
+    /** Die Auswahl, gekuerzt auf GATEWAY_BYTES. */
+    public static function auswahlFuerGateway(array $liste): array
+    {
+        $bytes = 2;
+        foreach ($liste as $i => $e) {
+            $bytes += strlen((string)json_encode($e)) + 1;
+            if ($bytes > self::GATEWAY_BYTES) {
+                return array_slice($liste, 0, $i);
+            }
+        }
+        return $liste;
     }
 
     const ANFORDERUNG_MAX = 50;
@@ -702,7 +746,12 @@ final class Chart
      * Telemetrie erneut senden.
      */
     const ANFORDERUNG_INGEST_MAX = 500;
-    const INGEST_MAX  = 5000;
+    /**
+     * Chartwerte je Aufruf. Deutlich ueber Metrics::MAX_VALUES (5000): Den
+     * ersten Datensatz nimmt der Sync immer ganz an, und bei einer Auswahl
+     * ohne Hoechstzahl kann er allein groesser sein.
+     */
+    const INGEST_MAX  = 20000;
     const HISTORIE_MAX = 5000;
 
     /** Einzelansicht: 90 Tage (die Vorgabe) im 5-Minuten-Takt, ohne Zusammenfassen. */
@@ -1081,10 +1130,9 @@ final class Chart
     }
 
     /**
-     * Punkte einer Reihe. Passen mehr als HISTORIE_MAX Eimer in das
-     * Fenster, fasst SQL je w Sekunden zusammen (Mittel aus vsum/n, Maximum,
-     * t = erster Eimer der Gruppe) - vorher schnitt LIMIT die NEUESTEN Punkte
-     * ab, die Grob-Ansicht ueber 365 Tage endete dann Monate vor heute.
+     * Punkte einer Reihe. Passen mehr als $max Eimer in das Fenster, wird je w
+     * Sekunden zusammengefasst (gruppenbreite()), alte Tage dann aus den
+     * Stundenwerten (Metrics::stundenTeil()).
      *
      * $max senkt oder hebt die Punktzahl: eine Dashboard-Kachel braucht
      * weniger, die Einzelansicht zeigt jede Messung.
@@ -1093,16 +1141,67 @@ final class Chart
         PDO $pdo, string $siteId, int $msno, string $skey, int $step, int $von, int $bis, int $max = self::HISTORIE_MAX
     ): array
     {
+        $w = self::gruppenbreite($step, $von, $bis, $max);
+        $letzter = $w > 0 ? self::rand($pdo, $siteId, $msno, $skey, $step, $bis, false) : null;
+        $teile = array(array($step, $von, $bis));
+        if ($step === self::STEP_DETAIL && $w >= Metrics::STUNDEN_AB && $letzter !== null) {
+            $ersterWert    = max($von, (int)self::aeltester($pdo, $siteId, $msno, $skey, $step));
+            $ersteStunde   = self::aeltester($pdo, $siteId, $msno, $skey, self::STEP_STUNDE);
+            $letzteStunde  = self::rand($pdo, $siteId, $msno, $skey, self::STEP_STUNDE, $bis, false);
+            $teil = ($ersteStunde === null || $letzteStunde === null) ? null
+                : Metrics::stundenTeil($ersteStunde, $letzteStunde, $ersterWert, $letzter, $von, $bis);
+            if ($teil !== null) {
+                $w = self::STEP_STUNDE * (int)ceil($w / self::STEP_STUNDE);
+                $teile = array(
+                    array($step, $von, $teil[0] - 1), array(self::STEP_STUNDE, $teil[0], $teil[1] - 1), array($step, $teil[1], $bis),
+                );
+            }
+        }
         // Seit Stufe 4 liegen abgeschlossene Tage als Block in fm_chart_block,
         // nur die letzten zwei als Zeilen - beides zusammen ergibt die Reihe.
-        $p = ChartBlock::lesen($pdo, $siteId, $msno, array($skey), $step, $von, $bis);
-        $p = isset($p[$skey]) ? $p[$skey] : array();
+        // Zusammengefasst wird schon beim Lesen: Ohne Frist sind es 105 000
+        // Punkte je Jahr, als Ganzes sprengten sie memory_limit 128 MB.
+        $gruppen = array();
         $st = $pdo->prepare('SELECT bucket, vsum, vmax, n FROM fm_chart_data WHERE site_id = ? AND msno = ? AND skey = ? AND step = ? '
             . 'AND bucket >= ? AND bucket <= ?');
-        $st->execute(array($siteId, $msno, $skey, $step, $von, $bis));
-        self::zeilenDazu($p, $st->fetchAll());
-        ksort($p);
-        return self::punkte($p, $step, $von, $bis, $max);
+        foreach ($teile as list($s, $a, $b)) {
+            if ($b < $a) {
+                continue;
+            }
+            $st->execute(array($siteId, $msno, $skey, $s, $a, $b));
+            $zeilen = array();
+            self::zeilenDazu($zeilen, $st->fetchAll());
+            ChartBlock::jede($pdo, $siteId, $msno, array($skey), $s, $a, $b, function (string $sk, array $tag) use (&$gruppen, $w, $letzter) {
+                self::gruppieren($gruppen, $tag, $w, $letzter);
+            });
+            self::gruppieren($gruppen, $zeilen, $w, $letzter);
+        }
+        return self::punkte($gruppen, $max);
+    }
+
+    /** Aeltester Eimer einer Reihe in dieser Stufe, null ohne Werte. */
+    public static function aeltester(PDO $pdo, string $siteId, int $msno, string $skey, int $step): ?int
+    {
+        return self::rand($pdo, $siteId, $msno, $skey, $step, 4294967295, true);
+    }
+
+    /** Aeltester oder neuester Eimer einer Reihe bis $bis, aus Zeilen und Bloecken. */
+    private static function rand(PDO $pdo, string $siteId, int $msno, string $skey, int $step, int $bis, bool $anfang): ?int
+    {
+        $st = $pdo->prepare('SELECT ' . ($anfang ? 'MIN' : 'MAX')
+            . '(bucket) FROM fm_chart_data WHERE site_id = ? AND msno = ? AND skey = ? AND step = ? AND bucket <= ?');
+        $st->execute(array($siteId, $msno, $skey, $step, $bis));
+        $zeile = $st->fetchColumn();
+        $block = $anfang
+            ? ChartBlock::aeltester($pdo, $siteId, $msno, $skey, $step)
+            : ChartBlock::neuester($pdo, $siteId, $msno, $skey, $step, $bis);
+        if ($zeile === null || $zeile === false) {
+            return $block;
+        }
+        if ($block === null) {
+            return (int)$zeile;
+        }
+        return $anfang ? min($block, (int)$zeile) : max($block, (int)$zeile);
     }
 
     /** Zeilen aus fm_chart_data in Punkte bucket => [vsum, vmax, n] einrechnen (spaete Werte zu einem gepackten Tag addieren sich). */
@@ -1118,33 +1217,45 @@ final class Chart
     }
 
     /**
-     * Punkte fuer die Anzeige. Passen mehr als $max Eimer in das
-     * Fenster, wird je w Sekunden zusammengefasst (Mittel aus vsum/n, Maximum,
-     * t = erster Eimer der Gruppe; Gruppen an festen Grenzen t DIV w) - vorher
-     * schnitt LIMIT die NEUESTEN Punkte ab (E1). Der neueste Eimer bleibt
-     * immer ein eigener Punkt: Er ist der "aktuelle Wert" der Ansichten und
-     * darf kein Mittel mehrerer Messungen sein. Die zwei abgezogenen Plaetze
-     * sind er und die angeschnittene Gruppe am Anfang.
-     *
-     * @param array<int,array{0:float,1:float,2:int}> $p nach bucket sortiert
+     * Passen mehr als $max Eimer in das Fenster, wird je w Sekunden
+     * zusammengefasst (Mittel aus vsum/n, Maximum, t = erster Eimer der Gruppe;
+     * Gruppen an festen Grenzen t DIV w) - vorher schnitt LIMIT die NEUESTEN
+     * Punkte ab (E1). Die zwei abgezogenen Plaetze sind der neueste Eimer und
+     * die angeschnittene Gruppe am Anfang. 0 = nicht zusammenfassen.
      */
-    private static function punkte(array $p, int $step, int $von, int $bis, int $max): array
+    private static function gruppenbreite(int $step, int $von, int $bis, int $max): int
     {
         $eimer = $step > 0 ? intdiv(max(0, $bis - $von), $step) + 1 : 0;
-        $w = $eimer > $max ? $step * (int)ceil($eimer / max(1, $max - 2)) : 0;
-        end($p);
-        $letzter = key($p);
-        $gruppen = array();
+        return $eimer > $max ? $step * (int)ceil($eimer / max(1, $max - 2)) : 0;
+    }
+
+    /**
+     * Rechnet Eimer in die Gruppen ein, in beliebiger Reihenfolge. Der neueste
+     * Eimer bleibt immer ein eigener Punkt: Er ist der "aktuelle Wert" der
+     * Ansichten und darf kein Mittel mehrerer Messungen sein.
+     *
+     * @param array<int|string,array{0:int,1:float,2:float,3:int}> $gruppen [t, vsum, vmax, n]
+     * @param array<int,array{0:float,1:float,2:int}> $p bucket => [vsum, vmax, n]
+     */
+    private static function gruppieren(array &$gruppen, array $p, int $w, ?int $letzter): void
+    {
         foreach ($p as $t => $v) {
             $g = $w > 0 ? ($t === $letzter ? 'letzter' : intdiv($t, $w)) : $t;
             if (!isset($gruppen[$g])) {
                 $gruppen[$g] = array($t, $v[0], $v[1], $v[2]);
             } else {
+                $gruppen[$g][0] = min($gruppen[$g][0], $t);
                 $gruppen[$g][1] += $v[0];
                 $gruppen[$g][2] = max($gruppen[$g][2], $v[1]);
                 $gruppen[$g][3] += $v[2];
             }
         }
+    }
+
+    /** Die Gruppen als Punkte fuer die Anzeige, nach Zeit sortiert. */
+    private static function punkte(array $gruppen, int $max): array
+    {
+        usort($gruppen, function (array $a, array $b): int { return $a[0] <=> $b[0]; });
         $aus = array();
         foreach ($gruppen as $x) {
             $n = $x[3];
@@ -1271,7 +1382,8 @@ final class Chart
 
     /**
      * Loescht je Standort Detailwerte nach der Detailfrist und Stundenwerte
-     * nach der Stundenfrist (wirksame Grenzen des Standorts).
+     * nach der Stundenfrist (wirksame Grenzen des Standorts). Eine Stufe ohne
+     * Frist bleibt unangetastet.
      */
     public static function prune(PDO $pdo, int $now, float $deadline, array $cfg): array
     {
@@ -1281,6 +1393,9 @@ final class Chart
             $site = (string)$s['site_id'];
             $g = self::wirksam($pdo, $cfg, $site);
             foreach (array(self::STEP_DETAIL => $g['detail_tage'], self::STEP_STUNDE => $g['stunden_tage']) as $step => $tage) {
+                if ($tage === null) {
+                    continue;   // unbegrenzt
+                }
                 $grenze = $now - $tage * 86400;
                 $del = $pdo->prepare(
                     'DELETE FROM fm_chart_data WHERE site_id = ? AND step = ? AND bucket < ? LIMIT ' . self::PRUNE_BATCH

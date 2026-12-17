@@ -767,6 +767,10 @@ final class Sync
         // Standortweite msno -> lokale Nummern dieses Geraets, Fremdes
         // herausgefiltert (Spec 2026-10-06-mehrere-geraete, 5.4).
         $antwort = Uebersetzung::ausgang($pdo, $geraet, $antwort);
+        // Erst jetzt kuerzen: gezaehlt werden nur die Werte dieses Gateways.
+        if (isset($antwort['charts_auswahl']) && isset($geraet['typ']) && $geraet['typ'] === 'esp32') {
+            $antwort['charts_auswahl'] = Chart::auswahlFuerGateway($antwort['charts_auswahl']);
+        }
         return array('status' => 200, 'data' => $antwort);
     }
 

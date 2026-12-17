@@ -17,6 +17,7 @@ foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Me
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
+require_once __DIR__ . '/../lib/Ui/Grenzfeld.php';
 require_once __DIR__ . '/../lib/Ui/Firmware.php';
 require_once __DIR__ . '/../lib/Ui/Popup.php';
 require_once __DIR__ . '/../lib/Ui/Loeschfolgen.php';
@@ -138,22 +139,16 @@ function site_storage_vorbelegung(?int $limitBytes): array
 
 /**
  * Alles, was UNTER dem Speicherplatz-Formelement steht, in dieser
- * Reihenfolge (Nutzerwunsch): optional der "leer lassen"-Hilfetext, dann
- * der Prozentbalken (Farbe nach Schwelle, FM\Storage::WARN_FREI_PROZENT/
+ * Reihenfolge (Nutzerwunsch): der Prozentbalken (Farbe nach Schwelle, FM\Storage::WARN_FREI_PROZENT/
  * ERROR_FREI_PROZENT), dann der Belegt-Text. Ohne Grenze entfaellt der
  * Balken - "Prozent frei" ist ohne Nenner nicht definiert -, der Text
  * meldet dann nur die belegte Groesse. Eigene Funktion statt inline an
  * zwei Stellen (Formular UND schreibgeschuetzte Anzeige), damit beide
- * garantiert denselben Aufbau zeigen; $mitLeerHinweis ist nur im Formular
- * wahr - die schreibgeschuetzte Anzeige hat kein Eingabefeld, auf das sich
- * "leer lassen" beziehen koennte.
+ * garantiert denselben Aufbau zeigen.
  */
-function site_storage_unterhalb_html(int $belegt, ?int $limitBytes, bool $mitLeerHinweis): string
+function site_storage_unterhalb_html(int $belegt, ?int $limitBytes): string
 {
     $html = '';
-    if ($mitLeerHinweis) {
-        $html .= '<span class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('site.speicher_leer_hinweis')) . '</span>' . "\n";
-    }
     if ($limitBytes === null || $limitBytes <= 0) {
         $html .= '<span class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t(
             'site.speicher_belegt_unbegrenzt', FM\Ui\Layout::groesse($belegt)
@@ -415,7 +410,7 @@ function site_chart_grenzen_html(?array $g, string $siteId, string $csrf, bool $
             . '<table class="fm-table"><thead><tr><th>' . $esc(FM\Lang::t('site.chart_grenzen_spalte')) . '</th><th>'
             . $esc(FM\Lang::t('site.chart_grenzen_spalte_wert')) . '</th></tr></thead><tbody>' . "\n";
         foreach ($felder as $f => $text) {
-            $h .= '<tr><td>' . $esc(FM\Lang::t($text)) . '</td><td>' . (int)$g['wirksam'][$f] . '</td></tr>' . "\n";
+            $h .= '<tr><td>' . $esc(FM\Lang::t($text)) . '</td><td>' . $esc(FM\Ui\Grenzfeld::text($g['wirksam'][$f])) . '</td></tr>' . "\n";
         }
         $h .= '</tbody></table>' . "\n";
         if (!$gesperrt) {
@@ -429,11 +424,14 @@ function site_chart_grenzen_html(?array $g, string $siteId, string $csrf, bool $
         . '<input type="hidden" name="site" value="' . $esc($siteId) . '">' . "\n"
         . '<input type="hidden" name="csrf" value="' . $esc($csrf) . '">' . "\n";
     foreach ($felder as $f => $text) {
-        $max = $f === 'max_werte' ? FM\Chart::MAX_WERTE_OBERGRENZE : FM\Chart::MAX_TAGE;
-        $h .= '<label class="fm-form-label"><span class="fm-form-label-text">' . $esc(FM\Lang::t($text)) . '</span>'
-            . '<span class="fm-form-control"><input type="number" class="fm-input-tage" name="' . $f . '" min="1" max="' . $max
-            . '" value="' . (isset($g['eigene'][$f]) ? (int)$g['eigene'][$f] : '') . '" placeholder="' . (int)$g['vorgabe'][$f]
-            . '"></span></label>' . "\n";
+        $eigen = isset($g['eigene'][$f]) ? (int)$g['eigene'][$f] : null;
+        $vorgabe = (int)$g['vorgabe'][$f];
+        $h .= FM\Ui\Grenzfeld::html(array(
+            'name' => $f, 'label' => FM\Lang::t($text), 'warnung' => FM\Lang::t('grenze.warnung_' . $f),
+            'wert' => $eigen === FM\Grenze::UNBEGRENZT ? null : (string)$eigen,
+            'max' => $f === 'max_werte' ? FM\Chart::MAX_WERTE_OBERGRENZE : FM\Chart::MAX_TAGE,
+            'platzhalter' => $vorgabe === FM\Grenze::UNBEGRENZT ? '∞' : (string)$vorgabe,
+        ));
     }
     return $h . '<button type="submit" class="fm-btn" data-speichern>' . $esc(FM\Lang::t('kopf.speichern')) . '</button>' . "\n"
         . '<button type="submit" name="chart_vorgabe" value="1" class="fm-btn fm-btn-sekundaer" formnovalidate data-speichern>'
@@ -1430,7 +1428,7 @@ function site_seite_rendern(
             . '</th><th>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_aufbewahrung')) . '</th></tr></thead><tbody>' . "\n";
         foreach ($retention as $step => $ttl) {
             echo '<tr><td>' . FM\Ui\Layout::esc(FM\Lang::t('site.einheit_sekunden', (int)$step)) . '</td>'
-                . '<td>' . FM\Ui\Layout::esc(FM\Lang::t('site.einheit_tage', (int)round($ttl / 86400))) . '</td></tr>' . "\n";
+                . '<td>' . FM\Ui\Layout::esc($ttl === null ? FM\Lang::t('grenze.unbegrenzt') : FM\Lang::t('site.einheit_tage', (int)round($ttl / 86400))) . '</td></tr>' . "\n";
         }
         echo '</tbody></table>' . "\n";
         if (!$retentionGesperrt) {
@@ -1438,19 +1436,21 @@ function site_seite_rendern(
         }
     } else {
         // Label OHNE Erklaerung (Nutzerwunsch 2026-09-06) - die steht bereits
-        // im Hinweistext oben ("5-Minuten-Takt, danach Stundenwert"). Die
-        // Einheit "Tage" haengt mit etwas Abstand rechts am Eingabefeld
-        // (.fm-input-einheit), statt Teil des Labeltexts zu sein.
+        // im Hinweistext oben ("5-Minuten-Takt, danach Stundenwert").
         echo '<form method="post" action="action.php" class="fm-form-row">' . "\n";
         echo '<input type="hidden" name="aktion" value="retention_speichern">' . "\n";
         echo '<input type="hidden" name="site" value="' . FM\Ui\Layout::esc($site['id']) . '">' . "\n";
         echo '<input type="hidden" name="csrf" value="' . FM\Ui\Layout::esc($csrf) . '">' . "\n";
-        echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('site.retention_label_fein')) . '</span>'
-            . '<span class="fm-form-control"><input type="number" class="fm-input-tage" name="retention_tage_fein" min="1" max="' . FM\Metrics::RETENTION_MAX_TAGE . '" required value="'
-            . (int)round($retention[300] / 86400) . '"><span class="fm-input-einheit">' . FM\Ui\Layout::esc(FM\Lang::t('site.einheit_tage_kurz')) . '</span></span></label>' . "\n";
-        echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('site.retention_label_grob')) . '</span>'
-            . '<span class="fm-form-control"><input type="number" class="fm-input-tage" name="retention_tage_grob" min="1" max="' . FM\Metrics::RETENTION_MAX_TAGE . '" required value="'
-            . (int)round($retention[3600] / 86400) . '"><span class="fm-input-einheit">' . FM\Ui\Layout::esc(FM\Lang::t('site.einheit_tage_kurz')) . '</span></span></label>' . "\n";
+        // Fein unbegrenzt zieht Grob mit: Die Stundenwerte duerfen nie kuerzer
+        // bleiben als die 5-Minuten-Werte.
+        foreach (array('fein' => 300, 'grob' => 3600) as $stufe => $step) {
+            echo FM\Ui\Grenzfeld::html(array(
+                'name' => 'retention_tage_' . $stufe, 'label' => FM\Lang::t('site.retention_label_' . $stufe),
+                'warnung' => FM\Lang::t('grenze.warnung_retention_' . $stufe),
+                'wert' => $retention[$step] === null ? null : (string)(int)round($retention[$step] / 86400),
+                'max' => FM\Metrics::RETENTION_MAX_TAGE, 'pflicht' => true, 'einheit' => FM\Lang::t('site.einheit_tage_kurz'),
+            ) + ($stufe === 'fein' ? array('zieht' => 'retention_tage_grob') : array()));
+        }
         echo '<button type="submit" class="fm-btn" data-speichern>' . FM\Ui\Layout::esc(FM\Lang::t('kopf.speichern')) . '</button>' . "\n";
         echo '</form>' . "\n";
     }
@@ -1473,7 +1473,7 @@ function site_seite_rendern(
         echo '<table class="fm-table"><thead><tr><th>' . FM\Ui\Layout::esc(FM\Lang::t('site.retention_label_meldungen'))
             . '</th><th>' . FM\Ui\Layout::esc(FM\Lang::t('site.spalte_aufbewahrung')) . '</th></tr></thead><tbody>' . "\n";
         echo '<tr><td>' . FM\Ui\Layout::esc(FM\Lang::t('site.retention_label_meldungen')) . '</td>'
-            . '<td>' . FM\Ui\Layout::esc(FM\Lang::t('site.meldungen_tage', $meldungenTage)) . '</td></tr>' . "\n";
+            . '<td>' . FM\Ui\Layout::esc($meldungenTage === null ? FM\Lang::t('grenze.unbegrenzt') : FM\Lang::t('site.meldungen_tage', $meldungenTage)) . '</td></tr>' . "\n";
         echo '</tbody></table>' . "\n";
         if (!$meldungenGesperrt) {
             echo '<p class="fm-form-help fm-hinweis-abstand">' . FM\Ui\Layout::esc(FM\Lang::t('site.retention_keine_berechtigung')) . '</p>' . "\n";
@@ -1483,9 +1483,11 @@ function site_seite_rendern(
         echo '<input type="hidden" name="aktion" value="meldungen_retention_speichern">' . "\n";
         echo '<input type="hidden" name="site" value="' . FM\Ui\Layout::esc($site['id']) . '">' . "\n";
         echo '<input type="hidden" name="csrf" value="' . FM\Ui\Layout::esc($csrf) . '">' . "\n";
-        echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('site.retention_label_meldungen')) . '</span>'
-            . '<span class="fm-form-control"><input type="number" class="fm-input-tage" name="meldungen_retention_tage" min="1" required value="'
-            . $meldungenTage . '"><span class="fm-input-einheit">' . FM\Ui\Layout::esc(FM\Lang::t('site.einheit_tage_kurz')) . '</span></span></label>' . "\n";
+        echo FM\Ui\Grenzfeld::html(array(
+            'name' => 'meldungen_retention_tage', 'label' => FM\Lang::t('site.retention_label_meldungen'),
+            'warnung' => FM\Lang::t('grenze.warnung_meldungen'), 'wert' => $meldungenTage === null ? null : (string)$meldungenTage,
+            'pflicht' => true, 'einheit' => FM\Lang::t('site.einheit_tage_kurz'),
+        ));
         echo '<button type="submit" class="fm-btn" data-speichern>' . FM\Ui\Layout::esc(FM\Lang::t('kopf.speichern')) . '</button>' . "\n";
         echo '</form>' . "\n";
     }
@@ -1612,10 +1614,8 @@ function site_seite_rendern(
     // ab Rolle Administrator und bei config.php-Sperre eingeschraenkt,
     // dasselbe Muster wie "Aufbewahrung Messwerte" oben.
     //
-    // Reihenfolge UNTER dem Formelement (Nutzerwunsch, exakt in dieser
-    // Reihenfolge): Hilfetext ("leer lassen ...") direkt darunter, dann mit
-    // sichtbarem Abstand der Balken, danach der Belegt-Text ("X von Y
-    // belegt"). Alle drei stecken zusammen mit der Eingabe-Zeile in
+    // Reihenfolge UNTER dem Formelement (Nutzerwunsch): erst der Balken, dann
+    // der Belegt-Text ("X von Y belegt"). Beide stecken zusammen mit der Eingabe-Zeile in
     // .fm-storage-spalte (display:inline-flex, flex-direction:column) -
     // keins von ihnen hat ein eigenes Breitenmass, "align-items: stretch"
     // (Vorgabe einer Flex-Spalte) zieht sie deshalb auf die Breite des
@@ -1635,7 +1635,7 @@ function site_seite_rendern(
         echo '<p class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('site.speicher_label')) . '</p>' . "\n";
         echo '<p>' . FM\Ui\Layout::esc($storageLimit !== null
             ? FM\Ui\Layout::groesse($storageLimit) : FM\Lang::t('site.speicher_unbegrenzt')) . '</p>' . "\n";
-        echo site_storage_unterhalb_html($storageBelegt, $storageLimit, false);
+        echo site_storage_unterhalb_html($storageBelegt, $storageLimit);
         if (!$storageGesperrt) {
             echo '<p class="fm-form-help fm-hinweis-abstand">' . FM\Ui\Layout::esc(FM\Lang::t('site.retention_keine_berechtigung')) . '</p>' . "\n";
         }
@@ -1645,16 +1645,15 @@ function site_seite_rendern(
         echo '<input type="hidden" name="aktion" value="storage_speichern">' . "\n";
         echo '<input type="hidden" name="site" value="' . FM\Ui\Layout::esc($site['id']) . '">' . "\n";
         echo '<input type="hidden" name="csrf" value="' . FM\Ui\Layout::esc($csrf) . '">' . "\n";
-        echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t('site.speicher_label')) . '</span>'
-            . '<span class="fm-form-control"><span class="fm-storage-spalte">'
-            . '<span class="fm-storage-eingabe"><input type="number" class="fm-input-tage" name="storage_wert" min="0" step="0.001" value="'
-            . FM\Ui\Layout::esc($storageVorWert) . '">'
-            . '<select name="storage_einheit">'
-            . '<option value="MB"' . ($storageVorEinheit === 'MB' ? ' selected' : '') . '>' . FM\Ui\Layout::esc(FM\Lang::t('site.einheit_mb')) . '</option>'
-            . '<option value="GB"' . ($storageVorEinheit === 'GB' ? ' selected' : '') . '>' . FM\Ui\Layout::esc(FM\Lang::t('site.einheit_gb')) . '</option>'
-            . '</select></span>'
-            . site_storage_unterhalb_html($storageBelegt, $storageLimit, true)
-            . '</span></span></label>' . "\n";
+        echo FM\Ui\Grenzfeld::html(array(
+            'name' => 'storage_wert', 'label' => FM\Lang::t('site.speicher_label'), 'warnung' => FM\Lang::t('grenze.warnung_speicher'),
+            'wert' => $storageLimit === null ? null : $storageVorWert, 'min' => '0', 'step' => '0.001', 'pflicht' => true,
+            'auswahl' => '<select name="storage_einheit" aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('site.speicher_einheit')) . '">'
+                . '<option value="MB"' . ($storageVorEinheit === 'MB' ? ' selected' : '') . '>' . FM\Ui\Layout::esc(FM\Lang::t('site.einheit_mb')) . '</option>'
+                . '<option value="GB"' . ($storageVorEinheit === 'GB' ? ' selected' : '') . '>' . FM\Ui\Layout::esc(FM\Lang::t('site.einheit_gb')) . '</option>'
+                . '</select>',
+            'darunter' => site_storage_unterhalb_html($storageBelegt, $storageLimit),
+        ));
         echo '<button type="submit" class="fm-btn" data-speichern>' . FM\Ui\Layout::esc(FM\Lang::t('kopf.speichern')) . '</button>' . "\n";
         echo '</form>' . "\n";
     }

@@ -31,6 +31,7 @@ namespace FM;
 
 use PDO;
 
+require_once __DIR__ . '/Grenze.php';
 require_once __DIR__ . '/Meta.php';
 require_once __DIR__ . '/Store.php';
 require_once __DIR__ . '/Events.php';
@@ -282,6 +283,11 @@ final class Metrics
      *
      * Einzelne, gueltig benannte Stufen ueberschreiben die Vorgabe gezielt;
      * nicht genannte Stufen bleiben bei der Vorgabe.
+     *
+     * Grenze::UNBEGRENZT als Dauer wird zu null: diese Stufe wird nie
+     * geloescht.
+     *
+     * @return array<int,?int>
      */
     public static function retentionFor(array $cfg, array $cfgFallback = array()): array
     {
@@ -294,7 +300,7 @@ final class Metrics
 
     /**
      * @param mixed $raw
-     * @return array<int,int>|null null, wenn $raw kein brauchbares
+     * @return array<int,?int>|null null, wenn $raw kein brauchbares
      *   Retention-Array ist (siehe retentionFor()) - der Aufrufer faellt
      *   dann auf RETENTION zurueck.
      */
@@ -308,10 +314,10 @@ final class Metrics
             if (!is_int($step) || !isset(self::RETENTION[$step])) {
                 return null;
             }
-            if (!is_int($ttl) || $ttl <= 0) {
+            if (!is_int($ttl) || ($ttl <= 0 && $ttl !== Grenze::UNBEGRENZT)) {
                 return null;
             }
-            $out[$step] = $ttl;
+            $out[$step] = $ttl === Grenze::UNBEGRENZT ? null : $ttl;
         }
         return $out;
     }
@@ -1063,7 +1069,8 @@ final class Metrics
      *
      * $max > 0 begrenzt die Punktzahl (Dashboard-Kachel): Dann fasst SQL je
      * w Sekunden zusammen, der neueste Eimer bleibt ein eigener Punkt - wie
-     * Chart::historie().
+     * Chart::historie(). Alte Tage liest sie dann aus den Stundenwerten
+     * (stundenTeil()).
      *
      * @return array<int,array{bucket:int,wert:float}>
      */
@@ -1076,9 +1083,24 @@ final class Metrics
         $eimer = $step > 0 ? intdiv(max(0, $bis - $von), $step) + 1 : 0;
         if ($max > 0 && $eimer > $max) {
             $w  = $step * (int)ceil($eimer / max(1, $max - 2));
-            $st = $pdo->prepare('SELECT MAX(bucket) FROM fm_metric_hist ' . $wo);
-            $st->execute($arg);
-            $letzter = (int)$st->fetchColumn();
+            $rand = $pdo->prepare('SELECT MIN(bucket) AS a, MAX(bucket) AS z FROM fm_metric_hist ' . $wo);
+            $rand->execute($arg);
+            $detail = $rand->fetch(PDO::FETCH_ASSOC);
+            $rand->closeCursor();
+            $letzter = (int)$detail['z'];
+            if ($step === 300 && $w >= self::STUNDEN_AB && $detail['a'] !== null) {
+                $rand->execute(array($siteId, $scope, $msno, $mkey, 3600, $von - $von % 3600, $bis));
+                $stunde = $rand->fetch(PDO::FETCH_ASSOC);
+                $rand->closeCursor();
+                $teil = $stunde['a'] === null ? null
+                    : self::stundenTeil((int)$stunde['a'], (int)$stunde['z'], (int)$detail['a'], $letzter, $von, $bis);
+                if ($teil !== null) {
+                    $w   = 3600 * (int)ceil($w / 3600);
+                    $wo  = 'WHERE site_id = ? AND scope = ? AND msno = ? AND mkey = ? AND ((step = 3600 AND bucket >= ? AND bucket < ?) '
+                        . 'OR (step = 300 AND bucket >= ? AND bucket < ?) OR (step = 300 AND bucket BETWEEN ? AND ?)) ';
+                    $arg = array($siteId, $scope, $msno, $mkey, $teil[0], $teil[1], $von, $teil[0], $teil[1], $bis);
+                }
+            }
             $st = $pdo->prepare(
                 'SELECT MIN(bucket) AS b, SUM(vsum) AS s, SUM(n) AS z FROM fm_metric_hist ' . $wo
                 . 'GROUP BY (bucket = ' . $letzter . '), (bucket DIV ' . $w . ') ORDER BY b ASC'
@@ -1096,6 +1118,53 @@ final class Metrics
             $out[] = array('bucket' => (int)$row['b'], 'wert' => (float)$row['s'] / $n);
         }
         return $out;
+    }
+
+    /**
+     * Ab dieser Gruppenbreite liest historie() alte Tage aus den Stundenwerten.
+     * Die Breite wird dafuer auf volle Stunden aufgerundet; ab vier Stunden macht
+     * das hoechstens ein Viertel aus, darunter saehe man es.
+     */
+    const STUNDEN_AB = 4 * 3600;
+
+    /**
+     * Der Teil [a, b) eines Fensters von 5-Minuten-Werten, fuer den die
+     * Stundenwerte genuegen - gefragt nur ab STUNDEN_AB. Summe, Anzahl und Maximum einer Stunde sind dieselben,
+     * es ist ein Zwoelftel der Zeilen: Ohne Frist sind es sonst 105 000 je Jahr
+     * und Kachel. Heute, gestern und der neueste Messwert bleiben
+     * 5-Minuten-Werte, dort kann eine Stunde noch unfertig sein.
+     *
+     * @return array{0:int,1:int}|null null, wenn die Stundenwerte weniger weit
+     *         zurueckreichen als die 5-Minuten-Werte oder nichts zu holen ist
+     */
+    public static function stundenTeil(int $ersteStunde, int $letzteStunde, int $ersterWert, int $letzterWert, int $von, int $bis): ?array
+    {
+        if ($ersteStunde > $ersterWert) {
+            return null;
+        }
+        $a = 3600 * (int)ceil($von / 3600);
+        $b = min($bis - $bis % 86400 - 86400, $letzteStunde + 3600, $letzterWert - $letzterWert % 3600);
+        return $b > $a ? array($a, $b) : null;
+    }
+
+    /**
+     * Aeltester Eimer ueber mehrere Kennzahlen eines Geraets, null ohne Werte.
+     *
+     * @param string[] $mkeys
+     */
+    public static function aeltester(PDO $pdo, string $siteId, string $scope, int $msno, array $mkeys, int $step): ?int
+    {
+        $aus = null;
+        $st = $pdo->prepare('SELECT MIN(bucket) FROM fm_metric_hist WHERE site_id = ? AND scope = ? AND msno = ? AND mkey = ? AND step = ?');
+        foreach ($mkeys as $mkey) {
+            $st->execute(array($siteId, $scope, $msno, $mkey, $step));
+            $b = $st->fetchColumn();
+            $st->closeCursor();
+            if ($b !== null && $b !== false && ($aus === null || (int)$b < $aus)) {
+                $aus = (int)$b;
+            }
+        }
+        return $aus;
     }
 
     /**
@@ -1278,6 +1347,9 @@ final class Metrics
 
                 $retention = self::retentionFor($store->config($siteId), $cfgFallback);
                 foreach ($retention as $step => $ttl) {
+                    if ($ttl === null) {
+                        continue;   // unbegrenzt
+                    }
                     if (microtime(true) >= $deadline) {
                         return array('deleted' => $deleted, 'done' => false, 'locked' => true);
                     }

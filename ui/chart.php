@@ -48,7 +48,10 @@ function chart_wert_daten_lesen(
         return null;
     }
     $skey = (string)$row['skey'];
-    $spanne = FM\Spanne::standort($pdo, $cfg, $siteId)['wert'];
+    $frist = FM\Spanne::standort($pdo, $cfg, $siteId)['wert'];
+    $spanne = FM\Spanne::reihe($frist, $now, function (int $step) use ($pdo, $siteId, $msno, $skey): ?int {
+        return FM\Chart::aeltester($pdo, $siteId, $msno, $skey, $step);
+    });
     $fein = FM\Chart::historie(
         $pdo, $siteId, $msno, $skey, FM\Chart::STEP_DETAIL, $now - $spanne['fein'], $now, FM\Chart::HISTORIE_MAX_EINZEL
     );
@@ -61,7 +64,7 @@ function chart_wert_daten_lesen(
             $row['einheit_kat'] === null ? '' : (string)$row['einheit_kat']
         ),
         'fein' => $fein, 'grob' => $grob,
-        'spanne_fein' => $spanne['fein'] * 1000, 'spanne_grob' => $spanne['grob'] * 1000,
+        'spanne_fein' => $spanne['fein'] * 1000, 'spanne_grob' => $spanne['grob'] * 1000, 'frist_fein' => $frist['fein'],
     );
 }
 
@@ -83,6 +86,8 @@ function chart_wert_seite_rendern(
     $siteUrl = 'site.php?' . http_build_query(array('id' => $kontext['site_id'], 'tab' => 'charts'));
     $msUrl   = 'miniserver.php?' . http_build_query(array('site' => $kontext['site_id'], 'msno' => $kontext['msno'], 'tab' => 'charts'));
     $titel   = $daten['label'] . ' - ' . $kontext['ms_name'];
+    // null = ohne Frist; dann nennt der Knopf keine Laenge.
+    $fristFein = array_key_exists('frist_fein', $daten) ? $daten['frist_fein'] : intdiv($daten['spanne_fein'], 1000);
 
     $extraHead = '<script src="assets/echarts-5.6.0.min.js?v=' . FM\Ui\Layout::assetVersion('echarts-5.6.0.min.js') . '"></script>' . "\n"
         . '<script src="assets/fm-charts.js?v=' . FM\Ui\Layout::assetVersion('fm-charts.js') . '"></script>' . "\n";
@@ -114,7 +119,7 @@ function chart_wert_seite_rendern(
         . 'data-label="' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_aktueller_wert')) . '"></div>' . "\n";
     echo '<div class="fm-verlauf-werkzeugleiste">' . "\n";
     echo '<div class="fm-verlauf-bereich" role="group" aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_zeitraum')) . '">' . "\n";
-    echo '<button type="button" class="fm-verlauf-bereich-knopf fm-aktiv" data-stufe="fein">' . FM\Ui\Layout::esc(FM\Spanne::text(intdiv($daten['spanne_fein'], 1000))) . '</button>' . "\n";
+    echo '<button type="button" class="fm-verlauf-bereich-knopf fm-aktiv" data-stufe="fein">' . FM\Ui\Layout::esc(FM\Spanne::text($fristFein)) . '</button>' . "\n";
     echo '<button type="button" class="fm-verlauf-bereich-knopf" data-stufe="grob">' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_stunden')) . '</button>' . "\n";
     echo '</div>' . "\n";
     // Download, Bild-Export, Bereich-Zoom, Freigabe, automatische
@@ -170,7 +175,7 @@ function chart_wert_seite_rendern(
     //   * Lag die Verdrahtung innerhalb von if ($hatDaten), blieb der Knopf
     //     bei einem Chart ohne Messwerte tot, obwohl er sichtbar ist.
     if ($darfFreigeben) {
-        echo FM\Ui\FreigabeModal::html($csrf, intdiv($daten['spanne_fein'], 1000));
+        echo FM\Ui\FreigabeModal::html($csrf, $fristFein);
         echo '<script src="assets/freigabe.js?v=' . FM\Ui\Layout::assetVersion('freigabe.js') . '"></script>' . "\n";
         echo '<script>' . "\n"
             . '(function () {' . "\n"

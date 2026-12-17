@@ -186,8 +186,23 @@ final class ChartBlock
     public static function lesen(PDO $pdo, string $siteId, int $msno, array $skeys, int $step, int $von, int $bis): array
     {
         $aus = array();
+        self::jede($pdo, $siteId, $msno, $skeys, $step, $von, $bis, function (string $skey, array $tag) use (&$aus) {
+            $aus[$skey] = isset($aus[$skey]) ? $aus[$skey] + $tag : $tag;
+        });
+        return $aus;
+    }
+
+    /**
+     * Ruft $fn(skey, bucket => [vsum, vmax, n]) je Block im Fenster auf,
+     * aelteste zuerst. So liegt nie mehr als ein Tag ausgepackt im Speicher.
+     *
+     * @param string[] $skeys
+     */
+    public static function jede(
+        PDO $pdo, string $siteId, int $msno, array $skeys, int $step, int $von, int $bis, callable $fn
+    ): void {
         if (count($skeys) === 0) {
-            return $aus;
+            return;
         }
         try {
             // prepare mit im try: ohne Emulation meldet schon prepare() die fehlende Tabelle.
@@ -196,20 +211,55 @@ final class ChartBlock
             $st->execute(array_merge(array($siteId, $msno, $step, $von - ($von % self::TAG), $bis), array_values($skeys)));
         } catch (\PDOException $e) {
             if (self::tabelleFehlt($e)) {
-                return $aus;
+                return;
             }
             throw $e;
         }
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $b) {
             $tag = (int)$b['tag'];
-            foreach (self::dekodieren((int)$b['format'], (string)$b['daten'], $step) as $s => $p) {
+            $p = array();
+            foreach (self::dekodieren((int)$b['format'], (string)$b['daten'], $step) as $s => $v) {
                 $t = $tag + $s * $step;
                 if ($t >= $von && $t <= $bis) {
-                    $aus[(string)$b['skey']][$t] = $p;
+                    $p[$t] = $v;
                 }
             }
+            if (count($p) > 0) {
+                $fn((string)$b['skey'], $p);
+            }
         }
-        return $aus;
+    }
+
+    /** Aeltester Eimer einer Reihe, null ohne Bloecke. */
+    public static function aeltester(PDO $pdo, string $siteId, int $msno, string $skey, int $step): ?int
+    {
+        return self::rand($pdo, $siteId, $msno, $skey, $step, PHP_INT_MAX, true);
+    }
+
+    /** Neuester Eimer einer Reihe bis $bis, null ohne Bloecke. */
+    public static function neuester(PDO $pdo, string $siteId, int $msno, string $skey, int $step, int $bis): ?int
+    {
+        return self::rand($pdo, $siteId, $msno, $skey, $step, $bis, false);
+    }
+
+    private static function rand(PDO $pdo, string $siteId, int $msno, string $skey, int $step, int $bis, bool $anfang): ?int
+    {
+        try {
+            $st = $pdo->prepare('SELECT tag, format, daten FROM fm_chart_block WHERE site_id = ? AND msno = ? AND skey = ? AND step = ? '
+                . 'AND tag <= ? ORDER BY tag ' . ($anfang ? 'ASC' : 'DESC') . ' LIMIT 1');
+            $st->execute(array($siteId, $msno, $skey, $step, $bis));
+            $b = $st->fetch(PDO::FETCH_ASSOC);
+        } catch (\PDOException $e) {
+            if (self::tabelleFehlt($e)) {
+                return null;
+            }
+            throw $e;
+        }
+        if ($b === false) {
+            return null;
+        }
+        $slots = array_keys(self::dekodieren((int)$b['format'], (string)$b['daten'], $step));
+        return count($slots) === 0 ? null : (int)$b['tag'] + ($anfang ? min($slots) : max($slots)) * $step;
     }
 
     /** Bloecke, die ganz vor $grenze liegen, loeschen. @return int geloeschte Bloecke */

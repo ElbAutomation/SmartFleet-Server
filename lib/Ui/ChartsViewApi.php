@@ -28,8 +28,8 @@ final class ChartsViewApi
     const SEITE = 25;
     /** Hoechstzahl Schluessel je "verlauf"-Aufruf - ein Kartenblock. */
     const VERLAUF_MAX = self::SEITE;
-    /** Hoechstzahl Zeilen je "reihenfolge_speichern"-Aufruf (= Chart::AGENT_MAX). */
-    const REIHENFOLGE_MAX = 2000;
+    /** Hoechstzahl Zeilen je "reihenfolge_speichern"-Aufruf; die Liste traegt alle Karten. */
+    const REIHENFOLGE_MAX = Chart::MAX_WERTE_OBERGRENZE;
 
     public static function entscheiden(
         PDO $pdo, array $chk, array $wer, string $siteId, string $aktion, array $daten, int $now,

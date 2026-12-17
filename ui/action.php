@@ -370,15 +370,23 @@ function retention_entscheiden(
         return $nein('gesperrt');
     }
 
-    if (!ctype_digit($tageFein) || (int)$tageFein <= 0 || !ctype_digit($tageGrob) || (int)$tageGrob <= 0) {
-        return $nein('retention_ungueltig');
+    // Ohne Frist (FM\Grenze::EINGABE): Fein zieht Grob mit, sonst waeren die
+    // Stundenwerte kuerzer da als die 5-Minuten-Werte.
+    $ohne = FM\Grenze::EINGABE;
+    if ($tageFein === $ohne) {
+        $tageGrob = $ohne;
+    }
+    foreach (array($tageFein, $tageGrob) as $t) {
+        if ($t !== $ohne && (!ctype_digit($t) || (int)$t <= 0)) {
+            return $nein('retention_ungueltig');
+        }
     }
     // Feinaufloesung laenger als die grobe ergaebe Luecken in der Mitte;
     // Obergrenze Metrics::RETENTION_MAX_TAGE.
-    if ((int)$tageFein > (int)$tageGrob) {
+    if ($tageGrob !== $ohne && (int)$tageFein > (int)$tageGrob) {
         return $nein('retention_reihenfolge');
     }
-    if ((int)$tageGrob > FM\Metrics::RETENTION_MAX_TAGE) {
+    if (max((int)$tageFein, (int)$tageGrob) > FM\Metrics::RETENTION_MAX_TAGE) {
         return $nein('retention_zu_lang');
     }
 
@@ -392,8 +400,8 @@ function retention_entscheiden(
     // Schluessel (z.B. backup_erwartet, stumm_bis) bleiben unangetastet.
     $config = $store->config($siteId);
     $config['retention'] = array(
-        300  => (int)$tageFein * 86400,
-        3600 => (int)$tageGrob * 86400,
+        300  => $tageFein === $ohne ? FM\Grenze::UNBEGRENZT : (int)$tageFein * 86400,
+        3600 => $tageGrob === $ohne ? FM\Grenze::UNBEGRENZT : (int)$tageGrob * 86400,
     );
     $store->setConfig($siteId, $config, $now);
 
@@ -446,7 +454,7 @@ function meldungen_retention_entscheiden(
         return $nein('gesperrt');
     }
 
-    if (!ctype_digit($tage) || (int)$tage <= 0) {
+    if ($tage !== FM\Grenze::EINGABE && (!ctype_digit($tage) || (int)$tage <= 0)) {
         return $nein('retention_ungueltig');
     }
 
@@ -457,7 +465,7 @@ function meldungen_retention_entscheiden(
     }
 
     $config = $store->config($siteId);
-    $config['event_retention_days'] = (int)$tage;
+    $config['event_retention_days'] = $tage === FM\Grenze::EINGABE ? FM\Grenze::UNBEGRENZT : (int)$tage;
     $store->setConfig($siteId, $config, $now);
 
     return array('ok' => true, 'code' => '');
@@ -473,7 +481,7 @@ function meldungen_retention_entscheiden(
  * 4. gesperrte Konfiguration - VOR der Rollenpruefung 5. Eingabe 6. Audit
  * VOR der Wirkung 7. Rolle 8. schreiben.
  *
- * $wert leer laesst die Grenze weg (= unbegrenzt, kein Fehler) - das ist
+ * $wert FM\Grenze::EINGABE laesst die Grenze weg (= unbegrenzt) - das ist
  * die einzige Form, in der "unbegrenzt" hier vorkommt: config.php kann NUR
  * auf eine konkrete Grenze sperren, nie auf "unbegrenzt" (FM\Storage::
  * locked()), sonst gaebe es zwei verschiedene Bedeutungen von "fehlender
@@ -515,7 +523,7 @@ function storage_entscheiden(
     }
 
     $bytes = null;
-    if ($wert !== '') {
+    if ($wert !== FM\Grenze::EINGABE) {
         if (!is_numeric($wert) || ($einheit !== 'MB' && $einheit !== 'GB')) {
             return $nein('storage_ungueltig');
         }
@@ -1154,18 +1162,7 @@ function chart_grenzen_entscheiden(
     if (FM\Chart::locked($cfg)) {
         return $nein('gesperrt');
     }
-    $werte = array();
-    if (!isset($post['chart_vorgabe'])) {
-        foreach (FM\Chart::FELDER as $f) {
-            $roh = isset($post[$f]) ? $post[$f] : '';
-            $roh = is_string($roh) ? trim($roh) : 'x';
-            if ($roh === '') {
-                continue;
-            }
-            // Keine Ziffernfolge: als Text durchreichen, gueltig() lehnt ab.
-            $werte[$f] = (ctype_digit($roh) && strlen($roh) <= 9) ? (int)$roh : $roh;
-        }
-    }
+    $werte = isset($post['chart_vorgabe']) ? array() : FM\Chart::ausFormular($post);
     if (!FM\Chart::gueltig($werte)) {
         return $nein('chart_grenzen_ungueltig');
     }
@@ -1218,16 +1215,16 @@ if (!defined('FM_ACTION_TESTMODUS')) {
         ? (int)$_POST['backup_msno'] : null;
     // Nur fuer retention_speichern ausgewertet (siehe retention_entscheiden()).
     $retentionSpeichern = isset($_POST['aktion']) && $_POST['aktion'] === 'retention_speichern';
-    $retentionTageFein  = isset($_POST['retention_tage_fein']) ? (string)$_POST['retention_tage_fein'] : '';
-    $retentionTageGrob  = isset($_POST['retention_tage_grob']) ? (string)$_POST['retention_tage_grob'] : '';
+    $retentionTageFein  = FM\Grenze::eingabe($_POST, 'retention_tage_fein');
+    $retentionTageGrob  = FM\Grenze::eingabe($_POST, 'retention_tage_grob');
     // Nur fuer meldungen_retention_speichern ausgewertet (siehe
     // meldungen_retention_entscheiden()) - eigene Aktion, eigene Sperre
     // (FM\Events::CONFIG_KEY), unabhaengig von retention_speichern oben.
     $meldungenRetentionSpeichern = isset($_POST['aktion']) && $_POST['aktion'] === 'meldungen_retention_speichern';
-    $meldungenRetentionTage      = isset($_POST['meldungen_retention_tage']) ? (string)$_POST['meldungen_retention_tage'] : '';
+    $meldungenRetentionTage      = FM\Grenze::eingabe($_POST, 'meldungen_retention_tage');
     // Nur fuer storage_speichern ausgewertet (siehe storage_entscheiden()).
     $storageSpeichern = isset($_POST['aktion']) && $_POST['aktion'] === 'storage_speichern';
-    $storageWert       = isset($_POST['storage_wert']) ? (string)$_POST['storage_wert'] : '';
+    $storageWert       = FM\Grenze::eingabe($_POST, 'storage_wert');
     $storageEinheit    = isset($_POST['storage_einheit']) ? (string)$_POST['storage_einheit'] : '';
     // Nur fuer backup_zeitplan_speichern ausgewertet (siehe
     // backup_zeitplan_entscheiden()). array_filter mit 'is_string' statt

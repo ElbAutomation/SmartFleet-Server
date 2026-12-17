@@ -233,7 +233,8 @@ function share_daten_lesen(PDO $pdo, array $zeile, array $site, int $now, array 
     }
     $metrik = $metriken[$zeile['ziel']];
     $scope = $istLoxberry ? 'lb' : 'ms';
-    $spanne = FM\Spanne::standort($pdo, $cfg, (string)$zeile['site_id'])['system'];
+    $spanne = ms_verlauf_spanne($pdo, (string)$zeile['site_id'], (int)$zeile['msno'], $metrik['reihen'],
+        FM\Spanne::standort($pdo, $cfg, (string)$zeile['site_id'])['system'], $now, $scope);
     return array(
         'titel' => FM\Lang::t($metrik['label']), 'ms_name' => $msName, 'einheit' => $metrik['einheit'], 'typ' => 'linie',
         'fein' => ms_verlauf_reihen_lesen($pdo, $zeile['site_id'], (int)$zeile['msno'], $metrik['reihen'], 300, $now - $spanne['fein'], $now, $scope),

@@ -2975,6 +2975,43 @@
     }, true);
 
     /**
+     * Checkbox "unbegrenzt" neben einer Grenze oder Frist (FM\Ui\Grenzfeld):
+     * sperrt das Feld und zeigt den Warnhinweis.
+     */
+    function initGrenzfelder() {
+        // Einmalig am Dokument: Nach dem Speichern wird <main> getauscht.
+        function anwenden(haken) {
+            var box = haken.closest('.fm-grenzfeld');
+            Array.prototype.forEach.call(box.querySelectorAll('input[type="number"], select'), function (f) {
+                f.disabled = haken.checked;
+            });
+            box.querySelector('.fm-grenz-warnung').hidden = !haken.checked;
+        }
+        document.addEventListener('change', function (ev) {
+            var haken = ev.target;
+            if (!haken.hasAttribute || !haken.hasAttribute('data-grenze-unbegrenzt')) {
+                return;
+            }
+            anwenden(haken);
+            // data-grenze-zieht: Feinaufloesung unbegrenzt macht auch die
+            // Grobaufloesung unbegrenzt, und umgekehrt beim Abwaehlen.
+            Array.prototype.forEach.call(haken.form.querySelectorAll('[data-grenze-zieht]'), function (quelle) {
+                var ziel = haken.form.elements[quelle.getAttribute('data-grenze-zieht') + '_unbegrenzt'];
+                if (haken === quelle && quelle.checked && !ziel.checked) {
+                    ziel.checked = true;
+                    anwenden(ziel);
+                } else if (haken === ziel && !ziel.checked && quelle.checked) {
+                    quelle.checked = false;
+                    anwenden(quelle);
+                }
+            });
+            if (!haken.checked) {
+                haken.closest('.fm-grenzfeld').querySelector('input[type="number"]').focus();
+            }
+        });
+    }
+
+    /**
      * Menue-Knopf der Kopfzeile bis 1080 px (Entwurf 2026-10-18, Punkt 8):
      * klappt Menue und Nutzerbereich auf und zu. Zu bei Klick daneben, bei
      * Escape und nach der Wahl eines Menuepunkts. Der Kopf liegt ausserhalb
@@ -3012,6 +3049,7 @@
 
     document.addEventListener('DOMContentLoaded', function () {
         initKopfMenue();
+        initGrenzfelder();
         initTheme();
         initFormularScrollErhalt();
         initEigenesKontoModal();

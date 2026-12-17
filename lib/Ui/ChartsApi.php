@@ -47,7 +47,7 @@ final class ChartsApi
     const MSNO_OPTIONAL = array('suche', 'optionen', 'alle_abwaehlen', 'werte_aktualisieren', 'werte');
     /** Seitengroesse der Suche (ChartKatalog::suchen begrenzt ebenfalls auf 300). */
     const SEITE = 300;
-    /** Hoechstzahl der Eintraege je Liste hinzu/weg in einem Aufruf (= Chart::AGENT_MAX). */
+    /** Hoechstzahl der Eintraege je Liste hinzu/weg in einem Aufruf. */
     const LISTE_MAX = 2000;
     /** Hoechstzahl der Schluessel je Aufruf von "werte". */
     const WERTE_MAX = 100;

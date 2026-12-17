@@ -821,9 +821,9 @@ final class Store
      * doch noch ausgefuehrt werden. Zeitscheiben wie Events::prune(); ohne
      * gueltige Frist loescht es nichts.
      */
-    public function pruneJobs(string $siteId, int $keepDays, int $now, float $deadline): int
+    public function pruneJobs(string $siteId, ?int $keepDays, int $now, float $deadline): int
     {
-        if ($keepDays <= 0) {
+        if ($keepDays === null || $keepDays <= 0) {
             return 0;
         }
         $del = $this->pdo->prepare(

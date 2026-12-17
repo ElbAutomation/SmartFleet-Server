@@ -21,7 +21,7 @@ final class FreigabeModal
      * (FM\Spanne). Seiten ohne einzelnes Chart lassen die Vorgabe stehen -
      * bei Dashboard und Systemschema blendet freigabe.js die Felder aus.
      */
-    public static function html(string $csrf, int $feinSek = 86400): string
+    public static function html(string $csrf, ?int $feinSek = 86400): string
     {
         $t = function (string $k): string { return Layout::esc(\FM\Lang::t($k)); };
 
@@ -42,7 +42,7 @@ final class FreigabeModal
         $html = '<div class="fm-modal-overlay" id="fm-freigabe-modal" hidden'
             . ' data-csrf="' . Layout::esc($csrf) . '"'
             . ' data-texte="' . Layout::esc($json === false ? '{}' : $json) . '"'
-            . ' data-fein-sek="' . $feinSek . '"'
+            . ' data-fein-sek="' . ($feinSek ?? \FM\Spanne::OFFEN) . '"'
             . ' data-titel-neu="' . $t('freigabe.popup_titel_neu') . '"'
             . ' data-titel-bearbeiten="' . $t('freigabe.popup_titel_bearbeiten') . '"'
             . ' data-speichern-neu="' . $t('freigabe.speichern') . '"'

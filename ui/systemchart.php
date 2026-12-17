@@ -68,7 +68,15 @@ function lb_verlauf_metriken(): array
  */
 function ms_verlauf_reihen_lesen(PDO $pdo, string $siteId, int $msno, array $reihenDef, int $step, int $von, int $bis, string $scope = 'ms'): array
 {
-    return FM\Systemmetriken::reihenLesen($pdo, $siteId, $msno, $reihenDef, $step, $von, $bis, $scope);
+    return FM\Systemmetriken::reihenLesen($pdo, $siteId, $msno, $reihenDef, $step, $von, $bis, $scope, FM\Chart::HISTORIE_MAX_EINZEL);
+}
+
+/** Beide Fenster einer Kennzahl in Sekunden, ohne Frist ab dem aeltesten Wert (FM\Spanne::reihe()). */
+function ms_verlauf_spanne(PDO $pdo, string $siteId, int $msno, array $reihenDef, array $frist, int $now, string $scope): array
+{
+    return FM\Spanne::reihe($frist, $now, function (int $step) use ($pdo, $siteId, $msno, $reihenDef, $scope): ?int {
+        return FM\Metrics::aeltester($pdo, $siteId, $scope, $msno, array_column($reihenDef, 'mkey'), $step);
+    });
 }
 
 /**
@@ -106,6 +114,8 @@ function ms_verlauf_seite_rendern(
 
     $grobSek = isset($daten['spanne'][3600]) ? (int)$daten['spanne'][3600] : FM\Metrics::RETENTION[3600];
     $feinSek = isset($daten['spanne'][300]) ? (int)$daten['spanne'][300] : FM\Metrics::RETENTION[300];
+    // 'frist' mit null = ohne Frist; dann nennen die Knoepfe keine Laenge.
+    $frist = isset($daten['frist']) ? $daten['frist'] : array('fein' => $feinSek, 'grob' => $grobSek);
     echo '<div class="fm-card fm-verlauf-vollbild">' . "\n";
     echo '<div class="fm-verlauf-vollbild-kopf">' . "\n";
     echo '<div>' . "\n";
@@ -114,8 +124,8 @@ function ms_verlauf_seite_rendern(
     echo '</div>' . "\n";
     echo '<div class="fm-verlauf-werkzeugleiste">' . "\n";
     echo '<div class="fm-verlauf-bereich" role="group" aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_zeitraum')) . '">' . "\n";
-    echo '<button type="button" class="fm-verlauf-bereich-knopf fm-aktiv" data-stufe="fein">' . FM\Ui\Layout::esc(FM\Spanne::text($feinSek)) . '</button>' . "\n";
-    echo '<button type="button" class="fm-verlauf-bereich-knopf" data-stufe="grob">' . FM\Ui\Layout::esc(FM\Spanne::text($grobSek)) . '</button>' . "\n";
+    echo '<button type="button" class="fm-verlauf-bereich-knopf fm-aktiv" data-stufe="fein">' . FM\Ui\Layout::esc(FM\Spanne::text($frist['fein'])) . '</button>' . "\n";
+    echo '<button type="button" class="fm-verlauf-bereich-knopf" data-stufe="grob">' . FM\Ui\Layout::esc(FM\Spanne::text($frist['grob'], true)) . '</button>' . "\n";
     echo '</div>' . "\n";
     // Download, Bild-Export, Bereich-Zoom, Freigabe, automatische
     // Aktualisierung (Nutzerwunsch) - eigene quadratische Knopf-Klasse, auf
@@ -170,7 +180,7 @@ function ms_verlauf_seite_rendern(
     // undefined, und innerhalb von $hatDaten blieb der Knopf bei einer
     // Kennzahl ohne Messwerte tot.
     if ($darfFreigeben) {
-        echo FM\Ui\FreigabeModal::html($csrf, $feinSek);
+        echo FM\Ui\FreigabeModal::html($csrf, $frist['fein']);
         echo '<script src="assets/freigabe.js?v=' . FM\Ui\Layout::assetVersion('freigabe.js') . '"></script>' . "\n";
         echo '<script>' . "\n"
             . '(function () {' . "\n"
@@ -331,7 +341,8 @@ if (!defined('FM_UI_TESTMODUS')) {
     // Die Frist des Standorts, nicht die Vorgabe: eine in den Einstellungen
     // verlaengerte Aufbewahrung fuellte sonst die Tabelle, ohne dass der
     // Verlauf die aelteren Werte je zeigte (bis 1.6.2).
-    $s = FM\Spanne::standort($pdo, $cfg, $siteId)['system'];
+    $frist = FM\Spanne::standort($pdo, $cfg, $siteId)['system'];
+    $s = ms_verlauf_spanne($pdo, $siteId, $msno, $metrik['reihen'], $frist, $now, $scope);
     $spanne = array(300 => $s['fein'], 3600 => $s['grob']);
     $kontext = array(
         'site_id' => $siteId, 'site_name' => (string)$site['name'],
@@ -341,7 +352,7 @@ if (!defined('FM_UI_TESTMODUS')) {
         'metrik_key' => $metrikKey, 'label' => $metrik['label'], 'einheit' => $metrik['einheit'],
         'fein' => ms_verlauf_reihen_lesen($pdo, $siteId, $msno, $metrik['reihen'], 300, $now - $spanne[300], $now, $scope),
         'grob' => ms_verlauf_reihen_lesen($pdo, $siteId, $msno, $metrik['reihen'], 3600, $now - $spanne[3600], $now, $scope),
-        'spanne' => $spanne,
+        'spanne' => $spanne, 'frist' => $frist,
     );
 
     $csrf = FM\Ui\Layout::csrfToken(FM\Ui\Layout::sid());

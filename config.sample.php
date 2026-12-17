@@ -208,6 +208,7 @@ return array(
     //     300  => 86400,     // 1 Tag in 5-Minuten-Aufloesung
     //     3600 => 691200,    // 8 Tage in Stunden-Aufloesung (siehe FM\Metrics::RETENTION)
     // ),
+    // -1 statt der Sekunden heisst unbegrenzt: diese Stufe wird nie geloescht.
 
     // Optional: die Aufbewahrung der MELDUNGEN (fm_event, Systemstatus-Reiter)
     // fest verdrahten (FM\Events::locked()), dasselbe Prinzip wie
@@ -216,7 +217,7 @@ return array(
     // jeder Standort seine eigene Aufbewahrung im Reiter "Einstellungen"
     // setzen (ab Rolle Administrator). Ist er GESETZT, gewinnt er
     // bedingungslos fuer JEDEN Standort - die Standortseite zeigt den Wert
-    // nur noch an, schreibgeschuetzt, auch fuer den Inhaber.
+    // nur noch an, schreibgeschuetzt, auch fuer den Inhaber. -1 = unbegrenzt.
     // 'event_retention_tage' => 90,
 
     // Optional: die Speichergrenze je Standort (FM\Storage::locked()) fest
@@ -244,7 +245,7 @@ return array(
     // Werte nur noch an, schreibgeschuetzt, auch fuer den Inhaber. Fehlende
     // Einzelfelder bekommen die Vorgabe.
     //
-    // Jeder Wert ist eine ganze Zahl ab 1, ein "unbegrenzt" gibt es nicht.
+    // Jeder Wert ist eine ganze Zahl ab 1 oder -1 fuer unbegrenzt.
     // Ungueltige Angaben (nicht ganzzahlig, ausserhalb des Bereichs,
     // unbekannter Schluessel) ergeben fuer ALLES die Vorgabe.
     // 'charts' => array(

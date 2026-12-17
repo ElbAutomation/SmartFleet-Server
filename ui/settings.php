@@ -24,6 +24,7 @@ foreach (array('Config', 'Db', 'Auth', 'Session', 'Totp', 'Mailer', 'MailConfig'
 require_once __DIR__ . '/../lib/Ui/UpdatesReiter.php';
 require_once __DIR__ . '/../lib/Api/Enroll.php';
 require_once __DIR__ . '/../lib/Ui/Layout.php';
+require_once __DIR__ . '/../lib/Ui/Grenzfeld.php';
 require_once __DIR__ . '/../lib/Ui/Popup.php';
 require_once __DIR__ . '/../lib/Ui/Loeschfolgen.php';
 require_once __DIR__ . '/../lib/Ui/Enroll.php';
@@ -219,16 +220,7 @@ function settings_charts_speichern(
     if ($vor !== '') {
         return $vor;
     }
-    $werte = array();
-    foreach (FM\Chart::FELDER as $f) {
-        $roh = trim((string)($post[$f] ?? ''));
-        if ($roh === '') {
-            continue;
-        }
-        // Keine Ziffernfolge: bewusst als String durchreichen, gueltig() lehnt ab.
-        $werte[$f] = (ctype_digit($roh) && strlen($roh) <= 9) ? (int)$roh : $roh;
-    }
-    $r = FM\Ui\ChartsEinstellungen::globalSpeichern($pdo, $chk, $wer, $cfg, $werte, $now);
+    $r = FM\Ui\ChartsEinstellungen::globalSpeichern($pdo, $chk, $wer, $cfg, FM\Chart::ausFormular($post), $now);
     if ($r['ok']) {
         return 'charts_ok';
     }
@@ -4011,10 +4003,12 @@ function settings_reiter_server(
         echo '<input type="hidden" name="aktion" value="charts_speichern">' . "\n";
         echo '<input type="hidden" name="csrf" value="' . FM\Ui\Layout::esc($csrf) . '">' . "\n";
         foreach (array('max_werte' => 'chart.grenze_max_vorgabe', 'detail_tage' => 'chart.grenze_detail', 'stunden_tage' => 'chart.grenze_stunden') as $f => $lk) {
-            $v = $cW[$f] ?? null;
-            echo '<label class="fm-form-label"><span class="fm-form-label-text">' . FM\Ui\Layout::esc(FM\Lang::t($lk)) . '</span>'
-                . '<span class="fm-form-control"><input type="number" name="' . $f . '" min="1" value="'
-                . FM\Ui\Layout::esc((string)(int)$v) . '"' . ($cGesperrt ? ' disabled' : '') . '></span></label>' . "\n";
+            echo FM\Ui\Grenzfeld::html(array(
+                'name' => $f, 'label' => FM\Lang::t($lk), 'warnung' => FM\Lang::t('grenze.warnung_' . $f),
+                'wert' => isset($cW[$f]) ? (string)(int)$cW[$f] : null, 'gesperrt' => $cGesperrt,
+                'max' => $f === 'max_werte' ? FM\Chart::MAX_WERTE_OBERGRENZE : FM\Chart::MAX_TAGE,
+                'platzhalter' => FM\Chart::VORGABE[$f],
+            ));
         }
         if (!$cGesperrt) {
             echo '<span class="fm-form-help">' . FM\Ui\Layout::esc(FM\Lang::t('chart.grenze_hilfe')) . '</span>' . "\n";

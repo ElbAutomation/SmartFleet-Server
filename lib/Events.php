@@ -22,6 +22,7 @@ namespace FM;
 
 use PDO;
 
+require_once __DIR__ . '/Grenze.php';
 require_once __DIR__ . '/Store.php';
 require_once __DIR__ . '/Meldungstext.php';
 
@@ -112,11 +113,12 @@ final class Events
     public static function locked(array $cfgFallback): bool
     {
         return array_key_exists(self::CONFIG_KEY, $cfgFallback)
-            && is_int($cfgFallback[self::CONFIG_KEY]) && $cfgFallback[self::CONFIG_KEY] > 0;
+            && is_int($cfgFallback[self::CONFIG_KEY])
+            && ($cfgFallback[self::CONFIG_KEY] > 0 || $cfgFallback[self::CONFIG_KEY] === Grenze::UNBEGRENZT);
     }
 
     /**
-     * Wirksame Aufbewahrung eines Standorts in Tagen.
+     * Wirksame Aufbewahrung eines Standorts in Tagen, null = unbegrenzt.
      *
      * Ist config.php[CONFIG_KEY] gesetzt (locked()), gilt AUSSCHLIESSLICH
      * dessen Wert, serverweit fuer jeden Standort - die eigene
@@ -124,15 +126,18 @@ final class Events
      * angesehen. Sonst gilt die Angabe aus $cfg, mit Rueckfall auf
      * RETENTION_DAYS. Analog zu Metrics::retentionFor().
      */
-    public static function keepDaysFor(array $cfg, array $cfgFallback = array()): int
+    public static function keepDaysFor(array $cfg, array $cfgFallback = array()): ?int
     {
         if (self::locked($cfgFallback)) {
-            return (int)$cfgFallback[self::CONFIG_KEY];
-        }
-        if (!isset($cfg['event_retention_days'])) {
+            $v = $cfgFallback[self::CONFIG_KEY];
+        } elseif (isset($cfg['event_retention_days'])) {
+            $v = $cfg['event_retention_days'];
+        } else {
             return self::RETENTION_DAYS;
         }
-        $v = $cfg['event_retention_days'];
+        if ($v === Grenze::UNBEGRENZT) {
+            return null;
+        }
         if (!is_int($v) || $v <= 0) {
             return self::RETENTION_DAYS;
         }
@@ -613,8 +618,11 @@ final class Events
      * dieser Aufruf schon auf einen Standort eingeschraenkt - der Sync-Poll,
      * der ihn antreibt, kennt seinen Standort ohnehin.
      */
-    public static function prune(PDO $pdo, string $siteId, int $keepDays, int $now, float $deadline): int
+    public static function prune(PDO $pdo, string $siteId, ?int $keepDays, int $now, float $deadline): int
     {
+        if ($keepDays === null) {
+            return 0;   // unbegrenzt
+        }
         if ($keepDays <= 0) {
             $keepDays = self::RETENTION_DAYS;
         }
