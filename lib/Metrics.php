@@ -1061,23 +1061,39 @@ final class Metrics
      * ohne den Parameter kam fuer scope='lb' NIE eine Zeile zurueck, egal
      * wie viel Historie der Agent schon gesammelt hatte.
      *
+     * $max > 0 begrenzt die Punktzahl (Dashboard-Kachel): Dann fasst SQL je
+     * w Sekunden zusammen, der neueste Eimer bleibt ein eigener Punkt - wie
+     * Chart::historie().
+     *
      * @return array<int,array{bucket:int,wert:float}>
      */
-    public static function historie(PDO $pdo, string $siteId, int $msno, string $mkey, int $step, int $von, int $bis, string $scope = 'ms'): array
+    public static function historie(
+        PDO $pdo, string $siteId, int $msno, string $mkey, int $step, int $von, int $bis, string $scope = 'ms', int $max = 0
+    ): array
     {
-        $st = $pdo->prepare(
-            'SELECT bucket, vsum, n FROM fm_metric_hist '
-            . 'WHERE site_id = ? AND scope = ? AND msno = ? AND mkey = ? AND step = ? AND bucket BETWEEN ? AND ? '
-            . 'ORDER BY bucket ASC'
-        );
-        $st->execute(array($siteId, $scope, $msno, $mkey, $step, $von, $bis));
+        $wo  = 'WHERE site_id = ? AND scope = ? AND msno = ? AND mkey = ? AND step = ? AND bucket BETWEEN ? AND ? ';
+        $arg = array($siteId, $scope, $msno, $mkey, $step, $von, $bis);
+        $eimer = $step > 0 ? intdiv(max(0, $bis - $von), $step) + 1 : 0;
+        if ($max > 0 && $eimer > $max) {
+            $w  = $step * (int)ceil($eimer / max(1, $max - 2));
+            $st = $pdo->prepare('SELECT MAX(bucket) FROM fm_metric_hist ' . $wo);
+            $st->execute($arg);
+            $letzter = (int)$st->fetchColumn();
+            $st = $pdo->prepare(
+                'SELECT MIN(bucket) AS b, SUM(vsum) AS s, SUM(n) AS z FROM fm_metric_hist ' . $wo
+                . 'GROUP BY (bucket = ' . $letzter . '), (bucket DIV ' . $w . ') ORDER BY b ASC'
+            );
+        } else {
+            $st = $pdo->prepare('SELECT bucket AS b, vsum AS s, n AS z FROM fm_metric_hist ' . $wo . 'ORDER BY bucket ASC');
+        }
+        $st->execute($arg);
         $out = array();
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $n = (int)$row['n'];
+            $n = (int)$row['z'];
             if ($n <= 0) {
                 continue;
             }
-            $out[] = array('bucket' => (int)$row['bucket'], 'wert' => (float)$row['vsum'] / $n);
+            $out[] = array('bucket' => (int)$row['b'], 'wert' => (float)$row['s'] / $n);
         }
         return $out;
     }

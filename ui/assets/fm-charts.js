@@ -1188,7 +1188,7 @@
         // oben, das nur die Zeitachse zoomt) und schaltet sich danach
         // selbst wieder ab - kein Dauerzustand, der normale Klicks im
         // Diagramm (Tooltip) sonst staendig als Rechteck-Ziehen missdeuten
-        // wuerde. Zurueck zur vollen Ansicht: Stufe wechseln (24 Std./
+        // wuerde. Zurueck zur vollen Ansicht: Stufe wechseln (fein/
         // Stundenwerte baut das Diagramm ohnehin komplett neu auf).
         bereichZoomAktivieren: function (domId) {
             var chart = instanzen[domId];

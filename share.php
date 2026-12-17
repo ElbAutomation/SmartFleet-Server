@@ -18,7 +18,7 @@ FM\Wartung::sperre('ui');
 date_default_timezone_set('UTC');
 
 foreach (array('Config', 'Db', 'Auth', 'Session', 'Store', 'Rollen', 'Chart', 'ChartFreigabe',
-               'Dashboard', 'DashboardDaten', 'Schema', 'SchemaDaten', 'Metrics', 'MailConfig') as $m) {
+               'Dashboard', 'DashboardDaten', 'Schema', 'SchemaDaten', 'Metrics', 'Spanne', 'MailConfig') as $m) {
     require_once __DIR__ . '/lib/' . $m . '.php';
 }
 require_once __DIR__ . '/lib/Ui/Layout.php';
@@ -221,7 +221,7 @@ function share_daten_lesen(PDO $pdo, array $zeile, array $site, int $now, array 
                 'daten' => array_map(function ($r) { return array($r['t'] * 1000, round($r['avg'], 2)); }, $daten['fein']))),
             'grob' => array(array('name' => $daten['label'], 'rolle' => 'primaer',
                 'daten' => array_map(function ($r) { return array($r['t'] * 1000, round($r['avg'], 2)); }, $daten['grob']))),
-            'spanne_fein' => 86400 * 1000, 'spanne_grob' => $daten['spanne_grob'],
+            'spanne_fein' => $daten['spanne_fein'], 'spanne_grob' => $daten['spanne_grob'],
         );
     }
 
@@ -233,11 +233,12 @@ function share_daten_lesen(PDO $pdo, array $zeile, array $site, int $now, array 
     }
     $metrik = $metriken[$zeile['ziel']];
     $scope = $istLoxberry ? 'lb' : 'ms';
+    $spanne = FM\Spanne::standort($pdo, $cfg, (string)$zeile['site_id'])['system'];
     return array(
         'titel' => FM\Lang::t($metrik['label']), 'ms_name' => $msName, 'einheit' => $metrik['einheit'], 'typ' => 'linie',
-        'fein' => ms_verlauf_reihen_lesen($pdo, $zeile['site_id'], (int)$zeile['msno'], $metrik['reihen'], 300, $now - FM\Metrics::RETENTION[300], $now, $scope),
-        'grob' => ms_verlauf_reihen_lesen($pdo, $zeile['site_id'], (int)$zeile['msno'], $metrik['reihen'], 3600, $now - FM\Metrics::RETENTION[3600], $now, $scope),
-        'spanne_fein' => FM\Metrics::RETENTION[300] * 1000, 'spanne_grob' => FM\Metrics::RETENTION[3600] * 1000,
+        'fein' => ms_verlauf_reihen_lesen($pdo, $zeile['site_id'], (int)$zeile['msno'], $metrik['reihen'], 300, $now - $spanne['fein'], $now, $scope),
+        'grob' => ms_verlauf_reihen_lesen($pdo, $zeile['site_id'], (int)$zeile['msno'], $metrik['reihen'], 3600, $now - $spanne['grob'], $now, $scope),
+        'spanne_fein' => $spanne['fein'] * 1000, 'spanne_grob' => $spanne['grob'] * 1000,
     );
 }
 

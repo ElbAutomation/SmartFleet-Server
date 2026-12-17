@@ -45,14 +45,21 @@
         window.FMPopup.meldung(feld('fehler'), T[code] || T.ungueltig || code, 'danger');
     }
 
-    // Bei "24 Std." (fein) ergibt ein zusaetzlicher Zoomausschnitt keinen
-    // Sinn (Nutzerwunsch) - das Feld wird gesperrt UND auf "Gesamte Ansicht"
-    // zurueckgesetzt, damit kein unsichtbar gesetzter Wert unbemerkt
-    // mitgespeichert wird.
+    // Bei einer feinen Ansicht von 24 Stunden ergibt ein zusaetzlicher
+    // Zoomausschnitt keinen Sinn (Nutzerwunsch) - das Feld wird gesperrt UND
+    // auf "Gesamte Ansicht" zurueckgesetzt, damit kein unsichtbar gesetzter
+    // Wert unbemerkt mitgespeichert wird. Bewahrt der Standort die
+    // 5-Minuten-Werte laenger auf, ist es frei, aber nur fuer Ausschnitte,
+    // die kuerzer sind als die Ansicht selbst.
+    var FEIN_SEK = parseInt(modal.getAttribute('data-fein-sek'), 10) || 86400;
+    var ZOOM_SEK = { stunden_6: 21600, stunden_24: 86400, tage_2: 172800, tage_7: 604800, tage_30: 2592000 };
     function zoomVerfuegbarkeitAktualisieren() {
         var istFein = feld('ansicht').value === 'fein';
-        feld('zoom').disabled = istFein;
-        if (istFein) { feld('zoom').value = ''; }
+        var zuLang = function (z) { return istFein && (ZOOM_SEK[z] || 0) > FEIN_SEK; };
+        var zoom = feld('zoom');
+        zoom.disabled = istFein && FEIN_SEK <= 86400;
+        Array.prototype.forEach.call(zoom.options || [], function (o) { o.disabled = zuLang(o.value); });
+        if (zoom.disabled || zuLang(zoom.value)) { zoom.value = ''; }
     }
     feld('ansicht').addEventListener('change', zoomVerfuegbarkeitAktualisieren);
 

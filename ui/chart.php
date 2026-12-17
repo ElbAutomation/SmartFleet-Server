@@ -14,7 +14,7 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen', 'Chart', 'ChartFreigabe') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen', 'Chart', 'ChartFreigabe', 'Spanne') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -26,10 +26,9 @@ require_once __DIR__ . '/../lib/Lang.php';
  * (fein/grob) fuer einen einzelnen Chart-Wert. null = Wert nicht (mehr)
  * aktiviert (dasselbe 404-Verhalten wie bei einem unbekannten Standort).
  *
- * $cfg geht in FM\Chart::wirksam() ein: Die "Stundenwerte"-Frist haengt an
- * config.php-Sperre und Inhaber-/Standort-Ueberschreibung - keine feste
- * Zahl, dieselbe Quelle wie im Reiter "Charts" (siehe
- * FM\Ui\ChartsApi::entscheiden()).
+ * $cfg geht in FM\Spanne::standort() ein: Beide Stufen reichen so weit, wie
+ * der Standort seine Systemwerte aufbewahrt (config.php-Sperre, eigene
+ * Grenzen, Vorgabe) - keine feste Zahl.
  */
 function chart_wert_daten_lesen(
     PDO $pdo, string $siteId, int $msno, string $blockUuid, string $outName, int $now, array $cfg
@@ -49,9 +48,11 @@ function chart_wert_daten_lesen(
         return null;
     }
     $skey = (string)$row['skey'];
-    $fein = FM\Chart::historie($pdo, $siteId, $msno, $skey, FM\Chart::STEP_DETAIL, $now - 86400, $now);
-    $stundenTage = (int)FM\Chart::wirksam($pdo, $cfg, $siteId)['stunden_tage'];
-    $grob = FM\Chart::historie($pdo, $siteId, $msno, $skey, FM\Chart::STEP_STUNDE, $now - $stundenTage * 86400, $now);
+    $spanne = FM\Spanne::standort($pdo, $cfg, $siteId)['wert'];
+    $fein = FM\Chart::historie(
+        $pdo, $siteId, $msno, $skey, FM\Chart::STEP_DETAIL, $now - $spanne['fein'], $now, FM\Chart::HISTORIE_MAX_EINZEL
+    );
+    $grob = FM\Chart::historie($pdo, $siteId, $msno, $skey, FM\Chart::STEP_STUNDE, $now - $spanne['grob'], $now);
     return array(
         'label' => (string)$row['label'], 'chart_typ' => (string)$row['chart_typ'], 'wert_modus' => (string)$row['wert_modus'],
         'einheit' => FM\Chart::einheitWirksam(
@@ -59,7 +60,8 @@ function chart_wert_daten_lesen(
             $row['einheit_agent'] === null ? '' : (string)$row['einheit_agent'],
             $row['einheit_kat'] === null ? '' : (string)$row['einheit_kat']
         ),
-        'fein' => $fein, 'grob' => $grob, 'spanne_grob' => $stundenTage * 86400 * 1000,
+        'fein' => $fein, 'grob' => $grob,
+        'spanne_fein' => $spanne['fein'] * 1000, 'spanne_grob' => $spanne['grob'] * 1000,
     );
 }
 
@@ -68,7 +70,7 @@ function chart_wert_daten_lesen(
  * ms_verlauf_seite_rendern() in systemchart.php.
  *
  * @param array{site_id:string,site_name:string,msno:int,ms_name:string,block_uuid:string,out_name:string} $kontext
- * @param array{label:string,chart_typ:string,wert_modus:string,fein:array,grob:array,spanne_grob:int} $daten
+ * @param array{label:string,chart_typ:string,wert_modus:string,fein:array,grob:array,spanne_fein:int,spanne_grob:int} $daten
  */
 function chart_wert_seite_rendern(
     array $kontext, array $daten, array $user, ?array $kontoFlash, bool $remoteSupportAktiv, ?array $securityCfg,
@@ -112,7 +114,7 @@ function chart_wert_seite_rendern(
         . 'data-label="' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_aktueller_wert')) . '"></div>' . "\n";
     echo '<div class="fm-verlauf-werkzeugleiste">' . "\n";
     echo '<div class="fm-verlauf-bereich" role="group" aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_zeitraum')) . '">' . "\n";
-    echo '<button type="button" class="fm-verlauf-bereich-knopf fm-aktiv" data-stufe="fein">' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_24h')) . '</button>' . "\n";
+    echo '<button type="button" class="fm-verlauf-bereich-knopf fm-aktiv" data-stufe="fein">' . FM\Ui\Layout::esc(FM\Spanne::text(intdiv($daten['spanne_fein'], 1000))) . '</button>' . "\n";
     echo '<button type="button" class="fm-verlauf-bereich-knopf" data-stufe="grob">' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_stunden')) . '</button>' . "\n";
     echo '</div>' . "\n";
     // Download, Bild-Export, Bereich-Zoom, Freigabe, automatische
@@ -168,7 +170,7 @@ function chart_wert_seite_rendern(
     //   * Lag die Verdrahtung innerhalb von if ($hatDaten), blieb der Knopf
     //     bei einem Chart ohne Messwerte tot, obwohl er sichtbar ist.
     if ($darfFreigeben) {
-        echo FM\Ui\FreigabeModal::html($csrf);
+        echo FM\Ui\FreigabeModal::html($csrf, intdiv($daten['spanne_fein'], 1000));
         echo '<script src="assets/freigabe.js?v=' . FM\Ui\Layout::assetVersion('freigabe.js') . '"></script>' . "\n";
         echo '<script>' . "\n"
             . '(function () {' . "\n"
@@ -197,7 +199,7 @@ function chart_wert_seite_rendern(
                 'einheit' => $daten['einheit'], 'typ' => $daten['chart_typ'],
                 'fein' => array(array('name' => $daten['label'], 'rolle' => 'primaer', 'daten' => $fein)),
                 'grob' => array(array('name' => $daten['label'], 'rolle' => 'primaer', 'daten' => $grob)),
-                'spanne_fein' => 86400 * 1000, 'spanne_grob' => $daten['spanne_grob'],
+                'spanne_fein' => $daten['spanne_fein'], 'spanne_grob' => $daten['spanne_grob'],
             ), JSON_HEX_TAG | JSON_HEX_AMP) . '</script>' . "\n";
         echo '<script>' . "\n"
             . '(function () {' . "\n"

@@ -129,14 +129,16 @@
             : ['wert', 'system', 'gauge', 'zustand'];
     }
 
-    // Zoomausschnitte, die zur Ansicht passen. Die feine Stufe deckt genau
-    // 24 Stunden ab (FM\DashboardDaten::fenster()), und der Zoom kann dort
-    // nur VERKUERZEN - "letzte 7 Tage" wuerde serverseitig auf 24 Stunden
-    // gekappt und saehe aus wie ein Knopf ohne Wirkung. Deshalb stehen die
-    // laengeren Ausschnitte nur bei den Stundenwerten zur Wahl.
-    var ZOOM_LANG = ['stunden_6', 'stunden_24', 'tage_2', 'tage_7', 'tage_30'];
-    var ZOOM_KURZ = ['stunden_6', 'stunden_24'];
-    function zoomsFuer(stufe) { return stufe === 'grob' ? ZOOM_LANG : ZOOM_KURZ; }
+    // Zoomausschnitte, die zur Ansicht passen. Die feine Stufe reicht so weit,
+    // wie der Standort 5-Minuten-Werte aufbewahrt (FM\Spanne), und der Zoom
+    // kann dort nur VERKUERZEN - ein laengerer Ausschnitt wuerde serverseitig
+    // gekappt und saehe aus wie ein Knopf ohne Wirkung.
+    var ZOOM_SEK = { stunden_6: 21600, stunden_24: 86400, tage_2: 172800, tage_7: 604800, tage_30: 2592000 };
+    function zoomsFuer(stufe, feinSek) {
+        return Object.keys(ZOOM_SEK).filter(function (k) {
+            return stufe === 'grob' || ZOOM_SEK[k] <= (feinSek || 86400);
+        });
+    }
 
     function hinweisKachel(inhalt, text) {
         var p = document.createElement('p');
@@ -410,6 +412,13 @@
         // hinzugefuegte Kachel ab, und weil die Kachel im Raster
         // stehenbleibt, scheitert danach JEDES Speichern.
         var V = jsonAttr(wurzel, 'data-vorgaben');
+        // Laenge und Name der feinen Ansicht je Kachelart: Systemwerte und
+        // Geraetewerte haben am Standort getrennte Aufbewahrungen.
+        var spannen = jsonAttr(wurzel, 'data-spannen');
+        function spanneVon(art) { return (art === 'wert' ? spannen.wert : spannen.system) || { sek: 86400, text: '' }; }
+        function stufen(art) {
+            return [{ wert: 'fein', text: spanneVon(art).text }, { wert: 'grob', text: T['stufe_grob'] || '' }];
+        }
         var spalten = zahl(wurzel.getAttribute('data-spalten'), 12);
         var dashId = wurzel.getAttribute('data-id');
         var darfAendern = wurzel.getAttribute('data-edit') === '1';
@@ -750,10 +759,10 @@
             };
 
             // Die Zoomliste folgt der Ansicht, genau wie im Hinzufuegen-
-            // Popup: Auf der feinen Stufe gibt es nur 24 Stunden, ein
-            // laengerer Ausschnitt wuerde serverseitig darauf gekappt.
+            // Popup: Auf der feinen Stufe gibt es nur, was der Standort
+            // aufbewahrt, ein laengerer Ausschnitt wuerde darauf gekappt.
             var kfZoomFuellen = function (wunsch) {
-                var liste = zoomsFuer(kfStufe.value);
+                var liste = zoomsFuer(kfStufe.value, spanneVon(kfItem ? kfItem.getAttribute('data-art') : '').sek);
                 var wert = (wunsch === undefined) ? kfZoom.value : wunsch;
                 if (wert !== '' && liste.indexOf(wert) === -1) { wert = ''; }
                 fuelleKf(kfZoom, [{ wert: '', text: T['zoom_alles'] || '' }].concat(
@@ -777,10 +786,7 @@
                 }
                 var kfArt = wurzel.querySelector('[data-db="kf-art"]');
                 if (kfArt) { kfArt.textContent = T['art_' + (item.getAttribute('data-art') || '')] || ''; }
-                fuelleKf(kfStufe, [
-                    { wert: 'fein', text: T['stufe_fein'] || '' },
-                    { wert: 'grob', text: T['stufe_grob'] || '' }
-                ], item.getAttribute('data-stufe') || 'fein');
+                fuelleKf(kfStufe, stufen(item.getAttribute('data-art')), item.getAttribute('data-stufe') || 'fein');
                 kfZoomFuellen(item.getAttribute('data-zoom') || '');
                 konfigModal.hidden = false;
             });
@@ -892,12 +898,9 @@
                     fuelle(fGeraet, quellen.geraete.map(function (g) {
                         return { wert: String(g.msno), text: g.name };
                     }));
-                    fuelle(fStufe, [
-                        { wert: 'fein', text: T['stufe_fein'] || '' },
-                        { wert: 'grob', text: T['stufe_grob'] || '' }
-                    ]);
+                    fStufe.value = 'fein';
                     artFuellen();
-                    zoomFuellen();
+                    stufeFuellen();
                     quelleFuellen();
                     feldStand();
                     aktuellLaden();
@@ -923,9 +926,17 @@
                 fArt.value = wert;
                 if (window.FMPopup) { window.FMPopup.segmentSetzen(modal, 'fm-db-art', wert); }
             }
+            /** Die Ansichten der gewaehlten Art; die bisherige Wahl bleibt. */
+            function stufeFuellen() {
+                var vorher = fStufe.value;
+                fuelle(fStufe, stufen(fArt.value));
+                fStufe.value = vorher === 'grob' ? 'grob' : 'fein';
+                zoomFuellen();
+            }
+
             function zoomFuellen() {
                 var vorher = fZoom.value;
-                var liste = zoomsFuer(fStufe.value);
+                var liste = zoomsFuer(fStufe.value, spanneVon(fArt.value).sek);
                 fuelle(fZoom, [{ wert: '', text: T['zoom_alles'] || '' }].concat(
                     liste.map(function (k) { return { wert: k, text: T['zoom_' + k] || k }; })
                 ));
@@ -945,11 +956,13 @@
 
             fGeraet.addEventListener('change', function () {
                 artFuellen();
+                stufeFuellen();
                 quelleFuellen();
                 feldStand();
                 aktuellLaden();
             });
             fArt.addEventListener('change', function () {
+                stufeFuellen();
                 quelleFuellen();
                 feldStand();
                 aktuellLaden();

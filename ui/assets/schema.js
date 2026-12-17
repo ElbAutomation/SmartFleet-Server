@@ -71,6 +71,10 @@
 
         var T = jsonAttr(wurzel, 'data-texte');
         function t(k) { return T[k] || k; }
+        // Wie weit die 5-Minuten-Werte zurueckreichen, je Elementart - siehe
+        // FM\Spanne. Danach heisst die feine Ansicht.
+        var spannen = jsonAttr(wurzel, 'data-spannen');
+        function spanneVon(art) { return (art === 'wert' ? spannen.wert : spannen.system) || { sek: 86400, text: '' }; }
 
         var site = wurzel.getAttribute('data-site');
         var schemaId = wurzel.getAttribute('data-id');
@@ -511,7 +515,8 @@
                 verlaufDaten = d;
                 if (verlaufTitel) { verlaufTitel.textContent = d.label || ''; }
                 if (global.FMCharts && global.FMCharts.verlaufGross) {
-                    var spanne = (verlaufAnsicht && verlaufAnsicht.value === 'grob' ? 30 : 1) * 24 * 3600 * 1000;
+                    var tag = 24 * 3600 * 1000;
+                    var spanne = verlaufAnsicht && verlaufAnsicht.value === 'grob' ? 30 * tag : (d.spanne || tag);
                     var chart = global.FMCharts.verlaufGross(
                         'fm-schema-verlauf-chart', d.reihen || [], d.einheit || '',
                         spanne, d.chart_typ || 'linie', false
@@ -528,6 +533,9 @@
             verlaufEl = el;
             verlaufDaten = null;
             kennzahlenSetzen();
+            var feinKnopf = verlaufModal.querySelector('[data-pop-segment="fm-sb-verlauf-ansicht"][data-wert="fein"] span');
+            var feinText = spanneVon(el.getAttribute('data-art')).text;
+            if (feinKnopf && feinText) { feinKnopf.textContent = feinText; }
             if (verlaufAnsicht && global.FMPopup) {
                 global.FMPopup.segmentSetzen(verlaufModal, 'fm-sb-verlauf-ansicht', el.getAttribute('data-stufe') === 'grob' ? 'grob' : 'fein');
             }
@@ -1330,6 +1338,8 @@
             // 1 im Sinne eines Schaltzustands.
             zeigZeile('e-zeile-zuordnung', art === 'wert');
             zeigZeile('e-zeile-stufe', datenArt);
+            var feinOption = feld('e-stufe') && feld('e-stufe').querySelector('option[value="fein"]');
+            if (feinOption) { feinOption.textContent = spanneVon(art).text; }
             zeigZeile('e-zeile-zoom', datenArt);
             // Eine Form hat keinen Inhalt, vor den ein Symbol treten koennte
             // - der Reiter verschwindet, und stand er offen, geht es zurueck

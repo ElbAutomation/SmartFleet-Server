@@ -24,7 +24,7 @@ date_default_timezone_set('UTC');
 // require_once ist idempotent, und ein transitiver Pfad, der sich einmal
 // aendert, nimmt sonst diese Seite mit.
 foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen',
-               'ChartFreigabe', 'Dashboard', 'Metrics', 'Lang') as $m) {
+               'ChartFreigabe', 'Dashboard', 'Metrics', 'Spanne', 'Lang') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -50,7 +50,7 @@ function dashboard_texte(): array
         'quelle_fehlt', 'takt_fehler', 'layout_schmal', 'kachel_entfernen',
         'kachel_neu', 'takt', 'ungespeichert', 'aktueller_wert', 'bearbeiten', 'bearbeiten_aus',
         'art_wert', 'art_system', 'art_gauge', 'art_zustand',
-        'stufe_fein', 'stufe_grob',
+        'stufe_grob',
         'zoom_alles', 'zoom_stunden_6', 'zoom_stunden_24', 'zoom_tage_2', 'zoom_tage_7', 'zoom_tage_30',
         'fehler_name', 'fehler_kachel', 'fehler_zuviele',
         'fehler_sitzung', 'fehler_csrf', 'fehler_antwort', 'fehler_berechtigung', 'fehler_unbekannt',
@@ -140,10 +140,11 @@ function dashboard_werkzeug(array $dash, bool $darfAendern, bool $freigabeAktiv)
  * @param array $dash    Zeile aus FM\Dashboard::lesen()
  * @param array $kacheln Zeilen aus FM\Dashboard::kacheln()
  * @param array $daten   Eintraege aus FM\DashboardDaten::alle(), gleiche Reihenfolge
+ * @param array $spannen FM\Spanne::fuerOberflaeche(); nur zum Bearbeiten noetig
  */
 function dashboard_raster_rendern(
     string $siteId, array $dash, array $kacheln, array $daten, bool $darfAendern,
-    string $csrf, bool $freigabeAktiv, string $assetPraefix = '', bool $share = false
+    string $csrf, bool $freigabeAktiv, string $assetPraefix = '', bool $share = false, array $spannen = array()
 ): void {
     $esc = function (string $s): string { return FM\Ui\Layout::esc($s); };
     $t   = function (string $k): string { return FM\Ui\Layout::esc(FM\Lang::t($k)); };
@@ -171,6 +172,9 @@ function dashboard_raster_rendern(
         . ' data-csrf="' . $esc($csrf) . '"'
         . ' data-spalten="' . FM\Dashboard::SPALTEN . '"'
         . ' data-texte="' . $esc($texteJson === false ? '{}' : $texteJson) . '"'
+        // Wie weit die 5-Minuten-Werte zurueckreichen und wie die Ansicht
+        // deshalb heisst, je Art ('wert', 'system') - siehe FM\Spanne.
+        . ' data-spannen="' . $esc((string)json_encode($spannen, JSON_UNESCAPED_UNICODE)) . '"'
         . ' data-grenzen="' . $esc($grenzenJson === false ? '{}' : $grenzenJson) . '"'
         . ' data-vorgaben="' . $esc($vorgabenJson === false ? '{}' : $vorgabenJson) . '"'
         . ($share ? ' data-share="1"' : '')
@@ -352,7 +356,8 @@ function dashboard_seite_rendern(
     );
 
     dashboard_raster_rendern(
-        (string)$kontext['site_id'], $dash, $kacheln, $daten, $darfAendern, $csrf, $freigabeAktiv
+        (string)$kontext['site_id'], $dash, $kacheln, $daten, $darfAendern, $csrf, $freigabeAktiv,
+        '', false, isset($kontext['spannen']) ? $kontext['spannen'] : array()
     );
 
     echo FM\Ui\Layout::foot();
@@ -420,6 +425,7 @@ if (!defined('FM_UI_TESTMODUS')) {
         'site_name' => $gelesen['data']['site_name'],
         'msno'      => $dash['msno'],
         'ms_name'   => $msName,
+        'spannen'   => FM\Spanne::fuerOberflaeche($pdo, $cfg, $siteId),
     );
 
     // Dieselbe Mindestrolle wie DashboardApi::MIN['kacheln_speichern'] - der

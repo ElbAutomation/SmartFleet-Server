@@ -13,7 +13,7 @@ FM\Wartung::sperre('ui');
 
 date_default_timezone_set('UTC');
 
-foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen', 'Metrics', 'ChartFreigabe', 'Nummern') as $m) {
+foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen', 'Metrics', 'ChartFreigabe', 'Nummern', 'Spanne') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -104,6 +104,7 @@ function ms_verlauf_seite_rendern(
         array('label' => FM\Lang::t($daten['label'])),
     ), false, $kontoFlash, $remoteSupportAktiv, $securityCfg, false, $elementBanner);
 
+    $feinSek = isset($daten['spanne'][300]) ? (int)$daten['spanne'][300] : FM\Metrics::RETENTION[300];
     echo '<div class="fm-card fm-verlauf-vollbild">' . "\n";
     echo '<div class="fm-verlauf-vollbild-kopf">' . "\n";
     echo '<div>' . "\n";
@@ -112,7 +113,7 @@ function ms_verlauf_seite_rendern(
     echo '</div>' . "\n";
     echo '<div class="fm-verlauf-werkzeugleiste">' . "\n";
     echo '<div class="fm-verlauf-bereich" role="group" aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_zeitraum')) . '">' . "\n";
-    echo '<button type="button" class="fm-verlauf-bereich-knopf fm-aktiv" data-stufe="fein">' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_24h')) . '</button>' . "\n";
+    echo '<button type="button" class="fm-verlauf-bereich-knopf fm-aktiv" data-stufe="fein">' . FM\Ui\Layout::esc(FM\Spanne::text($feinSek)) . '</button>' . "\n";
     echo '<button type="button" class="fm-verlauf-bereich-knopf" data-stufe="grob">' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_8t')) . '</button>' . "\n";
     echo '</div>' . "\n";
     // Download, Bild-Export, Bereich-Zoom, Freigabe, automatische
@@ -168,7 +169,7 @@ function ms_verlauf_seite_rendern(
     // undefined, und innerhalb von $hatDaten blieb der Knopf bei einer
     // Kennzahl ohne Messwerte tot.
     if ($darfFreigeben) {
-        echo FM\Ui\FreigabeModal::html($csrf);
+        echo FM\Ui\FreigabeModal::html($csrf, $feinSek);
         echo '<script src="assets/freigabe.js?v=' . FM\Ui\Layout::assetVersion('freigabe.js') . '"></script>' . "\n";
         echo '<script>' . "\n"
             . '(function () {' . "\n"
@@ -195,7 +196,7 @@ function ms_verlauf_seite_rendern(
                 'einheit'     => $daten['einheit'],
                 'fein'        => $daten['fein'],
                 'grob'        => $daten['grob'],
-                'spanne_fein' => (isset($daten['spanne'][300]) ? $daten['spanne'][300] : FM\Metrics::RETENTION[300]) * 1000,
+                'spanne_fein' => $feinSek * 1000,
                 'spanne_grob' => (isset($daten['spanne'][3600]) ? $daten['spanne'][3600] : FM\Metrics::RETENTION[3600]) * 1000,
             ), JSON_HEX_TAG | JSON_HEX_AMP) . '</script>' . "\n";
         echo '<script>' . "\n"
@@ -329,7 +330,8 @@ if (!defined('FM_UI_TESTMODUS')) {
     // Die Frist des Standorts, nicht die Vorgabe: eine in den Einstellungen
     // verlaengerte Aufbewahrung fuellte sonst die Tabelle, ohne dass der
     // Verlauf die aelteren Werte je zeigte (bis 1.6.2).
-    $spanne = FM\Metrics::retentionFor($store->config($siteId), $cfg);
+    $s = FM\Spanne::standort($pdo, $cfg, $siteId)['system'];
+    $spanne = array(300 => $s['fein'], 3600 => $s['grob']);
     $kontext = array(
         'site_id' => $siteId, 'site_name' => (string)$site['name'],
         'msno' => $msno, 'ms_name' => (string)$msDaten['name'],

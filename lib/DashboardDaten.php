@@ -18,6 +18,7 @@ require_once __DIR__ . '/ChartFreigabe.php';
 require_once __DIR__ . '/Events.php';
 require_once __DIR__ . '/Lang.php';
 require_once __DIR__ . '/Metrics.php';
+require_once __DIR__ . '/Spanne.php';
 require_once __DIR__ . '/Store.php';
 require_once __DIR__ . '/Systemmetriken.php';
 require_once __DIR__ . '/Ui/Geraetebox.php';
@@ -27,6 +28,13 @@ require_once __DIR__ . '/Ui/Miniservers.php';
 final class DashboardDaten
 {
     /**
+     * Punkte je Reihe einer Kachel. Mehr zeigt auch ein breiter Monitor
+     * nicht, und 60 Kacheln mit langer Aufbewahrung sprengten sonst
+     * memory_limit 128 MB.
+     */
+    const PUNKTE_MAX = 1500;
+
+    /**
      * Zeitfenster und Verdichtungsstufe einer Kachel.
      *
      * Der Zoom wird beim ANZEIGEN relativ zu "jetzt" gerechnet, nicht beim
@@ -34,15 +42,16 @@ final class DashboardDaten
      * und die Voraussetzung dafuer, dass ein Monitor mitlaeuft.
      *
      * Ein Zoom kann nur VERKUERZEN: "letzte 30 Tage" auf einer fein-Kachel
-     * wuerde sonst 30 Tage Detaildaten anfordern, die es gar nicht gibt.
+     * wuerde sonst Detaildaten anfordern, die es gar nicht mehr gibt.
      *
+     * @param array{fein:int,grob:int} $spannen Sekunden, siehe Spanne::standort()
      * @return array{0:int,1:int,2:int} von, bis, step
      */
-    public static function fenster(array $kachel, int $now, int $stundenTage): array
+    public static function fenster(array $kachel, int $now, array $spannen): array
     {
         $grob = isset($kachel['stufe']) && $kachel['stufe'] === 'grob';
         $step = $grob ? Chart::STEP_STUNDE : Chart::STEP_DETAIL;
-        $spanne = $grob ? $stundenTage * 86400 : 86400;
+        $spanne = $spannen[$grob ? 'grob' : 'fein'];
         $zoom = isset($kachel['zoom']) ? $kachel['zoom'] : null;
         if (is_string($zoom) && isset(ChartFreigabe::ZOOM_KATALOG[$zoom])) {
             $spanne = min($spanne, ChartFreigabe::ZOOM_KATALOG[$zoom]);
@@ -144,10 +153,13 @@ final class DashboardDaten
 
     /**
      * @param ?array  $cache  Zwischenspeicher je Dashboard, siehe gemerkt()
+     * @param int     $punkte Hoechstzahl je Reihe; die Einzelansicht eines
+     *                        Elements zeigt mehr als eine Kachel
      * @return array Eintrag mit mindestens id, art, msno, geraet, status.
      */
     public static function eine(
-        PDO $pdo, array $kachel, string $siteId, int $now, array $cfg, array $geraete, ?array &$cache = null
+        PDO $pdo, array $kachel, string $siteId, int $now, array $cfg, array $geraete, ?array &$cache = null,
+        int $punkte = self::PUNKTE_MAX
     ): array {
         $basis = array(
             'id' => isset($kachel['id']) ? (string)$kachel['id'] : '',
@@ -167,9 +179,9 @@ final class DashboardDaten
 
         switch ($kachel['art']) {
             case 'wert':
-                return array_merge($basis, self::wert($pdo, $kachel, $siteId, $now, $cfg, $cache));
+                return array_merge($basis, self::wert($pdo, $kachel, $siteId, $now, $cfg, $cache, $punkte));
             case 'system':
-                return array_merge($basis, self::system($pdo, $kachel, $siteId, $now, $cfg, $cache));
+                return array_merge($basis, self::system($pdo, $kachel, $siteId, $now, $cfg, $cache, $punkte));
             case 'gauge':
                 return array_merge($basis, self::gauge($pdo, $kachel, $siteId, $geraet, $cache));
             case 'zustand':
@@ -194,16 +206,16 @@ final class DashboardDaten
         return $out;
     }
 
-    /** Die wirksame Spanne der groben Stufe, je Dashboard einmal. */
-    private static function stundenTage(PDO $pdo, array $cfg, string $siteId, ?array &$cache): int
+    /** Die Aufbewahrung des Standorts ('wert' und 'system'), je Dashboard einmal. */
+    private static function spannen(PDO $pdo, array $cfg, string $siteId, ?array &$cache): array
     {
-        return (int)self::gemerkt($cache, 'stunden_tage', function () use ($pdo, $cfg, $siteId) {
-            return Chart::wirksam($pdo, $cfg, $siteId)['stunden_tage'];
+        return self::gemerkt($cache, 'spannen', function () use ($pdo, $cfg, $siteId) {
+            return Spanne::standort($pdo, $cfg, $siteId);
         });
     }
 
     private static function wert(
-        PDO $pdo, array $k, string $siteId, int $now, array $cfg, ?array &$cache = null
+        PDO $pdo, array $k, string $siteId, int $now, array $cfg, ?array &$cache, int $punkteMax
     ): array {
         // 'fehlt' ist bewusst derselbe Status wie bei einer abgewaehlten
         // Quelle: die Kachel bleibt stehen und zeigt ihren vorhandenen
@@ -226,9 +238,8 @@ final class DashboardDaten
             // Der Wert ist in "Systemwerte" abgewaehlt worden.
             return array('status' => 'fehlt');
         }
-        $stundenTage = self::stundenTage($pdo, $cfg, $siteId, $cache);
-        list($von, $bis, $step) = self::fenster($k, $now, $stundenTage);
-        $punkte = Chart::historie($pdo, $siteId, (int)$k['msno'], (string)$row['skey'], $step, $von, $bis);
+        list($von, $bis, $step) = self::fenster($k, $now, self::spannen($pdo, $cfg, $siteId, $cache)['wert']);
+        $punkte = Chart::historie($pdo, $siteId, (int)$k['msno'], (string)$row['skey'], $step, $von, $bis, $punkteMax);
         // [Zeit in MILLISEKUNDEN, Wert] - genau die Form, die
         // Systemmetriken::reihenLesen() liefert und die FMCharts.verlaufGross()
         // an echarts weiterreicht. Chart::historie() gibt ihre Punkte als
@@ -256,11 +267,12 @@ final class DashboardDaten
                 $row['einheit_kat'] === null ? '' : (string)$row['einheit_kat']
             ),
             'reihen' => array(array('name' => (string)$row['label'], 'rolle' => 'primaer', 'daten' => $daten)),
+            'spanne' => ($bis - $von) * 1000,
         );
     }
 
     private static function system(
-        PDO $pdo, array $k, string $siteId, int $now, array $cfg, ?array &$cache = null
+        PDO $pdo, array $k, string $siteId, int $now, array $cfg, ?array &$cache, int $punkteMax
     ): array {
         $msno    = (int)$k['msno'];
         $katalog = Systemmetriken::fuerNummer($pdo, $siteId, $msno);
@@ -269,15 +281,16 @@ final class DashboardDaten
             // Der LoxBerry kennt kein 'heap', ein Miniserver kein 'ram'.
             return array('status' => 'fehlt');
         }
-        $stundenTage = self::stundenTage($pdo, $cfg, $siteId, $cache);
-        list($von, $bis, $step) = self::fenster($k, $now, $stundenTage);
+        list($von, $bis, $step) = self::fenster($k, $now, self::spannen($pdo, $cfg, $siteId, $cache)['system']);
         $reihen = Systemmetriken::reihenLesen(
-            $pdo, $siteId, $msno, $katalog[$key]['reihen'], $step, $von, $bis, Systemmetriken::scopeNummer($pdo, $siteId, $msno)
+            $pdo, $siteId, $msno, $katalog[$key]['reihen'], $step, $von, $bis, Systemmetriken::scopeNummer($pdo, $siteId, $msno),
+            $punkteMax
         );
         return array(
             'status' => 'ok', 'label' => Lang::t($katalog[$key]['label']),
             'chart_typ' => 'linie', 'wert_modus' => 'avg',
             'einheit' => (string)$katalog[$key]['einheit'], 'reihen' => $reihen,
+            'spanne' => ($bis - $von) * 1000,
         );
     }
 

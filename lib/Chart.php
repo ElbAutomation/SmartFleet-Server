@@ -705,6 +705,9 @@ final class Chart
     const INGEST_MAX  = 5000;
     const HISTORIE_MAX = 5000;
 
+    /** Einzelansicht: 90 Tage (die Vorgabe) im 5-Minuten-Takt, ohne Zusammenfassen. */
+    const HISTORIE_MAX_EINZEL = 26000;
+
     /**
      * Nimmt Chartwerte aus den Sync-Datensaetzen an. Verworfen wird, was zu
      * keiner Auswahl gehoert oder nicht numerisch ist. Wie bei der Telemetrie
@@ -1082,8 +1085,13 @@ final class Chart
      * Fenster, fasst SQL je w Sekunden zusammen (Mittel aus vsum/n, Maximum,
      * t = erster Eimer der Gruppe) - vorher schnitt LIMIT die NEUESTEN Punkte
      * ab, die Grob-Ansicht ueber 365 Tage endete dann Monate vor heute.
+     *
+     * $max senkt oder hebt die Punktzahl: eine Dashboard-Kachel braucht
+     * weniger, die Einzelansicht zeigt jede Messung.
      */
-    public static function historie(PDO $pdo, string $siteId, int $msno, string $skey, int $step, int $von, int $bis): array
+    public static function historie(
+        PDO $pdo, string $siteId, int $msno, string $skey, int $step, int $von, int $bis, int $max = self::HISTORIE_MAX
+    ): array
     {
         // Seit Stufe 4 liegen abgeschlossene Tage als Block in fm_chart_block,
         // nur die letzten zwei als Zeilen - beides zusammen ergibt die Reihe.
@@ -1094,7 +1102,7 @@ final class Chart
         $st->execute(array($siteId, $msno, $skey, $step, $von, $bis));
         self::zeilenDazu($p, $st->fetchAll());
         ksort($p);
-        return self::punkte($p, $step, $von, $bis);
+        return self::punkte($p, $step, $von, $bis, $max);
     }
 
     /** Zeilen aus fm_chart_data in Punkte bucket => [vsum, vmax, n] einrechnen (spaete Werte zu einem gepackten Tag addieren sich). */
@@ -1110,20 +1118,25 @@ final class Chart
     }
 
     /**
-     * Punkte fuer die Anzeige. Passen mehr als HISTORIE_MAX Eimer in das
+     * Punkte fuer die Anzeige. Passen mehr als $max Eimer in das
      * Fenster, wird je w Sekunden zusammengefasst (Mittel aus vsum/n, Maximum,
      * t = erster Eimer der Gruppe; Gruppen an festen Grenzen t DIV w) - vorher
-     * schnitt LIMIT die NEUESTEN Punkte ab (E1).
+     * schnitt LIMIT die NEUESTEN Punkte ab (E1). Der neueste Eimer bleibt
+     * immer ein eigener Punkt: Er ist der "aktuelle Wert" der Ansichten und
+     * darf kein Mittel mehrerer Messungen sein. Die zwei abgezogenen Plaetze
+     * sind er und die angeschnittene Gruppe am Anfang.
      *
      * @param array<int,array{0:float,1:float,2:int}> $p nach bucket sortiert
      */
-    private static function punkte(array $p, int $step, int $von, int $bis): array
+    private static function punkte(array $p, int $step, int $von, int $bis, int $max): array
     {
         $eimer = $step > 0 ? intdiv(max(0, $bis - $von), $step) + 1 : 0;
-        $w = $eimer > self::HISTORIE_MAX ? $step * (int)ceil($eimer / self::HISTORIE_MAX) : 0;
+        $w = $eimer > $max ? $step * (int)ceil($eimer / max(1, $max - 2)) : 0;
+        end($p);
+        $letzter = key($p);
         $gruppen = array();
         foreach ($p as $t => $v) {
-            $g = $w > 0 ? intdiv($t, $w) : $t;
+            $g = $w > 0 ? ($t === $letzter ? 'letzter' : intdiv($t, $w)) : $t;
             if (!isset($gruppen[$g])) {
                 $gruppen[$g] = array($t, $v[0], $v[1], $v[2]);
             } else {
@@ -1136,7 +1149,7 @@ final class Chart
         foreach ($gruppen as $x) {
             $n = $x[3];
             $aus[] = array('t' => $x[0], 'avg' => $n > 0 ? $x[1] / $n : 0.0, 'max' => $x[2], 'n' => $n);
-            if (count($aus) >= self::HISTORIE_MAX) {
+            if (count($aus) >= $max) {
                 break;
             }
         }

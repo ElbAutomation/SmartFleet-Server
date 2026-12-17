@@ -21,7 +21,7 @@ date_default_timezone_set('UTC');
 // require_once ist idempotent, und ein transitiver Pfad, der sich einmal
 // aendert, nimmt sonst diese Seite mit.
 foreach (array('Config', 'Db', 'Auth', 'Session', 'SecurityConfig', 'Store', 'Rollen',
-               'ChartFreigabe', 'Schema', 'SchemaBild', 'Metrics', 'Lang') as $m) {
+               'ChartFreigabe', 'Schema', 'SchemaBild', 'Metrics', 'Spanne', 'Lang') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
 require_once __DIR__ . '/../lib/Ui/Layout.php';
@@ -47,7 +47,7 @@ function schema_texte(): array
         'element_neu', 'takt', 'ungespeichert', 'leer',
         'art_wert', 'art_system', 'art_text', 'art_weblink', 'art_schemalink',
         'art_dashlink', 'art_form', 'art_gruppe_werte', 'art_gruppe_beschriftung', 'art_gruppe_links',
-        'stufe_fein', 'stufe_grob',
+        'stufe_grob',
         'zoom_alles', 'zoom_stunden_6', 'zoom_stunden_24', 'zoom_tage_2', 'zoom_tage_7', 'zoom_tage_30',
         // Die Wortpaare der Wertzuordnung: Sie stehen im Dropdown und
         // muessen deshalb uebersetzt sein. schema.js baut daraus die
@@ -341,11 +341,12 @@ function schema_element_rendern(array $e, string $inhaltText, ?int $zustand = nu
  * @param array $schema   Zeile aus FM\Schema::lesen()
  * @param array $elemente Zeilen aus FM\Schema::elemente()
  * @param array $daten    Eintraege aus FM\SchemaDaten::alle(), gleiche Reihenfolge
+ * @param array $spannen  FM\Spanne::fuerOberflaeche(); die Freigabe-Seite hat keinen Verlauf
  */
 function schema_flaeche_rendern(
     string $siteId, array $schema, array $elemente, array $daten, bool $darfAendern,
     string $csrf, bool $freigabeAktiv, string $assetPraefix = '', bool $share = false,
-    string $token = ''
+    string $token = '', array $spannen = array()
 ): void {
     $esc = function (string $s): string { return FM\Ui\Layout::esc($s); };
     $t   = function (string $k): string { return FM\Ui\Layout::esc(FM\Lang::t($k)); };
@@ -369,6 +370,9 @@ function schema_flaeche_rendern(
         . ' data-csrf="' . $esc($csrf) . '"'
         . ' data-bezug-breite="' . $bw . '"'
         . ' data-bezug-hoehe="' . $bh . '"'
+        // Wie weit die 5-Minuten-Werte zurueckreichen und wie die Ansicht
+        // deshalb heisst, je Art ('wert', 'system') - siehe FM\Spanne.
+        . ' data-spannen="' . $esc((string)json_encode($spannen, JSON_UNESCAPED_UNICODE)) . '"'
         . ' data-max-elemente="' . FM\Schema::MAX_ELEMENTE . '"'
         // Die Groessengrenze reist mit, damit schema.js eine zu grosse
         // Datei melden kann, BEVOR sie uebertragen wird. Aus der Konstante,
@@ -528,7 +532,8 @@ function schema_verlauf_popup(callable $t): void
         . $zahl('max', $t('schema.kennzahl_max')) . $zahl('mittel', $t('schema.kennzahl_mittel')) . '</div>' . "\n"
         . '<div class="fm-verlauf-leiste">'
         . FM\Ui\Popup::segment('fm-sb-verlauf-ansicht', array(
-            'fein' => array(FM\Lang::t('schema.stufe_fein'), ''),
+            // schema.js setzt beim Oeffnen die Laenge der Elementart ein.
+            'fein' => array(FM\Spanne::text(86400), ''),
             'grob' => array(FM\Lang::t('schema.stufe_grob'), ''),
         ), 'fein', ' data-sb="verlauf-ansicht"')
         . '<span class="fm-verlauf-leiste-knoepfe">'
@@ -927,7 +932,8 @@ function schema_seite_rendern(
     );
 
     schema_flaeche_rendern(
-        (string)$kontext['site_id'], $schema, $elemente, $daten, $darfAendern, $csrf, $freigabeAktiv
+        (string)$kontext['site_id'], $schema, $elemente, $daten, $darfAendern, $csrf, $freigabeAktiv,
+        '', false, '', isset($kontext['spannen']) ? $kontext['spannen'] : array()
     );
 
     echo FM\Ui\Layout::foot();
@@ -1003,6 +1009,7 @@ if (!defined('FM_UI_TESTMODUS')) {
         'site_name' => empty($site) ? '' : (string)$site['name'],
         'msno'      => $schema['msno'],
         'ms_name'   => $msName,
+        'spannen'   => FM\Spanne::fuerOberflaeche($pdo, $cfg, $siteId),
     );
 
     // Dieselbe Mindestrolle wie SchemaApi::MIN['elemente_speichern'] - der

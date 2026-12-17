@@ -171,7 +171,7 @@ final class SchemaDaten
         $cache   = array();
         return DashboardDaten::eine(
             $pdo, self::alsKachel($element), (string)$schema['site_id'], $now, $cfg,
-            $geraete, $cache
+            $geraete, $cache, Chart::HISTORIE_MAX_EINZEL
         );
     }
 
@@ -208,8 +208,15 @@ final class SchemaDaten
             if ($geraete === null) {
                 $geraete = DashboardDaten::geraete($pdo, (string)$schema['site_id']);
             }
+            $k = self::alsKachel($e);
+            // Die Flaeche zeigt nur den letzten Wert: Bei 200 Elementen je
+            // Minute die ganze Aufbewahrung zu lesen, waere umsonst - und was
+            // aelter ist als ein Tag, gilt hier nicht als aktuell.
+            if ($k['stufe'] !== 'grob' && $k['zoom'] !== 'stunden_6') {
+                $k['zoom'] = 'stunden_24';
+            }
             $d = DashboardDaten::eine(
-                $pdo, self::alsKachel($e), (string)$schema['site_id'], $now, $cfg,
+                $pdo, $k, (string)$schema['site_id'], $now, $cfg,
                 $geraete, $cache
             );
             $basis['status'] = isset($d['status']) ? (string)$d['status'] : 'fehlt';

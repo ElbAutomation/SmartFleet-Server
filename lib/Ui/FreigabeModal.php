@@ -6,6 +6,7 @@ namespace FM\Ui;
 require_once __DIR__ . '/Layout.php';
 require_once __DIR__ . '/Popup.php';
 require_once __DIR__ . '/../Lang.php';
+require_once __DIR__ . '/../Spanne.php';
 
 /**
  * Popup "Freigabe" - EINMAL im Dokument gerendert, von chart.php UND
@@ -15,7 +16,12 @@ require_once __DIR__ . '/../Lang.php';
  */
 final class FreigabeModal
 {
-    public static function html(string $csrf): string
+    /**
+     * $feinSek: wie weit die feine Ansicht des geteilten Charts zurueckreicht
+     * (FM\Spanne). Seiten ohne einzelnes Chart lassen die Vorgabe stehen -
+     * bei Dashboard und Systemschema blendet freigabe.js die Felder aus.
+     */
+    public static function html(string $csrf, int $feinSek = 86400): string
     {
         $t = function (string $k): string { return Layout::esc(\FM\Lang::t($k)); };
 
@@ -36,6 +42,7 @@ final class FreigabeModal
         $html = '<div class="fm-modal-overlay" id="fm-freigabe-modal" hidden'
             . ' data-csrf="' . Layout::esc($csrf) . '"'
             . ' data-texte="' . Layout::esc($json === false ? '{}' : $json) . '"'
+            . ' data-fein-sek="' . $feinSek . '"'
             . ' data-titel-neu="' . $t('freigabe.popup_titel_neu') . '"'
             . ' data-titel-bearbeiten="' . $t('freigabe.popup_titel_bearbeiten') . '"'
             . ' data-speichern-neu="' . $t('freigabe.speichern') . '"'
@@ -65,7 +72,8 @@ final class FreigabeModal
                 '' => 'freigabe.gueltig_unbegrenzt', 'stunde_1' => 'freigabe.gueltig_stunde_1', 'tag_1' => 'freigabe.gueltig_tag_1',
                 'woche_1' => 'freigabe.gueltig_woche_1', 'monat_1' => 'freigabe.gueltig_monat_1')) . '</select>');
         $darstellung = Popup::zeile(\FM\Lang::t('freigabe.ansicht_label'), '<select data-fr="ansicht">'
-                . $opt(array('fein' => 'freigabe.ansicht_fein', 'grob' => 'freigabe.ansicht_grob')) . '</select>')
+                . '<option value="fein">' . Layout::esc(\FM\Spanne::text($feinSek)) . '</option>'
+                . $opt(array('grob' => 'freigabe.ansicht_grob')) . '</select>')
             . Popup::zeile(\FM\Lang::t('freigabe.zoom_label'), '<select data-fr="zoom">' . $opt(array(
                 '' => 'freigabe.zoom_aktuell', 'stunden_6' => 'freigabe.zoom_stunden_6', 'stunden_24' => 'freigabe.zoom_stunden_24',
                 'tage_2' => 'freigabe.zoom_tage_2', 'tage_7' => 'freigabe.zoom_tage_7', 'tage_30' => 'freigabe.zoom_tage_30')) . '</select>')

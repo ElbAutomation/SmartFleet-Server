@@ -209,11 +209,11 @@ final class Systemmetriken
      * @return array<int,array{name:string,rolle:string,daten:array<int,array{0:int,1:float}>}>
      */
     public static function reihenLesen(
-        PDO $pdo, string $siteId, int $msno, array $reihenDef, int $step, int $von, int $bis, string $scope = 'ms'
+        PDO $pdo, string $siteId, int $msno, array $reihenDef, int $step, int $von, int $bis, string $scope = 'ms', int $max = 0
     ): array {
         $out = array();
         foreach ($reihenDef as $r) {
-            $rows = Metrics::historie($pdo, $siteId, $msno, $r['mkey'], $step, $von, $bis, $scope);
+            $rows = Metrics::historie($pdo, $siteId, $msno, $r['mkey'], $step, $von, $bis, $scope, $max);
             $umrechnen = !empty($r['umrechnen']);
             // belegt_von: die Reihe ist freier Speicher, angezeigt wird die
             // Belegung in Prozent der (festen) Gesamtgroesse aus dem Live-Wert.
