@@ -1174,8 +1174,8 @@
     }
 
     /**
-     * "Werte aktualisieren": fordert fuer die sichtbaren Zeilen mit
-     * bekanntem Wert eine neue Messung an, ohne Bestaetigung (dieselbe
+     * "Werte aktualisieren": fordert fuer die sichtbaren Zeilen, die aktiv
+     * sind oder einen bekannten Wert haben, eine neue Messung an, ohne Bestaetigung (dieselbe
      * Kostenabwaegung wie beim einzelnen Anfordern-Knopf - der Hinweis
      * steht als Tooltip am Knopf, nicht in einem Zwischenschritt).
      */

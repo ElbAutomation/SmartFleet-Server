@@ -874,17 +874,19 @@ final class Chart
      * vom Miniserver einlesen - siehe Klassenkommentar von
      * ChartKatalog::bauen(); dieser schwerere Vorgang bleibt dem Knopf im
      * leeren Zustand vorbehalten). Fordert fuer alle Zeilen, die der
-     * aktuelle Filter zeigt UND bereits einen Wert tragen, denselben
-     * Ausgang erneut an - fachlich dasselbe wie ein Klick auf "Wert
-     * anfordern" je Zeile, nur gebuendelt. Eine Zeile OHNE Wert hat den
-     * Anfordern-Knopf schon einzeln in der Spalte; "aktualisieren" gilt nur
-     * fuer das, was schon einmal gelesen wurde.
+     * aktuelle Filter zeigt UND die aktiv sind oder bereits einen Wert
+     * tragen, denselben Ausgang an - fachlich dasselbe wie ein Klick auf
+     * "Wert anfordern" je Zeile, nur gebuendelt. Bis 1.7.3 zaehlte nur der
+     * vorhandene Wert; frisch angehakte Ausgaenge fielen damit heraus, obwohl
+     * der Partner gerade auf sie wartet. Nur eine Zeile, die weder aktiv ist
+     * noch je gelesen wurde, bleibt beim Knopf in ihrer Spalte.
      *
      * Dieselbe Sperre und Obergrenze wie wertAnfordern() (ANFORDERUNG_MAX
      * offene Anforderungen je Standort, ueber alle Miniserver): was nicht
      * mehr hineinpasst, bleibt unangetastet und wird als "uebersprungen"
      * gemeldet - der Partner sieht es beim naechsten Versuch, sobald
-     * aeltere Anforderungen verfallen sind (ANFORDERUNG_TTL).
+     * aeltere Anforderungen verfallen sind (ANFORDERUNG_TTL). Aktive
+     * Ausgaenge kommen deshalb zuerst an die Reihe.
      *
      * @param array $filter q, raum, kat, typ, aktiv, visu, wert - wie bei "suche"
      * @param ?int $msno null = alle Miniserver des Standorts (Reiter
@@ -896,8 +898,8 @@ final class Chart
     public static function werteAktualisieren(PDO $pdo, string $siteId, ?int $msno, array $filter, int $now): array
     {
         list($von, $arg) = ChartKatalog::klausel($siteId, $msno, $filter, $now);
-        $sql = 'SELECT k.msno, k.block_uuid, k.out_name ' . $von . ' AND w.wert IS NOT NULL '
-            . 'ORDER BY k.msno, k.block_uuid, k.out_name LIMIT ' . (self::ANFORDERUNG_MAX * 4);
+        $sql = 'SELECT k.msno, k.block_uuid, k.out_name ' . $von . ' AND (w.wert IS NOT NULL OR s.block_uuid IS NOT NULL) '
+            . 'ORDER BY (s.block_uuid IS NULL), k.msno, k.block_uuid, k.out_name LIMIT ' . (self::ANFORDERUNG_MAX * 4);
         $st = $pdo->prepare($sql);
         $st->execute($arg);
         $zeilen = $st->fetchAll();
