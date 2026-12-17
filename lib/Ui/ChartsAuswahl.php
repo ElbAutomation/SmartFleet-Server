@@ -19,7 +19,7 @@ final class ChartsAuswahl
         'spalte_aktiv', 'spalte_bezeichnung', 'spalte_beschreibung', 'spalte_kategorie', 'spalte_typ',
         'spalte_ausgang', 'spalte_wert', 'zaehler', 'zaehler_voll', 'speichern', 'abwaehlen', 'abwaehlen_hinweis',
         'aktualisieren', 'aktualisieren_titel', 'aktualisieren_ok', 'gespeichert',
-        'nicht_mehr_da', 'gesperrt', 'kein_projekt', 'bauen_laeuft', 'projekt_parse', 'zuordnung', 'leer',
+        'nicht_mehr_da', 'kein_projekt', 'bauen_laeuft', 'projekt_parse', 'zuordnung', 'leer',
         'mehr_laden', 'anzeige', 'filter_enger', 'anfordern', 'anfordern_hinweis', 'wert_wartet',
         'wert_angefordert_hinweis', 'wert_nicht_lesbar',
         'werte_aktualisieren', 'werte_aktualisieren_hinweis', 'werte_aktualisieren_ok', 'werte_aktualisieren_grenze',
@@ -31,8 +31,7 @@ final class ChartsAuswahl
         // auswertbare Antwort" (Netzfehler oder HTML-Fehlerseite), den nur
         // das Skript sieht.
         'fehler_sitzung', 'fehler_csrf', 'fehler_methode', 'fehler_antwort',
-        'fehler_ungueltig', 'fehler_gesperrt', 'grenzen_titel', 'grenze_max', 'grenze_detail', 'grenze_stunden',
-        'grenze_vorgabe', 'grenze_speichern', 'grenzen_gespeichert', 'grenze_voll_hinweis', 'meldung_schliessen',
+        'fehler_ungueltig', 'grenze_voll_hinweis', 'meldung_schliessen',
         'baustein_aufklappen', 'spalte_msno', 'filter_msno', 'msno_kurz',
     );
 
@@ -68,7 +67,7 @@ final class ChartsAuswahl
      * signalisiert charts-auswahl.js den Wechsel: eine eigene Spalte "MS
      * No." (vor Bezeichnung) und ein eigener MS-No.-Filter kommen dazu.
      */
-    public static function rendern(string $siteId, ?int $msno, string $csrf, bool $darfAendern, bool $istInhaber = false): string
+    public static function rendern(string $siteId, ?int $msno, string $csrf, bool $darfAendern): string
     {
         $alleMs = $msno === null;
         $texte = array();
@@ -87,7 +86,6 @@ final class ChartsAuswahl
             . ($alleMs ? ' data-msno-alle="1"' : '')
             . ' data-csrf="' . Layout::esc($csrf) . '"'
             . ' data-edit="' . ($darfAendern ? '1' : '0') . '"'
-            . ' data-inhaber="' . ($istInhaber ? '1' : '0') . '"'
             // Die Symbole des Anfordern-Knopfes kommen fertig vom Server, das
             // Skript muss kein zweites Icon-System mitbringen. Vor der
             // Anforderung dasselbe Zeichen wie der Filter-Zuruecksetzen-

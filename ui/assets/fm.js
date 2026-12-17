@@ -1296,9 +1296,16 @@
      * gegen den eigenen Dateinamen (statt fest gegen "site.php") ist
      * seitenunabhaengig - genau wie initAktionsFormulare() selbst.
      */
-    function sendeFormularPerFetch(form) {
+    function sendeFormularPerFetch(form, knopf) {
         var eigeneSeite = window.location.pathname.split('/').pop();
-        fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin' })
+        // Der gedrueckte Knopf gehoert mit in den Rumpf: new FormData(form)
+        // laesst ihn weg, und "Vorgabe verwenden" (Grenzen der Systemwerte)
+        // unterscheidet sich von "Speichern" allein durch seinen Namen.
+        var daten = new FormData(form);
+        if (knopf && knopf.name) {
+            daten.append(knopf.name, knopf.value);
+        }
+        fetch(form.action, { method: 'POST', body: daten, credentials: 'same-origin' })
             .then(function (r) {
                 if (!r.ok) {
                     throw new Error('http ' + r.status);
@@ -1323,7 +1330,15 @@
             .catch(function () {
                 // fetch() ist gescheitert (z.B. Netzwerkfehler) - der
                 // gewoehnliche Weg (voller Seitenwechsel) bleibt als Ausweg,
-                // damit die Aktion wenigstens durchgeht.
+                // damit die Aktion wenigstens durchgeht. submit() kennt
+                // keinen Knopf, sein Name geht als verstecktes Feld mit.
+                if (knopf && knopf.name) {
+                    var feld = document.createElement('input');
+                    feld.type = 'hidden';
+                    feld.name = knopf.name;
+                    feld.value = knopf.value;
+                    form.appendChild(feld);
+                }
                 HTMLFormElement.prototype.submit.call(form);
             });
     }
@@ -1342,7 +1357,7 @@
         Array.prototype.forEach.call(document.querySelectorAll('form[action="action.php"]'), function (form) {
             form.addEventListener('submit', function (ev) {
                 ev.preventDefault();
-                sendeFormularPerFetch(form);
+                sendeFormularPerFetch(form, ev.submitter || null);
             });
         });
     }

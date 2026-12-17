@@ -4504,45 +4504,6 @@ code + .fm-btn-icon {
    (Nutzerwunsch 2026-09-22). accent-color ist die einzige breit
    unterstuetzte Art, die Fuellfarbe einer nativen Checkbox zu aendern. */
 #systemwerte-tabelle .fm-checkbox-abgeleitet { accent-color: var(--fm-info); }
-/* Die Grenzen-Box (nur Inhaber): drei Zahlenfelder und zwei
-   Knoepfe, von charts-auswahl.js unter die Tabelle gehaengt. Sie hatte bis
-   2026-09-21 ueberhaupt keine Regel - Beschriftung und Feld klebten
-   aneinander, und auf einem schmalen Bildschirm stand alles in einer Zeile.
-   Reines Layout, Farben nur ueber Tokens, keine cursor-Regel (der
-   Mauszeiger bleibt ueberall der Standardzeiger). flex-wrap statt fester
-   Breiten: Auf dem Handy rutschen die Felder von selbst untereinander,
-   ohne eigene Media Query - eine Pixelbreite hier wuerde im
-   Spalten-Umbruch zur Mindesthoehe. */
-.fm-charts-grenzen {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px 16px;
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--fm-border);
-}
-/* Die Ueberschrift nimmt die volle Breite, damit die Felder darunter beginnen. */
-.fm-charts-grenzen h4 {
-  flex: 1 0 100%;
-  margin: 0;
-}
-/* Beschriftung ueber dem Feld: Die drei Beschriftungen sind verschieden lang,
-   nebeneinander staende keine Feldkante unter der anderen. */
-.fm-charts-grenze {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.fm-charts-grenze span {
-  color: var(--fm-text-muted);
-  font-size: .85rem;
-}
-.fm-charts-grenze input {
-  width: 9em;
-  max-width: 100%;
-}
 /* Auf dem Handy passen Aktiv, Baustein, Ausgang und Wert nur mit engerem
    Zellenrand ohne seitlichen Bildlauf in die Tabelle (gemessen bei 390 px:
    347 px Tabelle in 302 px Behaelter; der ID-Selektor gewinnt gegen

@@ -86,6 +86,12 @@ final class Chart
         return (is_array($a) && self::gueltig($a)) ? $a : array();
     }
 
+    /** Was ohne eigene Grenzen eines Standorts gilt: VORGABE, darueber der Inhaber. */
+    public static function vorgabe(PDO $pdo): array
+    {
+        return array_merge(self::VORGABE, self::inhaberGrenzen($pdo));
+    }
+
     /** Leeres Array hebt die Ueberschreibung des Standorts auf. */
     public static function standortSetzen(PDO $pdo, string $siteId, array $w, int $now): bool
     {

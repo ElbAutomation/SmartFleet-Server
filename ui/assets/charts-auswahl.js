@@ -173,7 +173,6 @@
     var msno = alleMs ? null : parseInt(wurzel.getAttribute('data-msno'), 10);
     var csrf = wurzel.getAttribute('data-csrf');
     var darfAendern = wurzel.getAttribute('data-edit') === '1';
-    var istInhaber = wurzel.getAttribute('data-inhaber') === '1';
     var iconAnfordern = wurzel.getAttribute('data-icon-anfordern') || '';
     var iconWarten = wurzel.getAttribute('data-icon-warten') || '';
 
@@ -209,7 +208,7 @@
     // gruppeAbschliessen() zwischen flacher Zeile (ein Ausgang) und Baum
     // (mehrere).
     var offeneGruppe = null;
-    var timer = null, suchTimer = null, gesperrtGezeigt = false, abfrageLaeuft = false, speicherLaeuft = false;
+    var timer = null, suchTimer = null, abfrageLaeuft = false, speicherLaeuft = false;
 
     function fmt(text) {
         var a = Array.prototype.slice.call(arguments, 1);
@@ -587,7 +586,6 @@
             if (!a.ok) { meldung(fehlertext(a.code), true); return; }
             stammdaten(a.data);
             hilfeText();
-            gesperrtHinweis();
             zaehler();
             var sichtbar = zustandZeigen(daten.zustand);
             stoppen();
@@ -1237,80 +1235,6 @@
         if (wa) { wa.addEventListener('click', function () { werteAktualisieren(wa); }); }
     }
 
-    // ------------------------------------------------------------ Grenzen
-    // Satz zum letzten erfolgreichen Speichern der Grenzen, fuer den Button
-    // des neu gebauten Blocks.
-    var grenzenErgebnis = null;
-
-    function grenzenBlock() {
-        var box = el('div', 'fm-charts-grenzen');
-        box.appendChild(el('h4', null, T.grenzen_titel));
-        var felder = {};
-        // Zwei verschiedene Dinge, und sie durften nicht verwechselt werden:
-        // "grenzen" sind die WIRKSAMEN Werte (Vorgabe, dann Inhaber, dann
-        // Standort), "standort_grenzen" ist allein die Ueberschreibung DIESES
-        // Standorts - und nur die schreibt der Knopf. Stand im Feld der
-        // wirksame Wert, machte ein Klick auf Speichern aus einer geerbten
-        // Vorgabe stillschweigend eine feste Standortgrenze, die spaeteren
-        // Aenderungen des Inhabers nicht mehr folgt.
-        var g = daten.grenzen || {};
-        var eigen = daten.standort_grenzen || {};
-        [['max_werte', T.grenze_max], ['detail_tage', T.grenze_detail], ['stunden_tage', T.grenze_stunden]].forEach(function (f) {
-            var lb = el('label', 'fm-charts-grenze');
-            lb.appendChild(el('span', null, f[1] + ' '));
-            var inp = el('input');
-            inp.type = 'number';
-            inp.min = '1';
-            // Leer = keine eigene Grenze. Der Platzhalter zeigt, was dann gilt.
-            inp.value = (eigen[f[0]] === null || eigen[f[0]] === undefined) ? '' : String(eigen[f[0]]);
-            inp.placeholder = (g[f[0]] === null || g[f[0]] === undefined) ? '' : String(g[f[0]]);
-            felder[f[0]] = inp;
-            lb.appendChild(inp);
-            box.appendChild(lb);
-        });
-        function senden(werte, knopf) {
-            if (knopf && global.FMSpeichern) { global.FMSpeichern.laeuft(knopf); }
-            anruf('grenzen', { werte: werte }).then(function (a) {
-                var satz = a.ok ? T.grenzen_gespeichert : fehlertext(a.code);
-                meldung(satz, !a.ok);
-                if (knopf && global.FMSpeichern) {
-                    if (a.ok) { grenzenErgebnis = satz; global.FMSpeichern.zuruecksetzen(knopf); }
-                    else { global.FMSpeichern.fehler(knopf, satz); }
-                }
-                // Neu laden statt die Felder von Hand nachzuziehen: mit der
-                // Grenze aendert sich auch, was die Suche liefert.
-                if (a.ok) { neuLaden(); }
-            });
-        }
-        var s = el('button', 'fm-btn', T.grenze_speichern);
-        s.type = 'button';
-        // Nach dem Neuaufbau traegt der neue Button das Ergebnis (speichern.js).
-        if (grenzenErgebnis !== null && global.FMSpeichern) {
-            var erg = grenzenErgebnis;
-            grenzenErgebnis = null;
-            setTimeout(function () { global.FMSpeichern.ok(s, erg); }, 0);
-        }
-        s.addEventListener('click', function () {
-            // Ein leeres Feld heisst "keine eigene Grenze" und wird gar nicht
-            // erst mitgeschickt: Chart::gueltig() prueft nur die Felder, die
-            // da sind, und was fehlt, bleibt geerbt. Sind alle drei leer,
-            // faellt der Standort komplett auf die Vorgabe zurueck - dasselbe
-            // wie der Knopf daneben.
-            var werte = {};
-            Object.keys(felder).forEach(function (n) {
-                var roh = String(felder[n].value).replace(/^\s+|\s+$/g, '');
-                if (roh !== '') { werte[n] = parseInt(roh, 10); }
-            });
-            senden(werte, s);
-        });
-        var v = el('button', 'fm-btn fm-btn-sekundaer', T.grenze_vorgabe);
-        v.type = 'button';
-        v.addEventListener('click', function () { senden({}); });
-        box.appendChild(s);
-        box.appendChild(v);
-        return box;
-    }
-
     // Einleitungstext: %s wird zum Zeitpunkt der Projektdatei, immer in
     // Ortszeit des Browsers (standEpoch() oben waehlt die Quelle).
     function hilfeText() {
@@ -1327,15 +1251,6 @@
             p.appendChild(el('span', 'fm-charts-katalog-zeit', zeit(epoch)));
             p.appendChild(doc.createTextNode(teile[i]));
         }
-    }
-
-    function gesperrtHinweis() {
-        if (!daten.gesperrt || gesperrtGezeigt) { return; }
-        gesperrtGezeigt = true;
-        var g = el('p', 'fm-charts-hinweis', T.gesperrt);
-        // Direkt NACH dem Einleitungstext - die Meldung (Fehler) bleibt das
-        // oberste Element (Nutzerwunsch 2026-09-22).
-        ch('hilfe').parentNode.insertBefore(g, ch('hilfe').nextSibling);
     }
 
     function extra() {
@@ -1381,7 +1296,6 @@
             });
             box.appendChild(ul);
         }
-        if (istInhaber && !daten.gesperrt) { box.appendChild(grenzenBlock()); }
     }
 
     function ersteLadung() {

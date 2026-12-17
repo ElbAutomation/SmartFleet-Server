@@ -36,17 +36,15 @@ final class ChartsApi
     const MIN = array(
         'suche' => 'betrachter', 'optionen' => 'betrachter', 'werte' => 'betrachter',
         'speichern' => 'administrator', 'alle_abwaehlen' => 'administrator', 'wert_anfordern' => 'administrator',
-        'werte_aktualisieren' => 'administrator', 'aktualisieren' => 'administrator', 'grenzen' => 'inhaber',
+        'werte_aktualisieren' => 'administrator', 'aktualisieren' => 'administrator',
     );
     /**
      * Aktionen, die ohne msno ("alle Miniserver des Standorts") auskommen -
-     * siehe Kommentar an der Pruefstelle. "grenzen" stand schon vorher
-     * ohne msno da (Grenzen sind Standort-, nicht Miniserver-
-     * Eigenschaft); "suche", "optionen", "alle_abwaehlen",
+     * siehe Kommentar an der Pruefstelle: "suche", "optionen", "alle_abwaehlen",
      * "werte_aktualisieren" und "werte" seit dem Reiter "Systemwerte" auf
      * site.php (Nutzerwunsch 2026-09-22).
      */
-    const MSNO_OPTIONAL = array('suche', 'optionen', 'alle_abwaehlen', 'werte_aktualisieren', 'werte', 'grenzen');
+    const MSNO_OPTIONAL = array('suche', 'optionen', 'alle_abwaehlen', 'werte_aktualisieren', 'werte');
     /** Seitengroesse der Suche (ChartKatalog::suchen begrenzt ebenfalls auf 300). */
     const SEITE = 300;
     /** Hoechstzahl der Eintraege je Liste hinzu/weg in einem Aufruf (= Chart::AGENT_MAX). */
@@ -215,9 +213,7 @@ final class ChartsApi
                     // zaehlen: er kennt immer nur die geladenen Zeilen.
                     'anzahl' => Chart::auswahlAnzahl($pdo, $siteId),
                     'aktiv_anzahl' => Chart::auswahlAnzahlSichtbar($pdo, $siteId, $msno, $f, $now),
-                    'max_werte' => $g['max_werte'], 'gesperrt' => $g['gesperrt'],
-                    'grenzen' => array('max_werte' => $g['max_werte'], 'detail_tage' => $g['detail_tage'], 'stunden_tage' => $g['stunden_tage']),
-                    'standort_grenzen' => Chart::standortGrenzen($pdo, $siteId),
+                    'max_werte' => $g['max_werte'],
                     'katalog_stand' => $stand !== null ? (string)$stand['quelle_ts'] : '',
                     'katalog_epoch' => $p !== null ? (int)$p['aktualisiert_at'] : 0,
                 );
@@ -304,17 +300,6 @@ final class ChartsApi
                     }
                 }
                 return array('ok' => true, 'code' => '', 'data' => array('werte' => Chart::werteAbfragen($pdo, $siteId, $msno, $sl, $now)));
-            case 'grenzen':
-                if (Chart::locked($cfg)) {
-                    return $fehl('gesperrt');
-                }
-                $w = isset($daten['werte']) && is_array($daten['werte']) ? $daten['werte'] : null;
-                if ($w === null || !Chart::gueltig($w)) {
-                    return $fehl('ungueltig');
-                }
-                Audit::log($pdo, $wer, 'chart_grenzen', $siteId, json_encode($w), $now);
-                Chart::standortSetzen($pdo, $siteId, $w, $now);
-                return array('ok' => true, 'code' => '', 'data' => array());
             case 'aktualisieren':
                 Audit::log($pdo, $wer, 'chart_projekt_neu', $siteId, 'ms' . $msno, $now);
                 ChartKatalog::bauVermerken($pdo, $cfg, $siteId, $msno, 'aufgehoben', $now);

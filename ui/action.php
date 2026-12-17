@@ -17,6 +17,7 @@ foreach (array('Config', 'Db', 'Auth', 'Session', 'Store', 'Audit', 'Rollen', 'C
                'AlarmPruefung', 'Events', 'Metrics', 'BackupStore', 'Storage', 'SchemaBild', 'Fernwartung', 'Nummern') as $m) {
     require_once __DIR__ . '/../lib/' . $m . '.php';
 }
+require_once __DIR__ . '/../lib/Chart.php';
 require_once __DIR__ . '/../lib/Ui/Layout.php';
 require_once __DIR__ . '/../lib/Ui/Site.php';
 
@@ -1123,6 +1124,59 @@ function gateway_umbenennen_entscheiden(
     return array('ok' => true, 'code' => '');
 }
 
+/**
+ * Grenzen der Systemwerte eines Standorts (FM\Chart), Reiter "Einstellungen"
+ * (Nutzerwunsch 2026-12-17; bis 1.7.3 unter der Tabelle im Reiter
+ * "Systemwerte"). Nur der Inhaber. Gespeichert werden allein die eigenen
+ * Grenzen: Ein leeres Feld faellt weg und folgt weiter der Vorgabe. Der Knopf
+ * "Vorgabe verwenden" (chart_vorgabe=1) hebt alle eigenen Grenzen auf, egal
+ * was in den Feldern steht.
+ *
+ * Reihenfolge wie retention_entscheiden().
+ *
+ * @return array ['ok' => bool, 'code' => string]
+ */
+function chart_grenzen_entscheiden(
+    PDO $pdo, array $chk, string $csrfSoll, string $csrfIst, array $wer, string $siteId, array $post, array $cfg, int $now
+): array {
+    $nein = function (string $code): array {
+        return array('ok' => false, 'code' => $code);
+    };
+    if (!FM\Ui\Layout::sessionOk($chk)) {
+        return $nein('sitzung');
+    }
+    if (!FM\Ui\Layout::csrfGleich($csrfSoll, $csrfIst)) {
+        return $nein('csrf');
+    }
+    if (empty((new FM\Store($pdo))->siteById($siteId))) {
+        return $nein('standort');
+    }
+    if (FM\Chart::locked($cfg)) {
+        return $nein('gesperrt');
+    }
+    $werte = array();
+    if (!isset($post['chart_vorgabe'])) {
+        foreach (FM\Chart::FELDER as $f) {
+            $roh = isset($post[$f]) ? $post[$f] : '';
+            $roh = is_string($roh) ? trim($roh) : 'x';
+            if ($roh === '') {
+                continue;
+            }
+            // Keine Ziffernfolge: als Text durchreichen, gueltig() lehnt ab.
+            $werte[$f] = (ctype_digit($roh) && strlen($roh) <= 9) ? (int)$roh : $roh;
+        }
+    }
+    if (!FM\Chart::gueltig($werte)) {
+        return $nein('chart_grenzen_ungueltig');
+    }
+    FM\Audit::log($pdo, $wer, 'chart_grenzen', $siteId, (string)json_encode($werte), $now);
+    if (!FM\Rollen::darfAmStandort($wer, $siteId, 'inhaber', $pdo)) {
+        return $nein('berechtigung');
+    }
+    FM\Chart::standortSetzen($pdo, $siteId, $werte, $now);
+    return array('ok' => true, 'code' => '');
+}
+
 if (!defined('FM_ACTION_TESTMODUS')) {
     // Nur POST - eine Aktion darf nicht durch das blosse Aufrufen einer URL
     // entstehen, sonst loest ein Bild-Tag auf einer fremden Seite einen
@@ -1284,6 +1338,12 @@ if (!defined('FM_ACTION_TESTMODUS')) {
             $meldungenRetentionTage, $cfg, $now
         );
         $erfolgCode = 'meldungen_retention_gespeichert';
+        $zielTab    = 'einstellungen';
+    } elseif (isset($_POST['aktion']) && $_POST['aktion'] === 'chart_grenzen_speichern') {
+        $ergebnis = chart_grenzen_entscheiden(
+            $pdo, $chk, FM\Ui\Layout::csrfToken($sid), $csrf, $wer, $siteId, $_POST, $cfg, $now
+        );
+        $erfolgCode = 'chart_grenzen_gespeichert';
         $zielTab    = 'einstellungen';
     } elseif ($storageSpeichern) {
         $ergebnis = storage_entscheiden(

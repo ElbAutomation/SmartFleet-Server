@@ -357,6 +357,10 @@ function site_msg_banner(string $code, int $anzahl = 0): array
             return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_retention_reihenfolge'));
         case 'retention_zu_lang':
             return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_retention_zu_lang', FM\Metrics::RETENTION_MAX_TAGE));
+        case 'chart_grenzen_gespeichert':
+            return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_chart_grenzen_gespeichert'));
+        case 'chart_grenzen_ungueltig':
+            return array('klasse' => 'fm-banner-danger', 'text' => FM\Lang::t('site.msg_chart_grenzen_ungueltig', FM\Chart::MAX_TAGE));
         case 'storage_gespeichert':
             return array('klasse' => 'fm-banner-info', 'text' => FM\Lang::t('site.msg_storage_gespeichert'));
         case 'storage_ungueltig':
@@ -383,6 +387,58 @@ function site_msg_banner(string $code, int $anzahl = 0): array
         default:
             return array('klasse' => '', 'text' => '');
     }
+}
+
+/**
+ * Abschnitt "Grenzen der Systemwerte" im Reiter Einstellungen (Nutzerwunsch
+ * 2026-12-17, Variante A). Im Feld steht nur die EIGENE Grenze des Standorts,
+ * die geerbte allein als Platzhalter: Stuende der wirksame Wert im Feld,
+ * machte ein Klick auf Speichern aus der Vorgabe eine feste Standortgrenze,
+ * die spaeteren Aenderungen der Vorgabe nicht mehr folgt.
+ *
+ * $g: vorgabe und eigene (je Feld aus FM\Chart::FELDER), wirksam (dazu gesperrt).
+ */
+function site_chart_grenzen_html(?array $g, string $siteId, string $csrf, bool $istInhaber): string
+{
+    if ($g === null) {
+        return '';
+    }
+    $esc = function (string $t): string { return FM\Ui\Layout::esc($t); };
+    $felder = array('max_werte' => 'chart.grenze_max', 'detail_tage' => 'chart.grenze_detail', 'stunden_tage' => 'chart.grenze_stunden');
+    $gesperrt = !empty($g['wirksam']['gesperrt']);
+    $h = '<hr>' . "\n" . '<h3>' . $esc(FM\Lang::t('site.h3_chart_grenzen')) . '</h3>' . "\n";
+    if ($gesperrt) {
+        $h .= '<p class="fm-form-help">' . $esc(FM\Lang::t('site.retention_gesperrt_hinweis')) . '</p>' . "\n";
+    }
+    if ($gesperrt || !$istInhaber) {
+        $h .= '<p>' . $esc(FM\Lang::t('site.chart_grenzen_hinweis')) . '</p>' . "\n"
+            . '<table class="fm-table"><thead><tr><th>' . $esc(FM\Lang::t('site.chart_grenzen_spalte')) . '</th><th>'
+            . $esc(FM\Lang::t('site.chart_grenzen_spalte_wert')) . '</th></tr></thead><tbody>' . "\n";
+        foreach ($felder as $f => $text) {
+            $h .= '<tr><td>' . $esc(FM\Lang::t($text)) . '</td><td>' . (int)$g['wirksam'][$f] . '</td></tr>' . "\n";
+        }
+        $h .= '</tbody></table>' . "\n";
+        if (!$gesperrt) {
+            $h .= '<p class="fm-form-help fm-hinweis-abstand">' . $esc(FM\Lang::t('site.chart_grenzen_nur_inhaber')) . '</p>' . "\n";
+        }
+        return $h;
+    }
+    $h .= '<p>' . $esc(FM\Lang::t('site.chart_grenzen_hinweis') . ' ' . FM\Lang::t('site.chart_grenzen_hinweis_leer')) . '</p>' . "\n"
+        . '<form method="post" action="action.php" class="fm-form-row">' . "\n"
+        . '<input type="hidden" name="aktion" value="chart_grenzen_speichern">' . "\n"
+        . '<input type="hidden" name="site" value="' . $esc($siteId) . '">' . "\n"
+        . '<input type="hidden" name="csrf" value="' . $esc($csrf) . '">' . "\n";
+    foreach ($felder as $f => $text) {
+        $max = $f === 'max_werte' ? FM\Chart::MAX_WERTE_OBERGRENZE : FM\Chart::MAX_TAGE;
+        $h .= '<label class="fm-form-label"><span class="fm-form-label-text">' . $esc(FM\Lang::t($text)) . '</span>'
+            . '<span class="fm-form-control"><input type="number" class="fm-input-tage" name="' . $f . '" min="1" max="' . $max
+            . '" value="' . (isset($g['eigene'][$f]) ? (int)$g['eigene'][$f] : '') . '" placeholder="' . (int)$g['vorgabe'][$f]
+            . '"></span></label>' . "\n";
+    }
+    return $h . '<button type="submit" class="fm-btn" data-speichern>' . $esc(FM\Lang::t('kopf.speichern')) . '</button>' . "\n"
+        . '<button type="submit" name="chart_vorgabe" value="1" class="fm-btn fm-btn-sekundaer" formnovalidate data-speichern>'
+        . $esc(FM\Lang::t('chart.grenze_vorgabe')) . '</button>' . "\n"
+        . '</form>' . "\n";
 }
 
 /**
@@ -1048,13 +1104,12 @@ function site_seite_rendern(
     //
     // Alle Miniserver des Standorts in einer Suche (ChartsAuswahl::rendern()
     // mit msno=null) statt der einzelnen Miniserver-Ansicht (miniserver.php).
-    // darfAendern/istInhaber wie dort: mindestens Administrator, um Werte zu
-    // aktivieren/deaktivieren; der Tresor-Rang "inhaber" fuer die
-    // Grenzen-Box.
+    // darfAendern wie dort: mindestens Administrator, um Werte zu
+    // aktivieren/deaktivieren.
     if (isset($reiter['systemwerte'])) {
         echo '<div class="fm-tabpanel' . ($tab === 'systemwerte' ? ' fm-tabpanel-active' : '') . '" data-tabpanel="systemwerte">' . "\n";
         echo FM\Ui\ChartsAuswahl::rendern(
-            (string)$site['id'], null, $csrf, FM\Rollen::darf($user, 'administrator'), FM\Rollen::darf($user, 'inhaber')
+            (string)$site['id'], null, $csrf, FM\Rollen::darf($user, 'administrator')
         );
         echo '</div>' . "\n";
     }
@@ -1400,6 +1455,11 @@ function site_seite_rendern(
         echo '</form>' . "\n";
     }
 
+    // ---- Grenzen der Systemwerte (Charts) ------------------------------
+    echo site_chart_grenzen_html(
+        isset($daten['chart_grenzen']) ? $daten['chart_grenzen'] : null, (string)$site['id'], $csrf, FM\Rollen::darf($user, 'inhaber')
+    );
+
     // ---- Meldungsaufbewahrung ------------------------------------------
     echo '<hr>' . "\n";
     echo '<h3>' . FM\Ui\Layout::esc(FM\Lang::t('site.h3_meldungsaufbewahrung')) . '</h3>' . "\n";
@@ -1713,6 +1773,11 @@ if (!defined('FM_UI_TESTMODUS')) {
 
     require_once __DIR__ . '/../lib/AlarmRegel.php';
     $daten['alarm_vorgaben'] = FM\AlarmRegel::vorgaben($pdo, $siteId, $daten['einstellungen']['config']);
+    $daten['chart_grenzen'] = array(
+        'vorgabe' => FM\Chart::vorgabe($pdo),
+        'eigene'  => FM\Chart::standortGrenzen($pdo, $siteId),
+        'wirksam' => FM\Chart::wirksam($pdo, $cfg, $siteId),
+    );
     // Anzahlen fuer die Folgenliste der Loeschabfrage (Vorlage E).
     $daten['ms_folgen'] = FM\Ui\Loeschfolgen::miniserver($pdo, $siteId);
     // Reiter Backups: versiegelte Backups laden ueber das Masterpasswort

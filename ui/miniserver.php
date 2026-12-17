@@ -1811,8 +1811,7 @@ function ms_geraet_seite_rendern(
                 )));
         } elseif ($key === 'systemwerte') {
             echo FM\Ui\ChartsAuswahl::rendern(
-                (string)$geraet['site_id'], (int)$geraet['msno'], $csrf, FM\Rollen::darf($user, 'administrator'),
-                FM\Rollen::darf($user, 'inhaber')
+                (string)$geraet['site_id'], (int)$geraet['msno'], $csrf, FM\Rollen::darf($user, 'administrator')
             );
         } elseif ($key === 'alarme') {
             require_once __DIR__ . '/../lib/Ui/AlarmReiter.php';

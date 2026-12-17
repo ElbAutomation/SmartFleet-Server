@@ -1,7 +1,7 @@
 <?php
 // Servereinstellung der Chart-Grenzen (nur Inhaber): die Vorgabe fuer
 // alle Standorte. Eine Ueberschreibung je Standort setzt
-// ChartsApi::entscheiden() mit der Aktion "grenzen". Ist config.php[charts]
+// chart_grenzen_entscheiden() in ui/action.php. Ist config.php[charts]
 // gesetzt, ist beides gesperrt.
 declare(strict_types=1);
 
