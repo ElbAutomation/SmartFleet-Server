@@ -104,6 +104,7 @@ function ms_verlauf_seite_rendern(
         array('label' => FM\Lang::t($daten['label'])),
     ), false, $kontoFlash, $remoteSupportAktiv, $securityCfg, false, $elementBanner);
 
+    $grobSek = isset($daten['spanne'][3600]) ? (int)$daten['spanne'][3600] : FM\Metrics::RETENTION[3600];
     $feinSek = isset($daten['spanne'][300]) ? (int)$daten['spanne'][300] : FM\Metrics::RETENTION[300];
     echo '<div class="fm-card fm-verlauf-vollbild">' . "\n";
     echo '<div class="fm-verlauf-vollbild-kopf">' . "\n";
@@ -114,7 +115,7 @@ function ms_verlauf_seite_rendern(
     echo '<div class="fm-verlauf-werkzeugleiste">' . "\n";
     echo '<div class="fm-verlauf-bereich" role="group" aria-label="' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_zeitraum')) . '">' . "\n";
     echo '<button type="button" class="fm-verlauf-bereich-knopf fm-aktiv" data-stufe="fein">' . FM\Ui\Layout::esc(FM\Spanne::text($feinSek)) . '</button>' . "\n";
-    echo '<button type="button" class="fm-verlauf-bereich-knopf" data-stufe="grob">' . FM\Ui\Layout::esc(FM\Lang::t('ms.verlauf_8t')) . '</button>' . "\n";
+    echo '<button type="button" class="fm-verlauf-bereich-knopf" data-stufe="grob">' . FM\Ui\Layout::esc(FM\Spanne::text($grobSek)) . '</button>' . "\n";
     echo '</div>' . "\n";
     // Download, Bild-Export, Bereich-Zoom, Freigabe, automatische
     // Aktualisierung (Nutzerwunsch) - eigene quadratische Knopf-Klasse, auf
@@ -197,7 +198,7 @@ function ms_verlauf_seite_rendern(
                 'fein'        => $daten['fein'],
                 'grob'        => $daten['grob'],
                 'spanne_fein' => $feinSek * 1000,
-                'spanne_grob' => (isset($daten['spanne'][3600]) ? $daten['spanne'][3600] : FM\Metrics::RETENTION[3600]) * 1000,
+                'spanne_grob' => $grobSek * 1000,
             ), JSON_HEX_TAG | JSON_HEX_AMP) . '</script>' . "\n";
         echo '<script>' . "\n"
             . '(function () {' . "\n"
