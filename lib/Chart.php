@@ -225,9 +225,15 @@ final class Chart
         return $agent !== '' ? $agent : $katalog;
     }
 
+    /**
+     * Die aktiven Eintraege - ohne die als geloescht markierten (Ausgang
+     * nicht mehr in der Projektdatei, ChartKatalog::auswahlAbgleichen()):
+     * Sie werden nicht abgefragt, nicht angenommen und lassen sich weder
+     * aktivieren noch abwaehlen, nur endgueltig loeschen (geloeschtEntfernen()).
+     */
     public static function auswahlLesen(PDO $pdo, string $siteId, ?int $msno = null): array
     {
-        $sql = 'SELECT msno, block_uuid, out_name, skey, label FROM fm_chart_sel WHERE site_id = ?';
+        $sql = 'SELECT msno, block_uuid, out_name, skey, label FROM fm_chart_sel WHERE site_id = ? AND geloescht_at IS NULL';
         $arg = array($siteId);
         if ($msno !== null) {
             $sql .= ' AND msno = ?';
@@ -253,7 +259,7 @@ final class Chart
     public static function layoutLesen(PDO $pdo, string $siteId, int $msno): array
     {
         $st = $pdo->prepare(
-            'SELECT s.block_uuid, s.out_name, s.skey, s.label, s.position, s.chart_typ, s.wert_modus, '
+            'SELECT s.block_uuid, s.out_name, s.skey, s.label, s.position, s.chart_typ, s.wert_modus, s.geloescht_at, '
             . 's.einheit AS einheit_sel, k.einheit AS einheit_kat, w.einheit AS einheit_agent FROM fm_chart_sel s '
             . self::JOIN_KATALOG_WERT
             . 'WHERE s.site_id = ? AND s.msno = ? ORDER BY s.position ASC, s.angelegt_at ASC, s.out_name ASC'
@@ -269,6 +275,9 @@ final class Chart
                 'skey' => (string)$r['skey'], 'label' => (string)$r['label'],
                 'position' => (int)$r['position'], 'chart_typ' => (string)$r['chart_typ'],
                 'wert_modus' => (string)$r['wert_modus'],
+                // Geloeschte Werte bleiben mit ihrem Verlauf im Reiter
+                // stehen, bis sie im Reiter "Systemwerte" geloescht werden.
+                'geloescht' => $r['geloescht_at'] === null ? 0 : (int)$r['geloescht_at'],
                 // 'einheit' ist die UEBERSCHREIBUNG dieses Charts, nie der
                 // wirksame Wert - dasselbe Muster wie die Grenzen-Box im
                 // Reiter "Server". Stuende hier der wirksame Wert, machte ein
@@ -437,7 +446,8 @@ final class Chart
      */
     public static function auswahlAnzahl(PDO $pdo, string $siteId, ?int $msno = null): int
     {
-        $sql = 'SELECT COUNT(*) FROM fm_chart_sel WHERE site_id = ?';
+        // Geloeschte zaehlen nicht zur Grenze: Sie werden nicht abgefragt.
+        $sql = 'SELECT COUNT(*) FROM fm_chart_sel WHERE site_id = ? AND geloescht_at IS NULL';
         $arg = array($siteId);
         if ($msno !== null) {
             $sql .= ' AND msno = ?';
@@ -656,7 +666,7 @@ final class Chart
     {
         list($von, $arg) = ChartKatalog::klausel($siteId, $msno, $filter, $now);
         $sql = 'DELETE s FROM fm_chart_sel s INNER JOIN (SELECT k.msno AS m, k.block_uuid AS b, k.out_name AS o ' . $von . ') g '
-            . 'ON g.m = s.msno AND g.b = s.block_uuid AND g.o = s.out_name WHERE s.site_id = ?';
+            . 'ON g.m = s.msno AND g.b = s.block_uuid AND g.o = s.out_name WHERE s.site_id = ? AND s.geloescht_at IS NULL';
         $st = $pdo->prepare($sql);
         $st->execute(array_merge($arg, array($siteId)));
         $n = $st->rowCount();
@@ -665,33 +675,99 @@ final class Chart
     }
 
     /**
-     * @param ?int $msno null = alle Miniserver des Standorts - traegt dann
-     *   je Zeile auch die msno mit (die Aufrufstelle weiss sonst nicht,
-     *   welchem Miniserver ein verschwundener Ausgang gehoerte).
+     * Zahl der als geloescht markierten Werte - der Hinweis oben im Reiter
+     * "Systemwerte".
+     *
+     * @param ?int $msno null = alle Miniserver des Standorts
      */
-    public static function nichtMehrDa(PDO $pdo, string $siteId, ?int $msno): array
+    public static function geloeschtAnzahl(PDO $pdo, string $siteId, ?int $msno): int
     {
-        $sql = 'SELECT s.msno, s.block_uuid, s.out_name, s.label FROM fm_chart_sel s '
-            . 'LEFT JOIN fm_chart_katalog k ON k.site_id = s.site_id AND k.msno = s.msno AND k.block_uuid = s.block_uuid AND k.out_name = s.out_name '
-            . 'WHERE s.site_id = ?';
+        $sql = 'SELECT COUNT(*) FROM fm_chart_sel WHERE site_id = ? AND geloescht_at IS NOT NULL';
         $arg = array($siteId);
         if ($msno !== null) {
-            $sql .= ' AND s.msno = ?';
+            $sql .= ' AND msno = ?';
             $arg[] = $msno;
         }
-        $st = $pdo->prepare($sql . ' AND k.block_uuid IS NULL ORDER BY s.msno, s.block_uuid, s.out_name LIMIT 500');
+        $st = $pdo->prepare($sql);
         $st->execute($arg);
-        $aus = array();
-        foreach ($st->fetchAll() as $r) {
-            $aus[] = array('msno' => (int)$r['msno'], 'b' => (string)$r['block_uuid'], 'o' => (string)$r['out_name'], 'label' => (string)$r['label']);
+        return (int)$st->fetchColumn();
+    }
+
+    /**
+     * Was nach dem Loeschen eines Werts auf ihn zeigt und stehen bleibt:
+     * Dashboards, Alarmregeln und Systemschemas (je Stueck, nicht je
+     * Kachel). Sie zeigen danach ihren Hinweis, dass die Quelle fehlt.
+     *
+     * @return array{dashboards:int, alarme:int, schemas:int}
+     */
+    public static function loeschFolgen(PDO $pdo, string $siteId, int $msno, string $b, string $o): array
+    {
+        $ziel = $b . '|' . $o;
+        $zahl = function (string $sql, array $arg) use ($pdo): int {
+            $st = $pdo->prepare($sql);
+            $st->execute($arg);
+            return (int)$st->fetchColumn();
+        };
+        return array(
+            'dashboards' => $zahl("SELECT COUNT(DISTINCT dashboard_id) FROM fm_dashboard_kachel WHERE site_id = ? AND msno = ? AND art = 'wert' AND ziel = ?",
+                array($siteId, $msno, $ziel)),
+            'alarme' => $zahl("SELECT COUNT(*) FROM fm_alarm_regel WHERE site_id = ? AND msno = ? AND quelle = 'wert' AND quelle_key = ?",
+                array($siteId, $msno, self::skey($b, $o))),
+            'schemas' => $zahl("SELECT COUNT(DISTINCT schema_id) FROM fm_schema_element WHERE site_id = ? AND msno = ? AND art = 'wert' AND ziel = ?",
+                array($siteId, $msno, $ziel)),
+        );
+    }
+
+    /**
+     * Loescht einen als geloescht markierten Wert endgueltig: Verlauf,
+     * letzten Wert, offene Anforderung, Platz in der Standort-Reihenfolge,
+     * Freigabe des Charts, den Eintrag in der Auswahl und die erhaltene
+     * Katalogzeile. Dashboards, Alarmregeln und Systemschemas behalten
+     * ihren Verweis, bis er dort entfernt wird.
+     *
+     * Nur fuer markierte Werte - ein vorhandener wird deaktiviert, nicht
+     * geloescht (Fehler 'nicht_geloescht').
+     */
+    public static function geloeschtEntfernen(PDO $pdo, string $siteId, int $msno, string $b, string $o, array $wer, int $now): array
+    {
+        if (preg_match(self::UUID_MUSTER, $b) !== 1 || preg_match(self::OUT_MUSTER, $o) !== 1) {
+            return array('ok' => false, 'fehler' => 'ungueltig');
         }
-        return $aus;
+        $skey = self::skey($b, $o);
+        $pdo->beginTransaction();
+        try {
+            $st = $pdo->prepare('SELECT label FROM fm_chart_sel WHERE site_id = ? AND msno = ? AND block_uuid = ? AND out_name = ? '
+                . 'AND geloescht_at IS NOT NULL FOR UPDATE');
+            $st->execute(array($siteId, $msno, $b, $o));
+            $label = $st->fetchColumn();
+            if ($label === false) {
+                $pdo->rollBack();
+                return array('ok' => false, 'fehler' => 'nicht_geloescht');
+            }
+            foreach (array('fm_chart_data', 'fm_chart_block') as $t) {
+                $pdo->prepare('DELETE FROM ' . $t . ' WHERE site_id = ? AND msno = ? AND skey = ?')->execute(array($siteId, $msno, $skey));
+            }
+            foreach (array('fm_chart_wert', 'fm_chart_anforderung', 'fm_chart_site_order', 'fm_chart_sel', 'fm_chart_katalog') as $t) {
+                $pdo->prepare('DELETE FROM ' . $t . ' WHERE site_id = ? AND msno = ? AND block_uuid = ? AND out_name = ?')
+                    ->execute(array($siteId, $msno, $b, $o));
+            }
+            $pdo->prepare("DELETE FROM fm_chart_freigabe WHERE site_id = ? AND msno = ? AND art = 'wert' AND ziel = ?")
+                ->execute(array($siteId, $msno, $b . '|' . $o));
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+        Audit::log($pdo, $wer, 'chart_geloescht', $siteId, 'ms' . $msno . ': ' . (string)$label, $now);
+        return array('ok' => true, 'fehler' => '');
     }
 
     public static function auswahlFuerAgent(PDO $pdo, string $siteId): array
     {
         $st = $pdo->prepare(
-            'SELECT msno, block_uuid, out_name FROM fm_chart_sel WHERE site_id = ? ORDER BY msno, block_uuid, out_name'
+            'SELECT msno, block_uuid, out_name FROM fm_chart_sel WHERE site_id = ? AND geloescht_at IS NULL ORDER BY msno, block_uuid, out_name'
         );
         $st->execute(array($siteId));
         $aus = array();
@@ -956,7 +1032,7 @@ final class Chart
     public static function werteAktualisieren(PDO $pdo, string $siteId, ?int $msno, array $filter, int $now): array
     {
         list($von, $arg) = ChartKatalog::klausel($siteId, $msno, $filter, $now);
-        $sql = 'SELECT k.msno, k.block_uuid, k.out_name ' . $von . ' AND (w.wert IS NOT NULL OR s.block_uuid IS NOT NULL) '
+        $sql = 'SELECT k.msno, k.block_uuid, k.out_name ' . $von . ' AND (w.wert IS NOT NULL OR s.block_uuid IS NOT NULL) AND s.geloescht_at IS NULL '
             . 'ORDER BY (s.block_uuid IS NULL), k.msno, k.block_uuid, k.out_name LIMIT ' . (self::ANFORDERUNG_MAX * 4);
         $st = $pdo->prepare($sql);
         $st->execute($arg);

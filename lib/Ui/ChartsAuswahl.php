@@ -19,7 +19,8 @@ final class ChartsAuswahl
         'spalte_aktiv', 'spalte_bezeichnung', 'spalte_beschreibung', 'spalte_kategorie', 'spalte_typ',
         'spalte_ausgang', 'spalte_wert', 'zaehler', 'zaehler_voll', 'speichern', 'abwaehlen', 'abwaehlen_hinweis',
         'aktualisieren', 'aktualisieren_titel', 'aktualisieren_ok', 'gespeichert',
-        'nicht_mehr_da', 'kein_projekt', 'bauen_laeuft', 'projekt_parse', 'zuordnung', 'leer',
+        'geloescht', 'geloescht_seit', 'geloescht_hinweis', 'geloescht_hinweis_1', 'geloescht_anzeigen',
+        'loeschen', 'loeschen_hinweis', 'loeschen_ok', 'fehler_nicht_geloescht', 'kein_projekt', 'bauen_laeuft', 'projekt_parse', 'zuordnung', 'leer',
         'mehr_laden', 'anzeige', 'filter_enger', 'anfordern', 'anfordern_hinweis', 'wert_wartet',
         'wert_angefordert_hinweis', 'wert_nicht_lesbar',
         'werte_aktualisieren', 'werte_aktualisieren_hinweis', 'werte_aktualisieren_ok', 'werte_aktualisieren_grenze',
@@ -96,11 +97,15 @@ final class ChartsAuswahl
             // gezeichnete Sanduhr (iconSanduhr()).
             . ' data-icon-anfordern="' . Layout::esc(Layout::iconZuruecksetzen()) . '"'
             . ' data-icon-warten="' . Layout::esc(Layout::iconSanduhr()) . '"'
+            . ' data-icon-loeschen="' . Layout::esc(Layout::iconTrash()) . '"'
             . ' data-texte="' . Layout::esc($json === false ? '{}' : $json) . '">' . "\n";
         // Nutzerwunsch 2026-09-22: Meldungen (Fehler wie "keine auswertbare
         // Antwort") stehen ganz oben, noch vor dem Einleitungstext - nicht
         // erst darunter, wo ein Fehler leicht uebersehen wird.
         $html .= '<div class="fm-charts-meldung" data-ch="meldung"></div>' . "\n";
+        // Aktivierte Werte, die es in der Projektdatei nicht mehr gibt: Zahl
+        // und Link auf den Filter "Geloescht" (vom Skript gefuellt).
+        $html .= '<div class="fm-banner fm-banner-warn fm-banner-fest" data-ch="geloescht-hinweis" hidden></div>' . "\n";
         $html .= '<p class="fm-charts-hinweis" data-ch="hilfe"></p>' . "\n";
 
         // Kein Katalog: der Grund (kein_projekt/bauen_laeuft/projekt_parse/
@@ -140,6 +145,7 @@ final class ChartsAuswahl
         ), $alle, $ch);
         $html .= Meldungen::filterAuswahl('aktiv', \FM\Lang::t('chart.filter_status'), array(
             'ja' => \FM\Lang::t('chart.aktiv_ja'), 'nein' => \FM\Lang::t('chart.aktiv_nein'),
+            'geloescht' => \FM\Lang::t('chart.aktiv_geloescht'),
         ), $alle, $ch);
         // Wert-Filter und Zuruecksetzen-Knopf zusammen in einem eigenen
         // Flex-Element (Nutzerwunsch 2026-09-22): reicht die Zeile nicht
@@ -233,10 +239,6 @@ final class ChartsAuswahl
             . '</div>' . "\n";
         $html .= '</div>' . "\n";
         // Zusatzblock (Grenzen des Standorts, "nicht mehr im Katalog")
-        // AUSSERHALB von data-ch="inhalt": liegt keine Projektdatei vor oder
-        // laeuft der Bau noch, ist die Tabelle ausgeblendet - der Inhaber
-        // kaeme sonst an die Grenzen seines Standorts nicht mehr heran.
-        $html .= '<div data-ch="extra"></div>' . "\n";
 
         if ($darfAendern) {
             // Bestaetigungen ohne Datenverlust: Vorlage E in Gelb.
@@ -252,6 +254,23 @@ final class ChartsAuswahl
                 'knopf' => \FM\Lang::t('chart.abwaehlen'),
                 'knopfAttr' => ' data-ch="abwaehlen-ok"',
                 'art' => 'warn',
+                'meldung' => $fehler,
+            ));
+            // Endgueltiges Loeschen eines geloeschten Werts: Vorlage E in Rot.
+            // Die Zahlen der Verweise liefert "loeschen_info".
+            $html .= Popup::loeschabfrage('fm-charts-loeschen-modal', array(
+                'titel' => \FM\Lang::t('chart.loeschen_titel'),
+                'frage' => \FM\Lang::t('loeschen.frage_systemwert'),
+                'folgen' => array(
+                    'werte' => \FM\Lang::t('loeschen.folge_gespeicherte_werte'),
+                    'charts' => \FM\Lang::t('loeschen.folge_charts_eintrag'),
+                    'dashboards' => \FM\Lang::t('loeschen.folge_bleibt_dashboards'),
+                    'alarme' => \FM\Lang::t('loeschen.folge_bleibt_alarme'),
+                    'schemas' => \FM\Lang::t('loeschen.folge_bleibt_schemas'),
+                    'bleibt' => \FM\Lang::t('loeschen.folge_quelle_fehlt'),
+                ),
+                'knopf' => \FM\Lang::t('chart.loeschen'),
+                'knopfAttr' => ' data-ch="loeschen-ok"',
                 'meldung' => $fehler,
             ));
             $html .= Popup::loeschabfrage('fm-charts-aktualisieren-modal', array(

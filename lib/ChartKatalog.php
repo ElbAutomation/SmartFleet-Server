@@ -97,7 +97,7 @@ final class ChartKatalog
         'msno' => 'k.msno',
         'bezeichnung' => 'k.block_name', 'beschreibung' => 'k.beschr', 'raum' => 'k.raum', 'kategorie' => 'k.kategorie',
         'typ' => 'k.typ',
-        'aktiv' => '(EXISTS (SELECT 1 FROM fm_chart_sel s2 WHERE s2.site_id = k.site_id AND s2.msno = k.msno AND s2.block_uuid = k.block_uuid))',
+        'aktiv' => '(EXISTS (SELECT 1 FROM fm_chart_sel s2 WHERE s2.site_id = k.site_id AND s2.msno = k.msno AND s2.block_uuid = k.block_uuid AND s2.geloescht_at IS NULL))',
         'visu' => 'k.visu',
     );
 
@@ -222,26 +222,87 @@ final class ChartKatalog
                 self::kuerzen((string)($z['typ'] ?? ''), 64), !empty($z['visu']) ? 1 : 0,
                 self::kuerzen((string)($z['einheit'] ?? ''), 32));
         }
-        $pdo->prepare('INSERT INTO fm_chart_katalog (site_id,msno,block_uuid,out_name,k_name,out_uuid,block_name,beschr,raum,kategorie,typ,visu,einheit) VALUES ' . $ph)
+        // Upsert: Die Zeilen aktivierter Werte ueberleben den Neubau
+        // (leeren()), die neue Datei ueberschreibt ihre Angaben.
+        $pdo->prepare('INSERT INTO fm_chart_katalog (site_id,msno,block_uuid,out_name,k_name,out_uuid,block_name,beschr,raum,kategorie,typ,visu,einheit) VALUES ' . $ph
+            . ' ON DUPLICATE KEY UPDATE k_name = VALUES(k_name), out_uuid = VALUES(out_uuid), block_name = VALUES(block_name), beschr = VALUES(beschr), '
+            . 'raum = VALUES(raum), kategorie = VALUES(kategorie), typ = VALUES(typ), visu = VALUES(visu), einheit = VALUES(einheit)')
             ->execute($arg);
+    }
+
+    /**
+     * Leert den Katalog eines Miniservers vor dem Neubau - bis auf die Zeilen
+     * aktivierter Werte. Fehlt ein solcher Ausgang in der neuen Datei, steht
+     * er so weiter mit Raum, Typ und Namen in der Liste, nur als geloescht
+     * markiert (auswahlAbgleichen()).
+     */
+    private static function leeren(PDO $pdo, string $siteId, int $msno): void
+    {
+        $pdo->prepare('DELETE k FROM fm_chart_katalog k WHERE k.site_id = ? AND k.msno = ? AND NOT EXISTS ('
+            . 'SELECT 1 FROM fm_chart_sel s WHERE s.site_id = k.site_id AND s.msno = k.msno AND s.block_uuid = k.block_uuid AND s.out_name = k.out_name)')
+            ->execute(array($siteId, $msno));
+    }
+
+    /**
+     * Gleicht nach einem vollstaendigen Bau die Auswahl ab ($gesehen: die
+     * Schluessel "block_uuid|out_name" der neuen Datei). Ein aktivierter Wert,
+     * den die Datei nicht mehr hat, wird als geloescht markiert: Das Gateway
+     * fragt ihn nicht mehr ab (jede Abfrage waere ein 404 und kostete Punkte
+     * bei der Application Firewall), sein Verlauf bleibt. Taucht er wieder
+     * auf, ist er wieder aktiv - abgeschaltet hat ihn der Server, also
+     * schaltet der Server ihn auch wieder ein.
+     *
+     * Ein Eintrag ohne Katalogzeile (Neubau vor diesem Stand) bekommt eine mit
+     * dem Namen aus seiner Bezeichnung, sonst stuende er in keiner Liste.
+     *
+     * @param array<string,true> $gesehen
+     */
+    private static function auswahlAbgleichen(PDO $pdo, string $siteId, int $msno, array $gesehen, int $now): void
+    {
+        $st = $pdo->prepare('SELECT s.block_uuid, s.out_name, s.label, s.geloescht_at, (k.block_uuid IS NOT NULL) AS hat_zeile FROM fm_chart_sel s '
+            . 'LEFT JOIN fm_chart_katalog k ON k.site_id = s.site_id AND k.msno = s.msno AND k.block_uuid = s.block_uuid AND k.out_name = s.out_name '
+            . 'WHERE s.site_id = ? AND s.msno = ?');
+        $st->execute(array($siteId, $msno));
+        $setzen = $pdo->prepare('UPDATE fm_chart_sel SET geloescht_at = ? WHERE site_id = ? AND msno = ? AND block_uuid = ? AND out_name = ?');
+        $zeile  = $pdo->prepare('INSERT IGNORE INTO fm_chart_katalog (site_id,msno,block_uuid,out_name,block_name) VALUES (?,?,?,?,?)');
+        foreach ($st->fetchAll() as $r) {
+            $b = (string)$r['block_uuid'];
+            $o = (string)$r['out_name'];
+            $da = isset($gesehen[$b . '|' . $o]);
+            if ($da && $r['geloescht_at'] !== null) {
+                $setzen->execute(array(null, $siteId, $msno, $b, $o));
+            } elseif (!$da && $r['geloescht_at'] === null) {
+                $setzen->execute(array($now, $siteId, $msno, $b, $o));
+            }
+            if (!$da && !(int)$r['hat_zeile']) {
+                $label = (string)$r['label'];
+                $ende = ' - ' . $o;
+                if (strlen($label) > strlen($ende) && substr($label, -strlen($ende)) === $ende) {
+                    $label = substr($label, 0, -strlen($ende));
+                }
+                $zeile->execute(array($siteId, $msno, $b, $o, self::kuerzen($label, 190)));
+            }
+        }
     }
 
     /**
      * Ersetzt den Katalog eines Miniservers; ungueltige Zeilen werden
      * verworfen, Doppelte fallen weg (der ERSTE Eintrag eines Schluessels
      * gewinnt). Laeuft schon eine Transaktion, wird sie mitbenutzt statt
-     * eine zweite zu versuchen - PDO kennt keine verschachtelten.
+     * eine zweite zu versuchen - PDO kennt keine verschachtelten. Zeilen
+     * aktivierter Werte bleiben stehen, danach wird die Auswahl abgeglichen
+     * wie nach einem Bau aus der Projektdatei (auswahlAbgleichen()).
      *
      * @return int Zahl der gespeicherten Zeilen
      */
-    public static function zeilenErsetzen(PDO $pdo, string $siteId, int $msno, array $zeilen): int
+    public static function zeilenErsetzen(PDO $pdo, string $siteId, int $msno, array $zeilen, ?int $now = null): int
     {
         $eigene = !$pdo->inTransaction();
         if ($eigene) {
             $pdo->beginTransaction();
         }
         try {
-            $pdo->prepare('DELETE FROM fm_chart_katalog WHERE site_id = ? AND msno = ?')->execute(array($siteId, $msno));
+            self::leeren($pdo, $siteId, $msno);
             $gesehen = array();
             $puffer  = array();
             $n = 0;
@@ -259,6 +320,9 @@ final class ChartKatalog
                 }
             }
             self::einfuegen($pdo, $siteId, $msno, $puffer);
+            if ($n > 0) {
+                self::auswahlAbgleichen($pdo, $siteId, $msno, $gesehen, $now === null ? time() : $now);
+            }
             if ($eigene) {
                 $pdo->commit();
             }
@@ -495,7 +559,7 @@ final class ChartKatalog
             $bausteine = 0;
             $abbruch = '';
             try {
-                $pdo->prepare('DELETE FROM fm_chart_katalog WHERE site_id = ? AND msno = ?')->execute(array($siteId, $msno));
+                self::leeren($pdo, $siteId, $msno);
                 if ($erlaubt !== null) {
                     $gesehen = array();
                     $puffer  = array();
@@ -579,6 +643,12 @@ final class ChartKatalog
                         $meta
                     );
                     self::einfuegen($pdo, $siteId, $msno, $puffer);
+                    // Abgleich nur nach einem Bau, der etwas gefunden hat:
+                    // Ein leerer Katalog hiesse "alles geloescht". Bricht der
+                    // Leser ab, wird ohnehin alles zurueckgerollt.
+                    if ($n > 0) {
+                        self::auswahlAbgleichen($pdo, $siteId, $msno, $gesehen, $now);
+                    }
                     // Erst NACH dem vollstaendigen Lauf uebernehmen: Bricht
                     // der Leser ab (OverflowException), wird der Bau ohnehin
                     // verworfen - eine halbe Typenliste waere dann eine
@@ -750,8 +820,15 @@ final class ChartKatalog
                 $arg[] = $f[$feld];
             }
         }
-        if (isset($f['aktiv']) && ($f['aktiv'] === 'ja' || $f['aktiv'] === 'nein')) {
-            $von .= $f['aktiv'] === 'ja' ? ' AND s.block_uuid IS NOT NULL' : ' AND s.block_uuid IS NULL';
+        // Status: "geloescht" sind aktivierte Werte, die es in der Projektdatei
+        // nicht mehr gibt - sie gelten weder als aktiviert noch als nicht
+        // aktiviert.
+        if (isset($f['aktiv']) && $f['aktiv'] === 'ja') {
+            $von .= ' AND s.block_uuid IS NOT NULL AND s.geloescht_at IS NULL';
+        } elseif (isset($f['aktiv']) && $f['aktiv'] === 'nein') {
+            $von .= ' AND s.block_uuid IS NULL';
+        } elseif (isset($f['aktiv']) && $f['aktiv'] === 'geloescht') {
+            $von .= ' AND s.geloescht_at IS NOT NULL';
         }
         if (isset($f['visu']) && ($f['visu'] === 'ja' || $f['visu'] === 'nein')) {
             $von .= ' AND k.visu = ' . ($f['visu'] === 'ja' ? '1' : '0');
@@ -786,7 +863,7 @@ final class ChartKatalog
         }
         $sql = 'SELECT k.msno, k.block_uuid, k.out_name, k.block_name, k.beschr, k.raum, k.kategorie, k.typ, k.visu, '
             . 'k.einheit AS einheit_kat, w.einheit AS einheit_agent, s.einheit AS einheit_sel, '
-            . '(s.block_uuid IS NOT NULL) AS gewaehlt, w.wert, w.ts AS wert_ts, w.status AS wert_status, (a.block_uuid IS NOT NULL) AS angefordert '
+            . '(s.block_uuid IS NOT NULL AND s.geloescht_at IS NULL) AS gewaehlt, s.geloescht_at, w.wert, w.ts AS wert_ts, w.status AS wert_status, (a.block_uuid IS NOT NULL) AS angefordert '
             // k.msno, dann k.block_uuid VOR out_name als Tiebreak (seit der
             // Baumansicht, Nutzerwunsch 2026-09-22): (msno, block_uuid,
             // out_name) ist der Primaerschluessel der Zeile, macht die
@@ -816,6 +893,7 @@ final class ChartKatalog
                 'msno' => (int)$r['msno'], 'b' => (string)$r['block_uuid'], 'o' => (string)$r['out_name'], 'name' => (string)$r['block_name'],
                 'beschr' => (string)$r['beschr'], 'raum' => (string)$r['raum'], 'kat' => (string)$r['kategorie'],
                 'typ' => (string)$r['typ'], 'visu' => (int)$r['visu'], 'gewaehlt' => (bool)(int)$r['gewaehlt'],
+                'geloescht' => $r['geloescht_at'] === null ? 0 : (int)$r['geloescht_at'],
                 'wert' => $r['wert'] === null ? null : (float)$r['wert'], 'wert_ts' => $r['wert_ts'] === null ? 0 : (int)$r['wert_ts'],
                 'wert_status' => $r['wert_status'] === null ? -1 : (int)$r['wert_status'], 'angefordert' => (bool)(int)$r['angefordert'],
                 // Bereits aufgeloest: der Reiter zeigt die Einheit hinter dem
@@ -860,7 +938,11 @@ final class ChartKatalog
     public static function vorhanden(PDO $pdo, string $siteId, int $msno, array $schluessel): array
     {
         $aus = array();
-        $st = $pdo->prepare('SELECT 1 FROM fm_chart_katalog WHERE site_id = ? AND msno = ? AND block_uuid = ? AND out_name = ?');
+        // Die Zeile eines geloeschten Werts steht noch im Katalog, gilt hier
+        // aber nicht: aktivieren und anfordern lassen sich nur vorhandene.
+        $st = $pdo->prepare('SELECT 1 FROM fm_chart_katalog k LEFT JOIN fm_chart_sel s ON s.site_id = k.site_id AND s.msno = k.msno '
+            . 'AND s.block_uuid = k.block_uuid AND s.out_name = k.out_name '
+            . 'WHERE k.site_id = ? AND k.msno = ? AND k.block_uuid = ? AND k.out_name = ? AND s.geloescht_at IS NULL');
         foreach ($schluessel as $k) {
             $teile = explode('|', (string)$k, 2);
             if (count($teile) !== 2) {

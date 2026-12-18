@@ -4461,6 +4461,31 @@ code + .fm-btn-icon {
 #systemwerte-tabelle tbody tr.fm-row-ok {
   background: var(--fm-accent-soft);
 }
+/* Aktivierter Wert, den es in der Projektdatei nicht mehr gibt
+   (charts-auswahl.js, Filter "Geloescht"): rot, auch beim Darueberfahren -
+   gewinnt ueber Gelb (Wert bekannt) und Gruen (aktiv) per ID-Spezifitaet
+   und spaeterer Stelle. */
+#systemwerte-tabelle tbody tr.fm-row-geloescht,
+#systemwerte-tabelle tbody tr.fm-row-geloescht:hover {
+  background: var(--fm-danger-bg);
+}
+/* Abzeichen "Geloescht" hinter dem Namen (Systemwerte) bzw. in der
+   Kartenueberschrift (Charts): klein, ohne die Grossschrift der Ueberschrift,
+   damit Zeile und Kartenkopf nicht hoeher werden. */
+.fm-badge.fm-charts-geloescht {
+  padding: 0 7px;
+  font-size: 11px;
+  line-height: 1.5;
+  gap: 4px;
+  text-transform: none;
+  letter-spacing: normal;
+  vertical-align: middle;
+}
+/* Wert und Loeschen-Knopf einer geloeschten Zeile auf einer Hoehe. */
+#systemwerte-tabelle .fm-charts-wert .fm-btn-loeschen {
+  vertical-align: middle;
+  margin-left: 4px;
+}
 /* Baustein-Baum (Nutzerwunsch 2026-09-22): oberste Ebene ist der Baustein,
    Aufklappen zeigt seine Ausgaenge als Kindzeilen darunter - dieselbe
    Aufklapp-Optik wie der Geraetebaum (fm-devicebaum-*, miniserver.php),

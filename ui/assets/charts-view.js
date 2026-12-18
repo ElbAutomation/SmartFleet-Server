@@ -168,6 +168,17 @@
             var label = document.createElement('span');
             label.className = 'fm-verlauf-label';
             label.textContent = z.label + (alleMs ? ' (MS ' + z.msno + ')' : '');
+            // Nicht mehr in der Projektdatei: Die Karte bleibt mit ihrem
+            // Verlauf stehen, bis der Wert im Reiter Systemwerte geloescht wird.
+            if (z.geloescht) {
+                var weg = document.createElement('span');
+                weg.className = 'fm-badge fm-badge-error fm-charts-geloescht';
+                weg.textContent = t('geloescht');
+                var d = new Date(z.geloescht * 1000);
+                weg.title = fmt(t('geloescht_titel'), d.toLocaleString());
+                label.appendChild(document.createTextNode(' '));
+                label.appendChild(weg);
+            }
             kopf.appendChild(label);
             var wert = document.createElement('span');
             wert.className = 'fm-verlauf-wert';

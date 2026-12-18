@@ -478,7 +478,9 @@ final class SchemaApi
                 foreach (Chart::darstellungListe($pdo, $siteId, $nr) as $z) {
                     $werte[] = array(
                         'ziel'  => (string)$z['block_uuid'] . '|' . (string)$z['out_name'],
-                        'label' => (string)$z['label'],
+                        // Geloescht: bleibt waehlbar, damit vorhandene
+                        // Verweise bearbeitbar bleiben, aber erkennbar.
+                        'label' => (string)$z['label'] . (!empty($z['geloescht']) ? ' ' . \FM\Lang::t('chart.geloescht_suffix') : ''),
                     );
                 }
             }

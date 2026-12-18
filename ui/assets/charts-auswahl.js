@@ -175,6 +175,7 @@
     var darfAendern = wurzel.getAttribute('data-edit') === '1';
     var iconAnfordern = wurzel.getAttribute('data-icon-anfordern') || '';
     var iconWarten = wurzel.getAttribute('data-icon-warten') || '';
+    var iconLoeschen = wurzel.getAttribute('data-icon-loeschen') || '';
 
     var SEITE = 300;            // erste Ladung (ChartsApi::SEITE)
     var NACH = 100;             // je Klick auf "Mehr laden"
@@ -191,7 +192,7 @@
     var geladen = 0, gesamt = 0, laufend = 0;
     var wartend = {};   // Schluessel -> Zeitpunkt der Anforderung (ms)
     var zellen = {};    // Schluessel -> { z: Zeilenobjekt, td: Wertzelle }
-    var reihen = {};    // Schluessel -> { cb: Checkbox, z: Zeilenobjekt|null (null bei "nicht mehr da"), tr: Kindzeile|null }
+    var reihen = {};    // Schluessel -> { cb: Checkbox, z: Zeilenobjekt, tr: Zeile, geloescht: nicht mehr in der Projektdatei }
     var unterwegs = {}; // Schluessel -> true, waehrend eine Speicheranfrage genau diese Zeile traegt
     // Baustein-Baum (Nutzerwunsch 2026-09-22): block_uuid -> { tr, cb, pfeil,
     // kinder: [Schluessel, ...], offen: bool }. Ausgaenge desselben
@@ -338,7 +339,7 @@
             // bewusst gesperrt haelt.
             if (unterwegs[k]) { return; }
             var r = reihen[k];
-            if (r.cb.checked) { return; }
+            if (r.cb.checked || r.geloescht) { return; }
             r.cb.disabled = !darfAendern || voll;
             r.cb.title = (darfAendern && voll) ? T.grenze_voll_hinweis : '';
         });
@@ -386,6 +387,18 @@
         var k = schluessel(z.b, z.o);
         td.textContent = '';
         td.removeAttribute('title');
+        // Geloescht (nicht mehr in der Projektdatei): letzter Wert, der
+        // Zeitpunkt im Tooltip und statt "Wert anfordern" der Loeschen-Knopf.
+        if (z.geloescht) {
+            delete wartend[k];
+            var tip = fmt(T.geloescht_seit, zeit(z.geloescht));
+            if (z.wert !== null && z.wert !== undefined) {
+                td.appendChild(doc.createTextNode(wertMitEinheit(zahl(z.wert), z.einheit) + ' '));
+            }
+            td.title = tip;
+            if (darfAendern) { td.appendChild(loeschenKnopf(z)); }
+            return;
+        }
         wertFarbeSetzen(td.parentNode, !!z.angefordert || (z.wert !== null && z.wert !== undefined));
         if (z.angefordert) {
             // Zeitpunkt der Anforderung: der Server liefert bislang KEINEN
@@ -458,6 +471,17 @@
                 abfragen();
             });
         });
+        return b;
+    }
+
+    /** Loeschen-Knopf einer geloeschten Zeile: oeffnet die Rueckfrage. */
+    function loeschenKnopf(z) {
+        var b = el('button', 'fm-btn-icon-aktion fm-btn-loeschen');
+        b.type = 'button';
+        b.setAttribute('aria-label', T.loeschen);
+        b.title = T.loeschen_hinweis;
+        b.innerHTML = iconLoeschen;
+        b.addEventListener('click', function () { loeschenFragen(z, b); });
         return b;
     }
 
@@ -571,9 +595,9 @@
     }
 
     function stammdaten(d) {
-        // "nicht_mehr_da" liefert der Server nur bei offset 0 - eine Antwort
-        // von "Mehr laden" darf die Liste deshalb nicht loeschen.
-        if (d.nicht_mehr_da === undefined && daten && daten.nicht_mehr_da) { d.nicht_mehr_da = daten.nicht_mehr_da; }
+        // "geloescht_anzahl" liefert der Server nur bei offset 0 - eine
+        // Antwort von "Mehr laden" darf den Hinweis deshalb nicht loeschen.
+        if (d.geloescht_anzahl === undefined && daten) { d.geloescht_anzahl = daten.geloescht_anzahl; }
         daten = d;
         auswahl.basis = d.anzahl;
         auswahl.max = (d.max_werte === null || d.max_werte === undefined) ? null : d.max_werte;
@@ -600,7 +624,7 @@
             gesamt = sichtbar ? daten.gesamt : 0;
             if (sichtbar) { zeilenAnhaengen(daten.zeilen); }
             mehrZeigen();
-            if (daten.offset === 0) { extra(); }
+            if (daten.offset === 0) { geloeschtHinweis(); }
             abfragen();
         });
     }
@@ -690,6 +714,14 @@
         return gruppe;
     }
 
+    /** Rotes Abzeichen "Geloescht" hinter dem Namen. */
+    function geloeschtAbzeichen(zelle, z) {
+        var b = el('span', 'fm-badge fm-badge-error fm-charts-geloescht', T.geloescht);
+        b.title = fmt(T.geloescht_seit, zeit(z.geloescht));
+        zelle.appendChild(doc.createTextNode(' '));
+        zelle.appendChild(b);
+    }
+
     function baumOeffnen(gruppe) {
         gruppe.offen = true;
         gruppe.pfeil.setAttribute('aria-expanded', 'true');
@@ -739,8 +771,10 @@
         var td = el('td');
         var cb = el('input');
         cb.type = 'checkbox';
-        cb.checked = auswahl.gewaehltJetzt(k, z.gewaehlt);
-        cb.disabled = !darfAendern;
+        // Geloeschte Zeile: nicht wieder aktivierbar, nur loeschbar.
+        var weg = !!z.geloescht;
+        cb.checked = weg ? false : auswahl.gewaehltJetzt(k, z.gewaehlt);
+        cb.disabled = weg || !darfAendern;
         cb.addEventListener('change', function () {
             // msno mit in den Eintrag: in der site-weiten Ansicht (Reiter
             // "Systemwerte" auf site.php, Nutzerwunsch 2026-09-22) koennen
@@ -764,7 +798,7 @@
             // speichern"-Handlung mehr - jeder Haken geht sofort raus.
             speichernAuto();
         });
-        reihen[k] = { cb: cb, z: z, tr: tr };
+        reihen[k] = { cb: cb, z: z, tr: tr, geloescht: weg };
         td.appendChild(cb);
         tr.appendChild(td);
         // Pfeil-Spalte: leer, nur die Bausteinzeile selbst traegt einen
@@ -775,6 +809,7 @@
         // falschen Spalte").
         tr.appendChild(el('td'));
         aktivSetzen(tr, cb.checked);
+        tr.classList.toggle('fm-row-geloescht', weg);
         // Nutzerwunsch 2026-09-22: nicht nur das kleine Kontrollkaestchen
         // soll die Zeile aktivieren, die ganze Zeile soll klickbar sein. Ein
         // Klick auf die Checkbox selbst loest ihr eigenes 'change' schon aus
@@ -826,7 +861,9 @@
             tr.appendChild(el('td', 'fm-col-kategorie'));
             tr.appendChild(el('td', 'fm-col-typ'));
         } else {
-            tr.appendChild(el('td', 'fm-col-bezeichnung', z.name));
+            var flachName = el('td', 'fm-col-bezeichnung', z.name);
+            if (weg) { geloeschtAbzeichen(flachName, z); }
+            tr.appendChild(flachName);
             tr.appendChild(el('td', 'fm-col-beschreibung', z.beschr || ''));
             tr.appendChild(el('td', 'fm-col-raum', z.raum || ''));
             tr.appendChild(el('td', 'fm-col-kategorie', z.kat || ''));
@@ -878,7 +915,14 @@
         var gruppe = baustainZeileErzeugen(offen.zeilen[0]);
         baugruppen[offen.b] = gruppe;
         offen.zeilen.forEach(function (z) { ausgangsZeileErzeugen(z, schluessel(z.b, z.o), gruppe); });
-        if (gefiltert) { baumOeffnen(gruppe); }
+        // Geloeschte Ausgaenge sollen auffallen: der Baum geht auf, und sind
+        // alle geloescht, ist auch die Bausteinzeile rot mit Abzeichen.
+        var geloescht = offen.zeilen.filter(function (z) { return !!z.geloescht; });
+        if (geloescht.length === offen.zeilen.length) {
+            gruppe.tr.classList.add('fm-row-geloescht');
+            geloeschtAbzeichen(gruppe.tr.querySelector('.fm-col-bezeichnung'), geloescht[0]);
+        }
+        if (gefiltert || geloescht.length) { baumOeffnen(gruppe); }
     }
 
     function zeilenAnhaengen(zeilen) {
@@ -1018,8 +1062,7 @@
     /**
      * Sofort-Speichern (Nutzerwunsch 2026-09-22: kein eigener "Aenderungen
      * speichern"-Knopf mehr - jeder Haken geht sofort raus). Ausgeloest nach
-     * jedem Klick auf ein Kontrollkaestchen (Haupttabelle wie "nicht mehr
-     * da"). Waehrend eine Anfrage laeuft, sperrt sie NUR die gerade
+     * jedem Klick auf ein Kontrollkaestchen. Waehrend eine Anfrage laeuft, sperrt sie NUR die gerade
      * gesendeten Kaestchen; kommt in der Zwischenzeit ein weiterer Klick auf
      * eine ANDERE Zeile, sammelt sich der neue Haken in auswahl und wird am
      * Ende dieser Anfrage sofort nachgeschickt (die abschliessende
@@ -1087,11 +1130,6 @@
                 auswahl.bestaetigen(snap);
                 Object.keys(snap.hinzu).forEach(function (k) { if (reihen[k] && reihen[k].z) { reihen[k].z.gewaehlt = true; } });
                 Object.keys(snap.weg).forEach(function (k) { if (reihen[k] && reihen[k].z) { reihen[k].z.gewaehlt = false; } });
-                if (daten && daten.nicht_mehr_da) {
-                    var vorher = daten.nicht_mehr_da.length;
-                    daten.nicht_mehr_da = daten.nicht_mehr_da.filter(function (w) { return !snap.weg[schluessel(w.b, w.o)]; });
-                    if (daten.nicht_mehr_da.length !== vorher) { extra(); }
-                }
                 meldung('');
                 geaendertMelden();
             }
@@ -1172,6 +1210,50 @@
     }
 
     /**
+     * Loeschen eines geloeschten Werts: erst die Zahl der Verweise holen
+     * (Dashboards, Alarmregeln, Systemschemas bleiben stehen), dann fragen.
+     */
+    var loeschZiel = null;
+    function loeschenFragen(z, knopf) {
+        var modal = wurzel.querySelector('#fm-charts-loeschen-modal');
+        if (!modal) { return; }
+        knopf.disabled = true;
+        anruf('loeschen_info', { msno: z.msno, b: z.b, o: z.o }).then(function (a) {
+            knopf.disabled = false;
+            if (!a.ok) { meldung(fehlertext(a.code), true); return; }
+            var f = a.data;
+            loeschZiel = z;
+            if (window.FMPopup) {
+                window.FMPopup.loeschabfrageFuellen(modal, {
+                    name: z.name + ' \u00b7 ' + z.o,
+                    zahlen: { dashboards: f.dashboards, alarme: f.alarme, schemas: f.schemas,
+                              bleibt: f.dashboards + f.alarme + f.schemas },
+                });
+            }
+            popupOeffnen(modal);
+        });
+    }
+
+    function loeschen(modal) {
+        if (!loeschZiel) { return; }
+        var ok = modal.querySelector('[data-ch="loeschen-ok"]');
+        var z = loeschZiel;
+        ok.disabled = true;
+        anruf('loeschen', { msno: z.msno, b: z.b, o: z.o }).then(function (a) {
+            ok.disabled = false;
+            if (!a.ok) {
+                popupFehler(modal, fehlertext(a.code));
+                return;
+            }
+            loeschZiel = null;
+            popupSchliessen(modal);
+            neuLaden();
+            meldung(T.loeschen_ok, false);
+            geaendertMelden();
+        });
+    }
+
+    /**
      * "Werte aktualisieren": fordert fuer die sichtbaren Zeilen, die aktiv
      * sind oder einen bekannten Wert haben, eine neue Messung an, ohne Bestaetigung (dieselbe
      * Kostenabwaegung wie beim einzelnen Anfordern-Knopf - der Hinweis
@@ -1231,6 +1313,11 @@
             });
             m2.querySelector('[data-ch="aktualisieren-ok"]').addEventListener('click', function () { aktualisieren(m2); });
         }
+        var m3 = wurzel.querySelector('#fm-charts-loeschen-modal');
+        if (m3) {
+            popupVerdrahten(m3);
+            m3.querySelector('[data-ch="loeschen-ok"]').addEventListener('click', function () { loeschen(m3); });
+        }
         var wa = ch('werte-aktualisieren');
         if (wa) { wa.addEventListener('click', function () { werteAktualisieren(wa); }); }
     }
@@ -1253,49 +1340,30 @@
         }
     }
 
-    function extra() {
-        var box = ch('extra');
+    /**
+     * Hinweis oben: Zahl der aktivierten Werte, die es in der Projektdatei
+     * nicht mehr gibt, mit Link auf den Filter "Geloescht". Steht der Filter
+     * schon darauf, entfaellt der Link.
+     */
+    function geloeschtHinweis() {
+        var box = ch('geloescht-hinweis');
+        if (!box) { return; }
+        var n = (daten && daten.geloescht_anzahl) ? daten.geloescht_anzahl : 0;
         box.textContent = '';
-        var fehlend = (daten && daten.nicht_mehr_da) ? daten.nicht_mehr_da : [];
-        if (fehlend.length) {
-            box.appendChild(el('h4', null, T.nicht_mehr_da));
-            var ul = el('ul');
-            fehlend.forEach(function (w) {
-                var k = schluessel(w.b, w.o);
-                var li = el('li');
-                var lb = el('label');
-                var cb = el('input');
-                cb.type = 'checkbox';
-                cb.checked = auswahl.gewaehltJetzt(k, true);
-                cb.disabled = !darfAendern;
-                cb.addEventListener('change', function () {
-                    // Diese Eintraege stehen beim Server, aber nicht mehr im
-                    // Katalog - sie sind immer "gespeichert gewaehlt" und
-                    // lassen sich nur abwaehlen (kein "hinzu" moeglich: ein
-                    // Katalog-Eintrag, den es nicht mehr gibt, laesst sich
-                    // nicht erneut speichern). msno kommt von Chart::
-                    // nichtMehrDa() mit (site-weite Ansicht, siehe oben).
-                    var r = auswahl.setzen(k, { b: w.b, o: w.o, msno: w.msno }, cb.checked, true);
-                    if (!r.ok) {
-                        cb.checked = false;
-                        meldung(fehlertext(r.code), true);
-                        return;
-                    }
-                    meldung('');
-                    zaehler();
-                    speichernAuto();
-                });
-                reihen[k] = { cb: cb, z: null };
-                lb.appendChild(cb);
-                // MS No. mit im Text (site-weite Ansicht, Nutzerwunsch
-                // 2026-09-22): welcher Miniserver ist sonst nicht erkennbar,
-                // Chart::nichtMehrDa() liefert w.msno dafuer mit.
-                lb.appendChild(doc.createTextNode(' ' + w.label + ' (' + w.o + ')' + (alleMs ? ' - ' + fmt(T.msno_kurz, w.msno) : '')));
-                li.appendChild(lb);
-                ul.appendChild(li);
-            });
-            box.appendChild(ul);
-        }
+        sicht(box, n > 0);
+        if (n === 0) { return; }
+        box.appendChild(doc.createTextNode(n === 1 ? T.geloescht_hinweis_1 : fmt(T.geloescht_hinweis, n)));
+        var feld = wurzel.querySelector('[data-ch-filter="aktiv"]');
+        if (!feld || feld.value === 'geloescht') { return; }
+        box.appendChild(doc.createTextNode(' '));
+        var a = el('a', null, T.geloescht_anzeigen);
+        a.href = '#';
+        a.addEventListener('click', function (ev) {
+            ev.preventDefault();
+            feld.value = 'geloescht';
+            filterUebernehmen();
+        });
+        box.appendChild(a);
     }
 
     function ersteLadung() {

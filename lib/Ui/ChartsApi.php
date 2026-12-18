@@ -37,6 +37,7 @@ final class ChartsApi
         'suche' => 'betrachter', 'optionen' => 'betrachter', 'werte' => 'betrachter',
         'speichern' => 'administrator', 'alle_abwaehlen' => 'administrator', 'wert_anfordern' => 'administrator',
         'werte_aktualisieren' => 'administrator', 'aktualisieren' => 'administrator',
+        'loeschen_info' => 'administrator', 'loeschen' => 'administrator',
     );
     /**
      * Aktionen, die ohne msno ("alle Miniserver des Standorts") auskommen -
@@ -218,7 +219,9 @@ final class ChartsApi
                     'katalog_epoch' => $p !== null ? (int)$p['aktualisiert_at'] : 0,
                 );
                 if ($offset === 0) {
-                    $data['nicht_mehr_da'] = $zustand === 'aktuell' ? Chart::nichtMehrDa($pdo, $siteId, $msno) : array();
+                    // Aktivierte Werte, die es in der Projektdatei nicht mehr
+                    // gibt - der Hinweis oben im Reiter (Filter "Geloescht").
+                    $data['geloescht_anzahl'] = Chart::geloeschtAnzahl($pdo, $siteId, $msno);
                 }
                 return array('ok' => true, 'code' => '', 'data' => $data);
             case 'optionen':
@@ -300,6 +303,19 @@ final class ChartsApi
                     }
                 }
                 return array('ok' => true, 'code' => '', 'data' => array('werte' => Chart::werteAbfragen($pdo, $siteId, $msno, $sl, $now)));
+            case 'loeschen_info':
+            case 'loeschen':
+                // Nur fuer Werte, die es in der Projektdatei nicht mehr gibt
+                // (Chart::geloeschtEntfernen()). loeschen_info liefert die
+                // Folgen fuer die Rueckfrage.
+                if (!isset($daten['b'], $daten['o']) || !is_string($daten['b']) || !is_string($daten['o'])) {
+                    return $fehl('ungueltig');
+                }
+                if ($aktion === 'loeschen_info') {
+                    return array('ok' => true, 'code' => '', 'data' => Chart::loeschFolgen($pdo, $siteId, $msno, $daten['b'], $daten['o']));
+                }
+                $r = Chart::geloeschtEntfernen($pdo, $siteId, $msno, $daten['b'], $daten['o'], $wer, $now);
+                return array('ok' => $r['ok'], 'code' => $r['fehler'], 'data' => array());
             case 'aktualisieren':
                 Audit::log($pdo, $wer, 'chart_projekt_neu', $siteId, 'ms' . $msno, $now);
                 ChartKatalog::bauVermerken($pdo, $cfg, $siteId, $msno, 'aufgehoben', $now);

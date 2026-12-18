@@ -19,7 +19,7 @@ final class ChartsView
         'reihenfolge_knopf', 'reihenfolge_titel', 'reihenfolge_speichern', 'reihenfolge_griff', 'reihenfolge_position',
         'mehr_laden', 'anzeige', 'vollansicht', 'fehler_sitzung', 'fehler_csrf', 'fehler_methode',
         'fehler_antwort', 'fehler_ungueltig', 'fehler_berechtigung', 'fehler_unbekannt', 'gespeichert',
-        'grenze_belegt', 'grenze_voll',
+        'grenze_belegt', 'grenze_voll', 'geloescht', 'geloescht_titel',
     );
 
     public static function rendern(string $siteId, ?int $msno, string $csrf, bool $darfAendern): string

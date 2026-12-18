@@ -268,7 +268,7 @@ final class AlarmApi
         }
 
         $werte = array();
-        $st = $pdo->prepare('SELECT s.msno, s.skey, s.label, s.einheit AS e_sel, k.block_name, k.raum, k.einheit AS e_kat, '
+        $st = $pdo->prepare('SELECT s.msno, s.skey, s.label, s.geloescht_at, s.einheit AS e_sel, k.block_name, k.raum, k.einheit AS e_kat, '
             . 'w.wert, w.ts, w.einheit AS e_agent FROM fm_chart_sel s '
             . \FM\Chart::JOIN_KATALOG_WERT
             . 'WHERE s.site_id = ? ORDER BY s.msno, s.label');
@@ -276,6 +276,9 @@ final class AlarmApi
         foreach ($st->fetchAll() as $r) {
             $einheit = \FM\Chart::einheitWirksam($r['e_sel'] === null ? null : (string)$r['e_sel'], (string)$r['e_agent'], (string)$r['e_kat']);
             $label = (string)$r['label'] !== '' ? (string)$r['label'] : (string)$r['block_name'];
+            if ($r['geloescht_at'] !== null) {
+                $label .= ' ' . \FM\Lang::t('chart.geloescht_suffix');
+            }
             $werte[(string)(int)$r['msno']][] = array(
                 'key' => (string)$r['skey'], 'label' => $label, 'raum' => (string)$r['raum'], 'einheit' => $einheit,
                 'aktuell' => $r['wert'] === null ? null
