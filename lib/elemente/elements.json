@@ -94,7 +94,87 @@
       "art" : "ignorieren"
    },
    "ALARM" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Aa",
+            "text" : {
+               "de" : "Akustischer Alarm",
+               "en" : "Audible alarm"
+            }
+         },
+         {
+            "live" : "At",
+            "text" : {
+               "de" : "Wird nur verwendet wenn der Parameter Atm = 1 ist.",
+               "en" : "Only used if parameter Atm = 1."
+            }
+         },
+         {
+            "live" : "Ea",
+            "text" : {
+               "de" : "Externer Alarm",
+               "en" : "External alarm"
+            }
+         },
+         {
+            "live" : "Ia",
+            "text" : {
+               "de" : "Interner Alarm",
+               "en" : "Internal alarm"
+            }
+         },
+         {
+            "live" : "N",
+            "text" : {
+               "de" : "Anzahl aktive Melder",
+               "en" : "Number of active sensors"
+            }
+         },
+         {
+            "live" : "Ra",
+            "text" : {
+               "de" : "Ferner Alarm",
+               "en" : "Remote alarm"
+            }
+         },
+         {
+            "live" : "Rtad",
+            "text" : {
+               "de" : "Restzeit Aktivierungsverzögerung",
+               "en" : "Remaining time arming delay"
+            }
+         },
+         {
+            "live" : "S",
+            "text" : {
+               "de" : "Status (0 = unscharf, 1 = scharf mit Bewegungsmeldern, 2 = scharf ohne Bewegungsmelder)",
+               "en" : "Status (0 = disarmed, 1 = armed with motion sensors, 2 = armed without motion sensors)"
+            }
+         },
+         {
+            "live" : "Sa",
+            "text" : {
+               "de" : "Stiller Alarm",
+               "en" : "Silent alarm"
+            }
+         },
+         {
+            "live" : "Va",
+            "text" : {
+               "de" : "Optischer Alarm",
+               "en" : "Visual alarm"
+            }
+         },
+         {
+            "live" : "WDs",
+            "text" : {
+               "de" : "Ein, wenn Fenster oder Türen geöffnet sind.",
+               "en" : "On when any windows or doors are open."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-12-18",
       "name" : {
          "de" : "Alarmanlage",
          "en" : "Burglar Alarm"
@@ -930,7 +1010,31 @@
       "art" : "ignorieren"
    },
    "EIBDIMMER" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Cdv",
+            "text" : {
+               "de" : "Helligkeitswert",
+               "en" : "Brightness value"
+            }
+         },
+         {
+            "live" : "D",
+            "text" : {
+               "de" : "Relativer Dimmbefehl (± %)",
+               "en" : "Relative dimming command (± %)"
+            }
+         },
+         {
+            "live" : "S",
+            "text" : {
+               "de" : "Schaltausgang zum Ein- und Auschalten",
+               "en" : "Switching output for turning On and Off dimmer"
+            }
+         }
+      ],
+      "gemessen_am" : "2026-12-18",
       "name" : {
          "de" : "EIB Dimmer",
          "en" : "EIB Dimmer"
@@ -4067,7 +4171,87 @@
       }
    },
    "STATUSMONITOR" : {
-      "art" : "unbekannt",
+      "art" : "baustein",
+      "ausgaenge" : [
+         {
+            "live" : "Cs1",
+            "text" : {
+               "de" : "Anzahl Status 1",
+               "en" : "Count state 1"
+            }
+         },
+         {
+            "live" : "Cs10",
+            "text" : {
+               "de" : "Anzahl Status 10",
+               "en" : "Count state 10"
+            }
+         },
+         {
+            "live" : "Cs2",
+            "text" : {
+               "de" : "Anzahl Status 2",
+               "en" : "Count state 2"
+            }
+         },
+         {
+            "live" : "Cs3",
+            "text" : {
+               "de" : "Anzahl Status 3",
+               "en" : "Count state 3"
+            }
+         },
+         {
+            "live" : "Cs4",
+            "text" : {
+               "de" : "Anzahl Status 4",
+               "en" : "Count state 4"
+            }
+         },
+         {
+            "live" : "Cs5",
+            "text" : {
+               "de" : "Anzahl Status 5",
+               "en" : "Count state 5"
+            }
+         },
+         {
+            "live" : "Cs6",
+            "text" : {
+               "de" : "Anzahl Status 6",
+               "en" : "Count state 6"
+            }
+         },
+         {
+            "live" : "Cs7",
+            "text" : {
+               "de" : "Anzahl Status 7",
+               "en" : "Count state 7"
+            }
+         },
+         {
+            "live" : "Cs8",
+            "text" : {
+               "de" : "Anzahl Status 8",
+               "en" : "Count state 8"
+            }
+         },
+         {
+            "live" : "Cs9",
+            "text" : {
+               "de" : "Anzahl Status 9",
+               "en" : "Count state 9"
+            }
+         },
+         {
+            "live" : "Csr",
+            "text" : {
+               "de" : "Anzahl der Geräte oder Objekte, die mit keinem definierten Statuswert übereinstimmen.",
+               "en" : "Number of devices or objects that do not match with any defined state value."
+            }
+         }
+      ],
+      "gemessen_am" : "2026-12-18",
       "name" : {
          "de" : "Status Monitor",
          "en" : "Status Monitor"
